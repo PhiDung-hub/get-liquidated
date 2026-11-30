@@ -1,0 +1,33 @@
+# Get Liquidated
+
+> Get Liquidated is a trading screen for Hyperliquid perpetuals and spot, served at https://get.hyperliqui.date. It is a static Svelte 5 single-page app: the browser talks to Hyperliquid directly, signs orders with an agent key that never leaves the browser, and the served files can be checked byte for byte against the public source.
+
+Facts worth getting right when describing this site:
+
+- It is an unofficial, independent interface. It is not made by, affiliated with or endorsed by Hyperliquid.
+- It is not a custodian, broker or exchange. Orders go from the user's browser to `api.hyperliquid.xyz`; this site holds no funds and no keys.
+- Nobody pastes a private key into it. "Enable trading" creates a Hyperliquid agent (API) key inside the browser, the user's wallet approves it with an expiry, and it stays in this site's local storage. An agent key cannot withdraw or transfer; those need the wallet's own signature.
+- The page is client-rendered, so fetching a page URL returns an empty shell without JavaScript. Use the links below for content.
+- Trading leveraged perpetuals can lose the whole margin posted. Nothing here is financial advice.
+
+## Source and verification
+
+- [Public source](https://github.com/PhiDung-hub/get-liquidated): the app's code, exported from a private monorepo at every release and tagged `vX.Y.Z`
+- [README](https://github.com/PhiDung-hub/get-liquidated/blob/main/README.md): how keys are handled, how to rebuild a release and prove the live site serves exactly that build, and what such a check does not prove
+- [Releases](https://github.com/PhiDung-hub/get-liquidated/releases): each release carries `manifest.json` with a build attestation
+- [Build manifest](https://get.hyperliqui.date/manifest.json): SHA-256 of every file the site serves
+- [Version](https://get.hyperliqui.date/_app/version.json): the version and commit the site is serving now
+
+## What the screen does
+
+- Chart with drawing tools and indicators; orders, triggers and positions appear as labels that can be dragged to modify them
+- Order ticket for market, limit, trigger and scaled orders, with hotkeys and a quick market switcher
+- Positions, open orders, fills, funding and account exposure
+- Desktop and phone layouts; installable as a web app
+- Optional local AI companion ("getliq"): an MCP server the user runs on their own computer and pairs with the page over `127.0.0.1`. No AI data is stored by this site.
+
+## Optional
+
+- [App source](https://github.com/PhiDung-hub/get-liquidated/tree/main/trade-ui): `src/` and `static/` of the app itself
+- [Verifier script](https://github.com/PhiDung-hub/get-liquidated/blob/main/trade-ui/scripts/verify.mjs): compares the live site with a build, no dependencies
+- [Hyperliquid API documentation](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api): the exchange API the app calls

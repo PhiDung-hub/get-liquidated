@@ -8,8 +8,8 @@
   import { MediaQuery } from 'svelte/reactivity';
 
   type Option = { value: string; label: string; testid?: string; description?: string; group?: string; pinned?: boolean; pinDisabled?: boolean };
-  let { value, options, onpick, testid, text, align = 'right', ariaLabel, dropdown = false, onpin, pinHint }: {
-    value: string; options: Option[]; onpick: (v: string) => void; testid?: string; text?: string; align?: 'left' | 'right'; ariaLabel?: string; dropdown?: boolean;
+  let { value, options, onpick, testid, text, align = 'right', ariaLabel, triggerLabel, dropdown = false, onpin, pinHint }: {
+    value: string; options: Option[]; onpick: (v: string) => void; testid?: string; text?: string; align?: 'left' | 'right'; ariaLabel?: string; triggerLabel?: string; dropdown?: boolean;
     onpin?: (value: string) => void; pinHint?: string;
   } = $props();
 
@@ -158,7 +158,7 @@
 <svelte:window onpointerdowncapture={outside} onwheelcapture={outside} ontouchmovecapture={outside} onblur={() => open && close()} />
 
 <div class="menu" class:open bind:this={root}>
-  <button type="button" bind:this={trigger} data-testid={testid} aria-haspopup={onpin ? 'menu' : 'listbox'} aria-expanded={open} onclick={() => (open ? close() : show())}>
+  <button type="button" bind:this={trigger} data-testid={testid} aria-label={triggerLabel} title={triggerLabel} aria-haspopup={onpin ? 'menu' : 'listbox'} aria-expanded={open} onclick={() => (open ? close() : show())}>
     {shown}
     <svg width="9" height="6" viewBox="0 0 9 6" aria-hidden="true"><path d="M.5.5 4.5 4.5 8.5.5" fill="none" stroke="currentColor" /></svg>
   </button>

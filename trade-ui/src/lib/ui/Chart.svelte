@@ -191,7 +191,7 @@
   };
   const inlineIv = $derived(pinnedIntervals.slice(0, pinCapacity).includes(settings.chart.interval));
   function fitPinnedIntervals(toolbar: HTMLDivElement) {
-    void [pinnedIntervals, mobileIv.current, compact, fullscreen, showZen];
+    void [pinnedIntervals, settings.chart.interval, mobileIv.current, compact, fullscreen, showZen];
     const measure = () => {
       const style = getComputedStyle(toolbar), gap = parseFloat(style.columnGap) || 0;
       const children = [...toolbar.children] as HTMLElement[];
@@ -203,12 +203,16 @@
         if (!child.matches('.chart-full, .tools')) available -= (parseFloat(css.marginLeft) || 0) + (parseFloat(css.marginRight) || 0);
         if (child.matches('.tools') && narrow.current) available -= 4;
       }
+      const trigger = toolbar.querySelector<HTMLButtonElement>('.iv-menu button')!;
+      const labelWidth = trigger.getBoundingClientRect().width - parseFloat(getComputedStyle(trigger).minWidth);
+      const selected = pinnedIntervals.indexOf(settings.chart.interval);
+      const pins = children.filter((child) => child.classList.contains('iv'));
       let count = 0;
-      for (const button of children.filter((child) => child.classList.contains('iv'))) {
-        const width = button.getBoundingClientRect().width + gap;
-        if (width > available) break;
-        available -= width;
-        count++;
+      for (const [index, button] of pins.entries()) {
+        available -= button.getBoundingClientRect().width + gap;
+        // Including the selected pin frees its label's space in the menu trigger.
+        const reclaimed = selected >= 0 && index >= selected ? labelWidth : 0;
+        if (available + reclaimed >= 0) count = index + 1;
       }
       pinCapacity = count;
     };
@@ -291,6 +295,7 @@
   const compact = $derived(chartWidth > 0 && chartWidth < 560);
   const inlineRanges = $derived(chartWidth >= Math.max(672, 48 * settings.display.fs));
   const room = $derived(chartWidth - (narrow.current || showZen ? 6 * settings.display.fs : 0) - (narrow.current ? 0 : 32) - (fullscreen ? 64 : 0) - (copilotButtonWidth ?? 0));
+  const shortCompare = $derived(compact && room < 17.5 * settings.display.fs);
   const blocked = $derived(askBlocked());
   const toggleTool = (t: Parameters<typeof armTool>[0]) => (drawings.tool === t ? escapeChart() : armTool(t));
   type RailItem = { id: string; d: string; label: string; title: string; on?: boolean; off?: boolean; act: () => unknown; sep?: boolean };
@@ -1172,10 +1177,10 @@
     {#each pinnedIntervals as i, index (i)}
       <button class="iv" class:overflow={index >= pinCapacity} class:mobile-pin={mobileIv.current} class:on={settings.chart.interval === i} aria-hidden={index >= pinCapacity ? true : undefined} aria-pressed={settings.chart.interval === i} data-testid={`timeframe-pin-${i}`} onclick={(e) => (chooseInterval(i), e.currentTarget.blur())}>{ivLabel(i)}</button>
     {/each}
-    <span class="iv-menu" class:more={!compact && !mobileIv.current} class:on={!compact && !mobileIv.current && !inlineIv}><Menu value={settings.chart.interval} text={compact || mobileIv.current ? ivLabel(settings.chart.interval) : inlineIv ? 'More intervals' : `Interval ${ivLabel(settings.chart.interval)}`} options={ALL_INTERVALS.map((i) => ({ value: i, label: ivName(i), group: ivGroup(i), testid: `interval-${i}`, pinned: pinnedIntervals.includes(i), pinDisabled: mobileIv.current && pinnedIntervals.length >= 9 && !pinnedIntervals.includes(i) }))} onpick={(i) => chooseInterval(i as Interval)} onpin={(i) => pinInterval(i as Interval)} pinHint={mobileIv.current ? `Pin up to 9 timeframes (${pinnedIntervals.length}/9)` : 'Pinned timeframes appear as space allows'} testid="interval-menu" align="left" ariaLabel="Interval" dropdown /></span>
+    <span class="iv-menu" class:more={!compact && !mobileIv.current} class:on={!compact && !mobileIv.current && !inlineIv}><Menu value={settings.chart.interval} text={inlineIv ? '' : ivLabel(settings.chart.interval)} triggerLabel={`Interval: ${ivLabel(settings.chart.interval)}`} options={ALL_INTERVALS.map((i) => ({ value: i, label: ivName(i), group: ivGroup(i), testid: `interval-${i}`, pinned: pinnedIntervals.includes(i), pinDisabled: mobileIv.current && pinnedIntervals.length >= 9 && !pinnedIntervals.includes(i) }))} onpick={(i) => chooseInterval(i as Interval)} onpin={(i) => pinInterval(i as Interval)} pinHint={mobileIv.current ? `Pin up to 9 timeframes (${pinnedIntervals.length}/9)` : 'Pinned timeframes appear as space allows'} testid="interval-menu" align="left" ariaLabel="Interval" dropdown /></span>
     <span class="tools">
-      {#if canCompare}<button data-testid="compare-button" title="Compare markets on the left axis (up to 5)" aria-label={compact && room < 22.2 * settings.display.fs ? 'Compare' : null} onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'compare'))}>{compact && room < 22.2 * settings.display.fs ? '⇄' : 'Compare'}{compared().length ? ` ${compared().length}` : ''}</button>{/if}
-      <button data-testid="chart-indicators" aria-haspopup="dialog" aria-expanded={ui.overlay === 'indicators'} aria-label={compact && room < 19.3 * settings.display.fs ? 'Indicators' : null} title="Indicators ({keys('indicators')})" onclick={(e) => (e.currentTarget.blur(), toggleIndicators())}>{compact && room < 19.3 * settings.display.fs ? 'ƒx' : 'ƒx Indicators'}</button>
+      {#if canCompare}<button data-testid="compare-button" title="Compare markets on the left axis (up to 5)" aria-label={shortCompare ? 'Compare' : null} onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'compare'))}>{shortCompare ? '⇄' : 'Compare'}{compared().length ? ` ${compared().length}` : ''}</button>{/if}
+      <button data-testid="chart-indicators" aria-haspopup="dialog" aria-expanded={ui.overlay === 'indicators'} aria-label="Indicators" title="Indicators ({keys('indicators')})" onclick={(e) => (e.currentTarget.blur(), toggleIndicators())}>ƒx</button>
       {#if narrow.current}<button data-testid="chart-tools-toggle" class:on={!railShut} aria-label="Drawing tools" aria-pressed={!railShut} title={railShut ? 'Show drawing tools' : 'Hide drawing tools'} onclick={(e) => { e.currentTarget.blur(); settings.display.minimized.tools = !railShut; persist(); }}>{@render icon('M3 15l1-4 8-8 3 3-8 8zM10.5 4.5l3 3')}</button>{/if}
       {#if !narrow.current}<button data-testid="chart-funding-toggle" class:on={fundingOn} aria-label="Funding history" aria-pressed={fundingOn} disabled={spot} title={spot ? 'Funding is available on perpetual markets only' : 'Show hourly funding history and live rates'} onclick={(e) => (e.currentTarget.blur(), toggleFunding())}>{compact ? 'FR' : 'Funding'}</button>{/if}
       {#if !noAi()}<button class="copilot-launch" bind:offsetWidth={copilotButtonWidth} data-testid="chart-copilot" title="AI co-pilot: your own Claude Code, Codex or other MCP client coaches you on this chart" aria-expanded={ui.panelTab === 'ai'} onclick={(e) => { if (e.detail) e.currentTarget.blur(); ui.panelTab = ui.panelTab === 'ai' ? 'trade' : 'ai'; }}>Co-pilot{#if agent.suggestions.length}<span>{agent.suggestions.length}</span>{/if}{#if ui.panelTab === 'ai'}<span aria-hidden="true">✕</span>{/if}</button>{/if}
@@ -1534,8 +1539,10 @@
   .compact .iv.mobile-pin { display: block; padding: 2px 5px; min-width: 0; min-height: 32px; }
   .iv-menu.more { color: var(--dim); border-radius: var(--radius); }
   .iv-menu.more.on { color: var(--bright); background: var(--surface); }
-  /* A wide bar's menu shows only its caret: font-size 0 hides its text, which stays the button's accessible name. */
-  .iv-menu.more :global(.menu > button) { font-size: 0; gap: 0; padding: 0 6px; }
+  .iv-menu :global(.menu > button) { justify-content: center; padding: 0 6px; }
+  @media (width > 900px) {
+    .iv-menu :global(.menu > button) { min-width: 24px; min-height: 24px; }
+  }
   @media (max-width: 900px) {
     .chart-full { margin-inline-start: auto; }
     .tools { margin-inline-start: 4px; }

@@ -1,4 +1,4 @@
-import { MS, type Bar, type Interval } from '$lib/market/candles';
+import { MS, barOffset, type Bar, type Interval } from '$lib/market/candles';
 import { agent, type Selection, type SelectionContext, type Side } from '$lib/agent/agent.svelte';
 import { openOrders } from '$lib/account/orders.svelte';
 import { positionOf } from '$lib/account/inventory.svelte';
@@ -26,11 +26,11 @@ const side = (s: 'B' | 'A'): Side => (s === 'B' ? 'buy' : 'sell');
  */
 export function collectSelection(sel: Selection, bars: Bar[], series: Series[]): SelectionContext {
   const step = MS[sel.interval as Interval] ?? 60_000;
-  const first = bars.findIndex((b) => b.time + step > sel.t0);
+  const first = bars.findIndex((b) => barOffset(b.time, step) > sel.t0);
   const last = bars.findLastIndex((b) => b.time <= sel.t1);
   const span = first < 0 || last < first ? [] : bars.slice(first, last + 1).map((b, i) => [first + i, b] as const);
   const t0 = span[0]?.[1].time ?? sel.t0;
-  const t1 = (span.at(-1)?.[1].time ?? sel.t1) + step;
+  const t1 = barOffset(span.at(-1)?.[1].time ?? sel.t1, step);
   const [lo, hi] = sel.b !== undefined ? [sel.a, sel.b] : [Math.min(sel.a * 0.9975, ...span.map(([, b]) => b.low)), Math.max(sel.a * 1.0025, ...span.map(([, b]) => b.high))];
   const inBand = (p: number) => p >= lo && p <= hi;
   const inTime = (t: number) => t >= t0 && t < t1;

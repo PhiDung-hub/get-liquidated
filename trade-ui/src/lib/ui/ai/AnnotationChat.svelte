@@ -10,7 +10,7 @@
   import { load, save } from '$lib/util/storage';
   import { included, type SelectionContext } from '$lib/ui/chart/selection';
 
-  let { time = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' '), dock = (): 'top' | 'bottom' => 'bottom', collect }: { time?: (t: number) => string; dock?: (price: number) => 'top' | 'bottom'; collect?: (sel: Selection) => SelectionContext } = $props();
+  let { time = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' '), dock = (): 'top' | 'bottom' => 'bottom', collect }: { time?: (t: number, interval: string) => string; dock?: (price: number) => 'top' | 'bottom'; collect?: (sel: Selection) => SelectionContext } = $props();
 
   const thread = $derived(agent.chats.find((chat) => chat.mark.id === annotationChat.markId));
   const sel = $derived(annotationChat.markId ? null : annotationChat.pending);
@@ -21,7 +21,7 @@
   const includes = $derived(context ? included(context) : '');
   const shown = $derived(!!mark && mark.coin === market.coin && !!agent.address);
   const side = $derived(mark?.a == null ? 'bottom' : dock(mark.b == null ? mark.a : (mark.a + mark.b) / 2));
-  const when = $derived(mark?.t0 ? `${mark.interval ?? ''} · ${time(mark.t0)}${mark.t1 && mark.t1 !== mark.t0 ? ` → ${time(mark.t1)}` : ''}` : '');
+  const when = $derived(mark?.t0 ? `${mark.interval ?? ''} · ${time(mark.t0, mark.interval ?? '')}${mark.t1 && mark.t1 !== mark.t0 ? ` → ${time(mark.t1, mark.interval ?? '')}` : ''}` : '');
   let deleting = $state(false);
   const decimals = $derived(mark ? meta.byName.get(mark.coin)?.szDecimals : undefined);
   const px = (n: number | null) => (n === null ? '' : fmtPx(n, decimals));

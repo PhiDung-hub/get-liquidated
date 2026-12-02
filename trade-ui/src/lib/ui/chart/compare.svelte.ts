@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 import { LineSeries, PriceScaleMode, type DataChangedScope, type IChartApi, type ISeriesApi, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
-import { MS, candleSnapshot, snapshotFrom, watchCandles, type Bar, type Interval } from '$lib/market/candles';
+import { MS, barStart, candleFeed, dailySource, snapshotFrom, type Bar, type Interval } from '$lib/market/candles';
 import { market } from '$lib/market/market.svelte';
 import { kindOf, listState, meta } from '$lib/market/meta.svelte';
 import { socket } from '$lib/transport/ws.svelte';
@@ -145,10 +145,11 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     const kept = cache.get(key) ?? [];
     const had = (kept.at(-1)?.time ?? 0) >= from ? kept : [];
     const since = had.at(-1)?.time ?? from;
-    const load = () => candleSnapshot(coin, interval, since);
+    const feed = candleFeed(coin, interval);
+    const load = () => feed.load(since);
     // One retry 1–3 s later: HL refuses a snapshot over the per-IP weight (a 429 post error frame), as on a reload right after another.
     const again = () => new Promise((r) => setTimeout(r, 1000 + Math.random() * 2000)).then(() => (lines.get(coin) === l ? load() : []));
-    const fetched = since >= now - (now % MS[interval]) ? Promise.resolve([]) : load().catch(again);
+    const fetched = !dailySource(interval) && since >= barStart(now, MS[interval]) ? Promise.resolve([]) : load().catch(again);
     fetched.then((snap) => {
       if (lines.get(coin) !== l) return;
       const all = [...had.filter((b) => b.time < (snap[0]?.time ?? Infinity)), ...snap];
@@ -157,7 +158,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
       l.dec = pxDecimals(all[all.length - 1].close, meta.byName.get(coin)?.szDecimals ?? 0, meta.byName.get(coin)?.spot);
       s.applyOptions({ priceFormat: { type: 'price', precision: l.dec, minMove: 10 ** -l.dec } });
       redraw(l);
-      l.off = watchCandles(coin, interval, (b) => live(l, b));
+      l.off = feed.watch((b) => live(l, b));
       layout();
     }, (e: Error) => lines.get(coin) === l && fail(coin, e.message || 'failed to load', true));
   }
@@ -204,7 +205,8 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
       const interval = settings.chart.interval;
       const want = enabled() ? compared(coin).filter((c) => c !== coin) : [];
       void [meta.byName, meta.loaded, meta.hip3, socket.state];
-      untrack(() => sync(`${coin}|${interval}`, interval, want));
+      const generation = dailySource(interval) ? socket.reconnects : 0;
+      untrack(() => sync(`${coin}|${interval}|${generation}`, interval, want));
     });
   });
 

@@ -1,4 +1,4 @@
-import type { Bar } from '$lib/market/candles';
+import { barOffset, type Bar } from '../../../../../agent/src/calendar.ts';
 import { ema, sma, vwap, type Num } from '$lib/market/indicators';
 import type { SetupId } from './setups.svelte';
 
@@ -66,7 +66,7 @@ export function strategyMetrics(input: Bar[], step: number, horizon: number) {
   const from = Math.max(0, bars.length - 500);
   const forward = bars.map((b, i): Num => {
     const next = bars[i + horizon];
-    return next && b.close > 0 && bars.slice(i + 1, i + horizon + 1).every((bar, j) => bar.time === b.time + step * (j + 1)) ? next.close / b.close - 1 : null;
+    return next && b.close > 0 && bars.slice(i + 1, i + horizon + 1).every((bar, j) => bar.time === barOffset(b.time, step, j + 1)) ? next.close / b.close - 1 : null;
   }).slice(from);
   const window = Object.fromEntries(IDS.map((id) => [id, scores[id].slice(from)])) as Record<SetupId, Num[]>;
   return {

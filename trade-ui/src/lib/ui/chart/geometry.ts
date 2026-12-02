@@ -1,8 +1,25 @@
+import { barStart, barOffset, MS } from '../../../../../agent/src/calendar.ts';
+
+function distance(open: number, t: number, step: number) {
+  if (step !== MS['1M']) return (t - open) / step;
+  const month = barStart(t, step);
+  const a = new Date(open), b = new Date(month);
+  const whole = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth();
+  return whole + (t - month) / (barOffset(month, step) - month);
+}
+
+function extrapolate(open: number, bars: number, step: number) {
+  if (step !== MS['1M']) return open + bars * step;
+  const whole = Math.floor(bars);
+  const month = barOffset(open, step, whole);
+  return month + (bars - whole) * (barOffset(month, step) - month);
+}
+
 /** Fractional bar index of time t: interpolated between bars, extrapolated by one interval per bar outside them. */
 export function timeToLogical(times: number[], t: number, step: number): number {
   const n = times.length;
   if (!n) return NaN;
-  if (t < times[0]) return (t - times[0]) / step;
+  if (t < times[0]) return distance(times[0], t, step);
   let lo = 0;
   let hi = n - 1;
   while (lo < hi) {
@@ -10,15 +27,16 @@ export function timeToLogical(times: number[], t: number, step: number): number 
     if (times[mid] <= t) lo = mid;
     else hi = mid - 1;
   }
-  const span = lo < n - 1 ? times[lo + 1] - times[lo] : step;
+  if (lo === n - 1) return lo + distance(times[lo], t, step);
+  const span = times[lo + 1] - times[lo];
   return lo + (t - times[lo]) / span;
 }
 
 export function logicalToTime(times: number[], l: number, step: number): number {
   const n = times.length;
   if (!n) return NaN;
-  if (l <= 0) return times[0] + l * step;
-  if (l >= n - 1) return times[n - 1] + (l - n + 1) * step;
+  if (l <= 0) return extrapolate(times[0], l, step);
+  if (l >= n - 1) return extrapolate(times[n - 1], l - n + 1, step);
   const i = Math.floor(l);
   return times[i] + (l - i) * (times[i + 1] - times[i]);
 }

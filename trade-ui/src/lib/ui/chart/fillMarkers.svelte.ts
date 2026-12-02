@@ -4,7 +4,7 @@ import { fills, type Fill } from '$lib/account/fills.svelte';
 import { viewAddress } from '$lib/session/session.svelte';
 import { market } from '$lib/market/market.svelte';
 import { settings } from '$lib/settings/settings.svelte';
-import { MS } from '$lib/market/candles';
+import { barOffset, MS } from '$lib/market/candles';
 
 type Group = { time: number; buy: boolean; sz: number; notional: number; n: number; ids: string[] };
 
@@ -29,7 +29,7 @@ export function fillMarkers(chart: IChartApi, series: ISeriesApi<'Candlestick'>,
       else hi = mid;
     }
     const bar = data[lo - 1];
-    return bar && t < Number(bar.time) * 1000 + interval ? lo - 1 : -1;
+    return bar && t < barOffset(Number(bar.time) * 1000, interval) ? lo - 1 : -1;
   };
   const group = () => {
     const data = series.data();

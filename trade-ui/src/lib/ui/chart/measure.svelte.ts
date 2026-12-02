@@ -1,7 +1,7 @@
 import { MediaQuery } from 'svelte/reactivity';
 import { meta } from '$lib/market/meta.svelte';
 import { settings } from '$lib/settings/settings.svelte';
-import type { Bar } from '$lib/market/candles';
+import { MS, type Bar } from '$lib/market/candles';
 import { tickSize } from '$lib/signing/wire';
 import { fmtNum, pxDecimals } from '$lib/util/format';
 import { timeToLogical } from './geometry';
@@ -17,7 +17,7 @@ export const clearMeasure = () => void (measure.m = null);
 export const measureUp = (m: Measure) => m.b.p >= m.a.p;
 /** A measure end's time-axis tag, in the chart's timezone like the axis ticks. */
 export const stampOf = (t: number) =>
-  new Intl.DateTimeFormat('sv-SE', { timeZone: settings.chart.timezone === 'local' ? undefined : settings.chart.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(t);
+  MS[settings.chart.interval] >= MS['1d'] ? new Date(t).toISOString().slice(0, 10) : new Intl.DateTimeFormat('sv-SE', { timeZone: settings.chart.timezone === 'local' ? undefined : settings.chart.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(t);
 
 const VOL = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 3 });
 const duration = (ms: number) =>

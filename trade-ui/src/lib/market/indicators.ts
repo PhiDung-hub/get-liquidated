@@ -1,7 +1,7 @@
-import type { Bar } from './candles';
+import { anchorStart, type Anchor, type Bar } from '../../../../agent/src/calendar.ts';
+export { anchorStart, type Anchor } from '../../../../agent/src/calendar.ts';
 
 export type Num = number | null;
-const DAY = 864e5;
 
 /** Mean of the last n values; null until n values in a row exist (a null inside the window voids it, as Pine's ta.sma). */
 export function sma(xs: Num[], n: number): Num[] {
@@ -67,17 +67,6 @@ export const source = (bars: Bar[], s: Source = 'close') => bars.map(SOURCES[s])
 /** True range; the first bar has no previous close, so it is high − low. */
 export const tr = (bars: Bar[]) => bars.map((b, i) => (i ? Math.max(b.high - b.low, Math.abs(b.high - bars[i - 1].close), Math.abs(b.low - bars[i - 1].close)) : b.high - b.low));
 export const atr = (bars: Bar[], n: number) => rma(tr(bars), n);
-
-export type Anchor = 'Session' | 'Week' | 'Month' | 'Quarter' | 'Year';
-/** Start of the anchor period holding t, in UTC; weeks start on Monday. */
-export function anchorStart(t: number, anchor: Anchor): number {
-  const day = Math.floor(t / DAY) * DAY;
-  if (anchor === 'Session') return day;
-  if (anchor === 'Week') return day - ((Math.floor(t / DAY) + 3) % 7) * DAY;
-  const d = new Date(t);
-  const m = d.getUTCMonth();
-  return Date.UTC(d.getUTCFullYear(), anchor === 'Month' ? m : anchor === 'Quarter' ? m - (m % 3) : 0, 1);
-}
 
 /** Σ(src·v)/Σv, reset at each anchor period; null while the period has no volume, and for a period that began before `since` (its first bars were never loaded). */
 export function vwap(bars: Bar[], since = -Infinity, anchor: Anchor = 'Session', src: Source = 'hlc3'): Num[] {

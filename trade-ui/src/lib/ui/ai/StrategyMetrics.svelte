@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Bar, Interval } from '$lib/market/candles';
-  import { MS } from '$lib/market/candles';
+  import { MS, barOffset } from '$lib/market/candles';
   import { market } from '$lib/market/market.svelte';
   import { SETUPS } from './setups.svelte';
   import { METHODS, strategyMetrics, type Correlation } from './strategyMetrics';
@@ -12,7 +12,7 @@
   $effect(() => { const timer = setInterval(() => now = Date.now(), 30_000); return () => clearInterval(timer); });
   let cached: { coin: string; interval: Interval; horizon: number; first: Bar | undefined; last: Bar | undefined; count: number; result: ReturnType<typeof strategyMetrics> } | undefined;
   const result = $derived.by(() => {
-    const closed = bars.filter((b) => b.time + MS[interval] <= now);
+    const closed = bars.filter((b) => barOffset(b.time, MS[interval]) <= now);
     const first = closed[0], last = closed.at(-1);
     if (cached && cached.coin === market.coin && cached.interval === interval && cached.horizon === horizon && cached.count === closed.length && cached.first === first && cached.last === last) return cached.result;
     const value = strategyMetrics(closed, MS[interval], horizon);
@@ -21,7 +21,7 @@
   });
   const r = (value: Correlation) => value.r === null ? '—' : `${value.r >= 0 ? '+' : ''}${value.r.toFixed(2)}`;
   const short = ['VWAP', 'ORB', 'Sweep', 'EMA', 'MA3'];
-  const stamp = (time: number | null) => time === null ? '—' : new Date(time).toISOString().slice(0, 16).replace('T', ' ');
+  const stamp = (time: number | null) => time === null ? '—' : new Date(time).toISOString().slice(0, MS[interval] >= MS['1d'] ? 10 : 16).replace('T', ' ');
 </script>
 
 <section data-testid="strategy-metrics">

@@ -13,7 +13,7 @@
   import MarketPicker from './MarketPicker.svelte';
   import { market } from '$lib/market/market.svelte';
   import { meta, nameOf, isSpot } from '$lib/market/meta.svelte';
-  import { ALL_INTERVALS, MS, candleSnapshot, chartCandles, ivGroup, ivLabel, ivName, keepCandles, snapshotFrom, watchCandles, type Bar, type Interval } from '$lib/market/candles';
+  import { ALL_INTERVALS, MS, barOffset, barStart, candleFeed, candleSnapshot, ivGroup, ivLabel, ivName, snapshotFrom, type Bar, type Interval } from '$lib/market/candles';
   import { withHistory, type Flow, type Hist } from '$lib/market/flow';
   import { CHUNK, oldestChunk, fundingHistory, fundingValues, publishedHour, type FundingHistory } from '$lib/market/fundingHistory';
   import { flow } from '$lib/market/watch.svelte';
@@ -60,18 +60,22 @@
   let localZone = $state('UTC');
   let allZones = $state<string[]>([]);
   const timezone = $derived(settings.chart.timezone === 'local' ? localZone : settings.chart.timezone);
+  const dateOnly = $derived(MS[settings.chart.interval] >= MS['1d']);
+  const barZone = $derived(dateOnly ? 'UTC' : timezone);
+  const utcDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
   const zoneFormats = $derived({
     clock: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
     seconds: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
     full: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }),
     parts: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-    day: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, day: 'numeric' }),
-    month: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, month: 'short' }),
-    year: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, year: 'numeric' }),
+    day: new Intl.DateTimeFormat('en-GB', { timeZone: barZone, day: 'numeric' }),
+    month: new Intl.DateTimeFormat('en-GB', { timeZone: barZone, month: 'short' }),
+    year: new Intl.DateTimeFormat('en-GB', { timeZone: barZone, year: 'numeric' }),
     offset: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, timeZoneName: 'shortOffset' })
   });
   // Zone offsets change on a quarter hour (Lord Howe's DST starts at :30 UTC), so the label is recomputed only then.
   const quarterNow = $derived(Math.floor(now / 900_000));
+  const barTime = (t: number, interval: string = settings.chart.interval) => (MS[interval as Interval] >= MS['1d'] ? utcDate : zoneFormats.full).format(t);
   const offsetAt = (format: Intl.DateTimeFormat, at: number) =>
     format.formatToParts(at).find((part) => part.type === 'timeZoneName')!.value.replace('GMT', 'UTC').replace(/^UTC[+-]0$/, 'UTC');
   const clockOffset = $derived(offsetAt(zoneFormats.offset, quarterNow * 900_000));
@@ -445,7 +449,11 @@
     return `${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
   };
   const when = (t: number) => (stamp(t).slice(0, 5) === stamp(Date.now()).slice(0, 5) ? hhmm(t) : stamp(t));
-  const since = (t: number | null) => `since ${t === null ? hhmm(flow.now.start) : stamp(t)} ${timezone}${merged.gaps.length ? ` · gap ${when(merged.gaps.at(-1)!)}` : ''}`;
+  function since(t: number | null) {
+    const start = t === null ? `${hhmm(flow.now.start)} ${timezone}` : dateOnly ? utcDate.format(t) : `${stamp(t)} ${timezone}`;
+    const gap = merged.gaps.at(-1);
+    return gap === undefined ? `since ${start}` : `since ${start} · gap ${dateOnly ? utcDate.format(gap) : when(gap)}`;
+  }
   const pair = (r: { from: number; to: number } | null) => (r ? `${r.from},${r.to}` : '');
   const px = (v: number) => fmtNum(v, decimals);
 
@@ -627,27 +635,44 @@
 
   async function pickRange(days: number) {
     const [coin, turn, now] = [market.coin, ++picks, Date.now()];
-    let from = days ? now - days * 864e5 : zoned(`${today(timezone, now).slice(0, 4)}-01-01`, '00:00', timezone);
+    const yearStart = (zone: string) => zoned(`${today(zone, now).slice(0, 4)}-01-01`, '00:00', zone);
+    let from = days ? now - days * 864e5 : yearStart(timezone);
     if (days === Infinity) {
       const first = await candleSnapshot(coin, '1d', 0, now).catch((e) => (console.warn('market start not loaded', e), []));
       if (turn !== picks || coin !== market.coin) return;
       if (!first.length) return void toast.error('Could not load this market\'s history');
       from = first[0].time;
     }
-    const span = now - from;
-    showSpan(from, now + (narrow.current ? 0 : span * 0.03), rangeInterval(span, span, plotWidth()));
+    const interval = rangeInterval(now - from, now - from, plotWidth());
+    if (!days && MS[interval] >= MS['1d']) from = yearStart('UTC');
+    showSpan(from, now + (narrow.current ? 0 : (now - from) * 0.03), interval);
   }
 
-  function goToTime(t: number) {
+  function goTo(date: string, time: string, endDate: string | null) {
+    const now = Date.now();
     const current = settings.chart.interval;
-    const interval = reachInterval(current, Date.now() - t);
-    const r = chart?.timeScale().getVisibleLogicalRange();
-    const span = (r ? r.to - r.from : 120) * MS[interval];
-    if (interval !== current) toast.info(`${ivLabel(current)} candles do not go back that far: showing ${ivLabel(interval)}`);
-    showSpan(t - span / 3, t + span * 2 / 3, interval);
+    const bounds = (zone: string) => {
+      const from = zoned(date, time, zone);
+      const to = endDate === null ? from : Math.min(zoned(endDate, '23:59', zone), now);
+      return { from, to };
+    };
+    const local = bounds(timezone);
+    const interval = endDate === null ? reachInterval(current, now - local.from)
+      : rangeInterval(local.to - local.from, now - local.from, plotWidth(), current);
+    const daily = MS[interval] >= MS['1d'];
+    const { from, to } = daily ? bounds('UTC') : local;
+    if (!(from < now && from >= 0)) return 'Choose a date in the past.';
+    if (endDate !== null) {
+      if (!(from <= to)) return 'Choose a start before the end.';
+      showSpan(daily ? barStart(from, MS[interval]) : from, daily ? barStart(to, MS[interval]) : to, interval);
+    } else {
+      const r = chart?.timeScale().getVisibleLogicalRange();
+      const span = (r ? r.to - r.from : 120) * MS[interval];
+      if (interval !== current) toast.info(`${ivLabel(current)} candles do not go back that far: showing ${ivLabel(interval)}`);
+      showSpan(from - span / 3, from + span * 2 / 3, interval);
+    }
+    return '';
   }
-
-  const goToRange = (from: number, to: number) => showSpan(from, to, rangeInterval(to - from, Date.now() - from, plotWidth(), settings.chart.interval));
 
   /** lightweight-charts pans price on a drag only while auto-scale is off, so a press in the price plot turns it off and a release that moved less than 4px vertically turns it back on. */
   function pressPlot(e: MouseEvent) {
@@ -898,13 +923,14 @@
 
   $effect(() => {
     const formats = zoneFormats;
+    const daily = dateOnly;
     chart?.applyOptions({
-      localization: { timeFormatter: (value: Time) => formats.full.format(timeMs(value)) },
-      timeScale: { tickMarkFormatter: (value: Time, type: TickMarkType) => {
+      localization: { timeFormatter: (value: Time) => (daily ? utcDate : formats.full).format(timeMs(value)) },
+      timeScale: { timeVisible: !daily, tickMarkFormatter: (value: Time, type: TickMarkType) => {
         const at = timeMs(value);
         if (type === TickMarkType.Year) return formats.year.format(at);
         if (type === TickMarkType.Month) return formats.month.format(at);
-        if (type === TickMarkType.DayOfMonth) return formats.day.format(at);
+        if (type === TickMarkType.DayOfMonth || daily) return formats.day.format(at);
         return (type === TickMarkType.TimeWithSeconds ? formats.seconds : formats.clock).format(at);
       } }
     });
@@ -985,13 +1011,15 @@
         timer = setTimeout(wake, RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
       };
       const wake = () => (document.hidden ? document.addEventListener('visibilitychange', wake, { once: true }) : load());
+      const feed = candleFeed(coin, interval);
       const load = () => {
         start = loadedFrom = snapshotFrom(interval, Date.now());
-        chartCandles(coin, interval, start).then(show, retry);
+        feed.load(start, true).then(show, retry);
       };
       const show = (snap: Bar[]) => {
         if (!live) return;
         retrying = false;
+        exhausted ||= feed.exhausted;
         if (!snap.length) return void ((goal = null), (empty = true));
         const d = pxDecimals(snap[snap.length - 1].close, meta.byName.get(coin)?.szDecimals ?? 0, meta.byName.get(coin)?.spot);
         decimals = d;
@@ -1007,7 +1035,7 @@
       // Bars the live feed missed while the socket was down, asked again from the newest bar a snapshot answered; live bars since stay.
       heal = () => {
         if (!bars.length) return;
-        chartCandles(coin, interval, start).then((snap) => {
+        feed.load(start, true, true).then((snap) => {
           if (live && snap.length) show([...bars.filter((b) => b.time < snap[0].time), ...snap, ...bars.filter((b) => b.time > snap.at(-1)!.time)]);
         }, (e) => console.warn('candles after a reconnect not loaded', e));
       };
@@ -1043,7 +1071,7 @@
       // A view scrolled near the oldest bar asks for the 500 before it; an empty answer means the market has none older.
       older = (r) => {
         if (r.from >= 30 || loadingOlder || exhausted || !bars.length) return;
-        more(bars[0].time - 500 * MS[interval]);
+        more(barOffset(bars[0].time, MS[interval], -500));
       };
       // Runs after each load: a date older than the bars held loads back to it first, and a market younger than the date starts at its first bar.
       reveal = () => {
@@ -1051,19 +1079,22 @@
         if (!goal || loadingOlder || !bars.length) return;
         if (bars[0].time > goal.from && !exhausted) return more(Math.max(0, goal.from - 40 * MS[interval]));
         const times = bars.map((b) => b.time);
-        const from = Math.max(0, timeToLogical(times, goal.from, MS[interval]));
-        const to = Math.max(from + (goal.to - goal.from) / MS[interval], timeToLogical(times, goal.to, MS[interval]));
+        const beginning = timeToLogical(times, goal.from, MS[interval]);
+        const from = Math.max(0, beginning);
+        const end = timeToLogical(times, goal.to, MS[interval]);
+        const span = interval === '1M' ? end - beginning : (goal.to - goal.from) / MS[interval];
+        const to = Math.max(from + span, end);
         goal = null;
         c.priceScale('right').setAutoScale(true);
         c.timeScale().setVisibleLogicalRange({ from, to });
       };
-      const off = watchCandles(coin, interval, (b) => {
+      const off = feed.watch((b) => {
         // A late frame for an older bar: update() would throw on it.
         if (!live || b.time < (bars.at(-1)?.time ?? 0)) return;
         candles.update(toCandle(b));
         volume.update(toVol(b));
         addBar(b);
-        keepCandles(coin, interval, bars);
+        feed.keep(bars);
         drawSoon();
       });
       return () => {
@@ -1225,7 +1256,7 @@
           <span>C{sp}<b data-testid="legend-close">{px(b.close)}</b></span>
           <b>{#if legendOpen}{b.close >= b.open ? '+' : ''}{px(b.close - b.open)} ({fmtPct((b.close - b.open) / b.open)}){:else}{fmtPct((b.close - b.open) / b.open)}{/if}</b>
           {#if legendOpen && !(narrow.current && settings.chart.volume)}<span class="ohlc-volume">Vol <b>{fmtCompact(b.volume)}</b> <b>{usdVol(b)}</b></span>{/if}
-          {#if legendOpen && !narrow.current}<span class="timestamp" data-testid="chart-timestamp">{zoneFormats.full.format(b.time)}</span>{/if}
+          {#if legendOpen && !narrow.current}<span class="timestamp" data-testid="chart-timestamp">{barTime(b.time)}</span>{/if}
         </div>
         {#each legendOpen ? priceRows : [] as r (r.s.id)}{@render studyRow(r)}{/each}
         {#if legendOpen && aiView.bias.length}
@@ -1251,7 +1282,7 @@
       <button class="tag ai" data-tone={l.tone} title="Discuss this annotation" aria-label="Discuss annotation: {l.text}" onclick={() => annotationChat.markId = l.key} hidden={l.y < 0} data-testid="ai-label" data-mine={l.mine} data-key={l.key} style:left="{l.left}px" style:transform="translate3d(0,{l.y}px,0) translateY(-50%)" style:height="{aiView.height}px" style:max-width={l.max === null ? null : `min(50%, ${l.max}px)`} style:visibility={l.placed ? null : 'hidden'} bind:offsetWidth={l.w}><span>{l.text}</span></button>
     {/each}
     {#if ui.panelTab === 'ai' && !noAi()}<aside class="copilot" data-testid="copilot-dock" aria-label="AI co-pilot" style:--copilot-top="{Math.max(40, ohlcH + 8)}px"><AiPanel /><span class="copilot-grip" data-testid="copilot-grip" role="presentation" title="Drag to resize, double-click to reset" onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp} ondblclick={() => saveDock({ w: 0, h: 0 })}></span></aside>{/if}
-    {#if !noAi()}<AnnotationChat time={(t) => zoneFormats.full.format(t)} {collect} dock={(p) => ((candles?.priceToCoordinate(p) ?? 0) > priceH / 2 ? 'top' : 'bottom')} />{/if}
+    {#if !noAi()}<AnnotationChat time={barTime} {collect} dock={(p) => ((candles?.priceToCoordinate(p) ?? 0) > priceH / 2 ? 'top' : 'bottom')} />{/if}
     {#each lineLabels.groups as g (g.rows[0].key)}
       {@const open = lineLabels.open === g.key}
       <div class="tag fill" class:buy={g.buy} class:open hidden={g.y < 0} data-testid="line-group" data-key={g.key} data-oids={g.rows.map((r) => r.o.oid).join(',')} style:left="{g.left}px" style:transform="translate3d(0,{g.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width="{Math.max(0, lineLabels.max)}px" style:visibility={g.w ? null : 'hidden'} bind:offsetWidth={g.w}>
@@ -1294,7 +1325,7 @@
     </div>
   {/if}
   {#if ui.overlay === 'indicators'}<Indicators />{/if}
-  {#if ui.overlay === 'goto'}<GoTo {timezone} presets={!inlineRanges} {pickRange} {goToTime} {goToRange} />{/if}
+  {#if ui.overlay === 'goto'}<GoTo {barZone} {timezone} presets={!inlineRanges} {pickRange} {goTo} />{/if}
   <!-- Native fullscreen shows only this element's subtree, so the page's picker cannot appear over it. -->
   {#if ui.chartFull && (ui.overlay === 'picker' || ui.overlay === 'compare')}<MarketPicker compare={ui.overlay === 'compare'} />{/if}
   {#if ui.chartFull}<Toasts />{/if}

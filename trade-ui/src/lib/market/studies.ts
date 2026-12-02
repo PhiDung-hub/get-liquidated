@@ -1,4 +1,4 @@
-import type { Bar } from '$lib/market/candles';
+import { barOffset, type Bar } from '../../../../agent/src/calendar.ts';
 import { atr, ema, hma, macd, rma, rsi, sma, source, stdev, stoch, supertrend, tr, sar, vwap, vwma, wma, type Anchor, type Num, type Source } from '$lib/market/indicators';
 
 // Hyperliquid's chart (TradingView) defaults: getStudyInputs / getStudyStyles on app.hyperliquid.xyz, 2026-10-23. Inputs keep its order and labels, so the legend reads as there.
@@ -187,7 +187,7 @@ const LIST: Def[] = [
       const span = extrema(c, num(inp.span)).mid;
       const d = num(inp.displacement) - 1;
       const pad = (v: Num[]) => [...v, ...Array<Num>(d).fill(null)];
-      const times = [...c.bars.map((b) => b.time), ...Array.from({ length: d }, (_, i) => (c.bars.at(-1)?.time ?? 0) + (i + 1) * (c.step ?? 1))];
+      const times = [...c.bars.map((b) => b.time), ...Array.from({ length: d }, (_, i) => barOffset(c.bars.at(-1)?.time ?? 0, c.step ?? 1, i + 1))];
       const a = conversion.map((v, i) => v === null || base[i] === null ? null : (v + base[i]!) / 2);
       return { times, values: [pad(conversion), pad(base), shift(pad(closes(c)), -d), shift(pad(a), d), shift(pad(span), d)] };
     }

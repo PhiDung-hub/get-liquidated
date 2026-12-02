@@ -2,7 +2,7 @@ import { load, save } from '$lib/util/storage';
 import { meta } from '$lib/market/meta.svelte';
 import { settings } from '$lib/settings/settings.svelte';
 import { fmtPx } from '$lib/util/format';
-import { fibLevels, segDist } from './geometry';
+import { fibLevels, logicalToTime, segDist, timeToLogical } from './geometry';
 import type { Colors, View } from './tools.svelte';
 
 export type Tool = 'h' | 'v' | 'trend' | 'fib';
@@ -89,10 +89,15 @@ export function hitDrawing(v: View, x: number, y: number, pad = 0): Grab | null 
 }
 
 /** Moves a grabbed point in place, or the whole drawing by the pointer's travel from `start` over its points at the press; the caller commits once the drag ends. */
-export function dragPoint(g: Grab, pt: Pt, start: Pt, pts0: Pt[]) {
+export function dragPoint(g: Grab, pt: Pt, start: Pt, pts0: Pt[], times: number[], step: number) {
   const d = drawings.list.find((x) => x.id === g.id);
   if (!d) return;
-  if (g.handle === 'line') return void (Number.isFinite(pt.t + pt.p + start.t + start.p) && (d.pts = pts0.map((q) => ({ t: q.t + pt.t - start.t, p: q.p + pt.p - start.p }))));
+  if (g.handle === 'line') {
+    const shift = timeToLogical(times, pt.t, step) - timeToLogical(times, start.t, step);
+    if (!Number.isFinite(shift) || !Number.isFinite(pt.p - start.p)) return;
+    d.pts = pts0.map((q) => ({ t: logicalToTime(times, timeToLogical(times, q.t, step) + shift, step), p: q.p + pt.p - start.p }));
+    return;
+  }
   const cur = d.pts[g.handle];
   d.pts[g.handle] = d.kind === 'h' ? { t: cur.t, p: pt.p } : d.kind === 'v' ? { t: pt.t, p: cur.p } : pt;
 }

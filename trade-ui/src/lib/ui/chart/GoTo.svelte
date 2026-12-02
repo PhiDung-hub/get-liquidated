@@ -2,13 +2,13 @@
   import { onMount, untrack } from 'svelte';
   import { isTouch, tabNavigation } from '../touch';
   import { ui } from '../state.svelte';
-  import { RANGES, today, zoned } from './ranges';
+  import { RANGES, today } from './ranges';
 
-  let { timezone, presets, pickRange, goToTime, goToRange }: {
-    timezone: string; presets: boolean; pickRange: (days: number) => void; goToTime: (t: number) => void; goToRange: (from: number, to: number) => void;
+  let { barZone, timezone, presets, pickRange, goTo }: {
+    barZone: string; timezone: string; presets: boolean; pickRange: (days: number) => void; goTo: (date: string, time: string, endDate: string | null) => string;
   } = $props();
 
-  const day = (ms: number) => today(untrack(() => timezone), ms);
+  const day = (ms: number) => today(untrack(() => barZone), ms);
   let tab = $state<'date' | 'range'>('date');
   let date = $state(day(Date.now()));
   let time = $state('00:00');
@@ -23,14 +23,8 @@
 
   function go(e: SubmitEvent) {
     e.preventDefault();
-    const now = Date.now();
-    const start = tab === 'date' ? zoned(date, time, timezone) : zoned(from, '00:00', timezone);
-    const end = tab === 'date' ? start : Math.min(zoned(to, '23:59', timezone), now);
-    if (!(start < now && start >= 0)) return void (error = 'Choose a date in the past.');
-    if (!(start <= end)) return void (error = 'Choose a start before the end.');
-    close();
-    if (tab === 'date') goToTime(start);
-    else goToRange(start, end);
+    error = tab === 'date' ? goTo(date, time, null) : goTo(from, '00:00', to);
+    if (!error) close();
   }
 </script>
 
@@ -55,7 +49,7 @@
       <label>To<input type="date" data-testid="goto-to" bind:value={to} oninput={() => (error = '')} /></label>
     {/if}
   </div>
-  <p>In the chart's timezone: {timezone.replaceAll('_', ' ')}.</p>
+  <p>Intraday uses {timezone.replaceAll('_', ' ')}. Daily and longer intervals use UTC dates.</p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   </form>
   <button class="confirm" form={formId} data-testid="goto-confirm">Go to</button>

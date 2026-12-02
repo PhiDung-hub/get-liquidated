@@ -9,7 +9,7 @@ const stamp = (/** @type {Date} */ d) => `${d.toISOString().slice(0, 16).replace
 // The last commit to touch what the bundle is built from, not HEAD or the clock: a rebuild of the same source is
 // byte-identical, and docs, tests or CI commits leave a deployed build verifiable (public-repo/README.md). The public
 // mirror has no monorepo history, so the export writes the same string to version.txt.
-const INPUTS = 'src static svelte.config.js vite.config.ts tsconfig.json package.json ../agent/src/wire.ts ../pnpm-lock.yaml';
+const INPUTS = 'src static svelte.config.js vite.config.ts tsconfig.json package.json ../agent/src/wire.ts ../agent/src/calendar.ts ../pnpm-lock.yaml';
 const pinned = new URL('./version.txt', import.meta.url);
 // SvelteKit evaluates this file more than once per build (and again in worker threads); keep one value for all of them.
 const version = (process.env.TRADE_UI_VERSION ??= (() => {

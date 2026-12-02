@@ -3,7 +3,7 @@ import { rateLimited } from '$lib/transport/ws.svelte';
 import { net } from '$lib/transport/network';
 import { arr, num } from '$lib/util/parse';
 import { idbDelete, idbGetWithin, idbPut, rememberKey } from '$lib/util/storage';
-import type { Bar } from './candles';
+import { barOffset, type Bar } from './candles';
 import type { Num } from './indicators';
 
 export const HOUR = 36e5;
@@ -92,7 +92,7 @@ export function fundingValues({ rows, since }: FundingHistory, bars: Bar[], step
   const funding: Num[] = [], premium: Num[] = [];
   for (const b of bars) {
     const from = step < HOUR ? Math.floor(b.time / HOUR) * HOUR : b.time;
-    const to = from + Math.max(step, HOUR);
+    const to = barOffset(from, Math.max(step, HOUR));
     while (j < rows.length && rows[j].time - HOUR < from) j++;
     let sum = 0, last: Num = null;
     for (let i = j; i < rows.length && rows[i].time - HOUR < to; i++) [sum, last] = [sum + rows[i].funding, rows[i].premium];

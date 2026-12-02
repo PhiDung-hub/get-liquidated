@@ -47,6 +47,7 @@ sha256sum manifest.json              # the hash the page shows
 ## Layout
 
 - `trade-ui/`: the app (`src/`, `static/`) and its build config.
+- `agent/src/calendar.ts`: candle boundaries and daily aggregation shared with the local AI companion.
 - `agent/src/wire.ts`: types the app shares with the local AI companion; only types are used, so none of it is in the bundle.
 - `trade-ui/scripts/verify.mjs`: the checker above, with no dependencies.
 

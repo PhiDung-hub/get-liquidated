@@ -1,4 +1,4 @@
-import { ALL_INTERVALS, MS, type Interval } from '$lib/market/candles';
+import { ALL_INTERVALS, MS, dailySource, type Interval } from '$lib/market/candles';
 
 /** HL keeps about the newest 5,000 bars per interval; the rest of that is the bars padded in before a date. */
 const KEPT_BARS = 4900;
@@ -10,7 +10,7 @@ const BARS_PER_PX = 4.8;
 /** Days shown by each chart range; 0 is the year so far, Infinity the market's whole life. */
 export const RANGES: [string, number][] = [['1D', 1], ['5D', 5], ['1M', 30], ['3M', 91], ['6M', 182], ['YTD', 0], ['1Y', 365], ['5Y', 1826], ['All', Infinity]];
 
-const kept = (interval: Interval, back: number) => back < KEPT_BARS * MS[interval];
+const kept = (interval: Interval, back: number) => back < KEPT_BARS * MS[dailySource(interval) ? '1d' : interval];
 
 /** The finest interval HL still keeps that far back that the plot can show: matches HL's ranges up to 6M, and is finer than its weekly bars on 1Y and 5Y. */
 export function rangeInterval(span: number, back: number, width: number, keep?: Interval): Interval {

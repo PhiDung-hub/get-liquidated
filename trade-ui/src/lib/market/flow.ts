@@ -1,4 +1,5 @@
-import { MS, type Interval } from './candles';
+import { MS, barStart, barOffset, type FlowBar } from '../../../../agent/src/calendar.ts';
+import type { Interval } from './candles';
 
 export interface Tick { side: 'B' | 'A'; sz: number; time: number; tid: number }
 export interface Point { time: number; value: number }
@@ -10,7 +11,7 @@ const RECENT = 100;
 
 export const newFlow = (start: number, interval: Interval): Flow => ({ start, step: MS[interval], cvd: [], oi: [], recent: [], gaps: [] });
 
-const barOf = (f: Flow, time: number) => Math.floor(time / f.step) * f.step;
+const barOf = (f: Flow, time: number) => barStart(time, f.step);
 
 /** Each bar holds the running total after its last trade, so a trade moves its own bar and every later one. */
 function bump(cvd: Point[], time: number, d: number): Point[] {
@@ -38,14 +39,14 @@ export function addOi(f: Flow, time: number, oi: number): Flow {
   const last = f.oi.at(-1);
   if (time < f.start || (last && bar < last.time)) return f;
   if (last?.time === bar) return last.close === oi ? f : { ...f, oi: [...f.oi.slice(0, -1), { ...last, close: oi }] };
-  const open = last?.time === bar - f.step ? last.close : oi;
+  const open = last?.time === barOffset(bar, f.step, -1) ? last.close : oi;
   return { ...f, oi: [...f.oi, { time: bar, open, close: oi }] };
 }
 
 export const oiDelta = (f: Flow): Point[] => f.oi.map((b) => ({ time: b.time, value: b.close - b.open }));
 
 /** One collector bar; buy/sell are null where the coin was not recorded. */
-export interface HistBar { t: number; buy: number | null; sell: number | null; oi: number | null; gap: boolean }
+export type HistBar = FlowBar;
 export interface Hist { status: 'off' | 'loading' | 'ok' | 'none'; bars: HistBar[]; note: string }
 
 /** History ends at the start minute, so the shared bar barOf(start) holds history's part plus live's: live wins it and every later bar.
@@ -58,10 +59,13 @@ export function withHistory(f: Flow, h: Hist): { cvd: Point[]; oid: Point[]; gap
   const live = f.cvd.map((p) => ({ time: p.time, value: p.value + total }));
   const ours = new Set(live.map((p) => p.time));
   const closes = new Map<number, number>(h.bars.flatMap((b) => (b.oi === null || b.t >= seam ? [] : [[b.t, b.oi] as [number, number]])));
-  const oid = [...closes].flatMap(([t, c]) => (closes.has(t - f.step) ? [{ time: t, value: c - closes.get(t - f.step)! }] : []));
+  const oid = [...closes].flatMap(([t, c]) => {
+    const prev = closes.get(barOffset(t, f.step, -1));
+    return prev === undefined ? [] : [{ time: t, value: c - prev }];
+  });
   const first = { cvd: cvd[0]?.time ?? null, oid: oid[0]?.time ?? null };
   for (const b of f.oi) {
-    const prev = closes.get(b.time - f.step);
+    const prev = closes.get(barOffset(b.time, f.step, -1));
     oid.push({ time: b.time, value: b.close - (prev ?? b.open) });
     closes.set(b.time, b.close);
   }

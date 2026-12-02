@@ -2,7 +2,7 @@ import { tick, untrack } from 'svelte';
 import type { IChartApi, IPrimitivePaneRenderer, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, Logical, Time } from 'lightweight-charts';
 import { market } from '$lib/market/market.svelte';
 import { meta } from '$lib/market/meta.svelte';
-import { MS, type Bar, type Interval } from '$lib/market/candles';
+import { MS, barStart, type Bar, type Interval } from '$lib/market/candles';
 import { settings } from '$lib/settings/settings.svelte';
 import { annotationChat, type Selection } from '$lib/agent/agent.svelte';
 import { isTouch, isTyping } from '$lib/ui/touch';
@@ -37,7 +37,7 @@ export function pickSelected(): Selection | null {
   if (!pts) return null;
   const interval = settings.chart.interval;
   const now = Date.now();
-  const bar = now - (now % (MS[interval as Interval] ?? 60_000));
+  const bar = barStart(now, MS[interval as Interval] ?? 60_000);
   // The companion takes a range within the last year that ends by now.
   const clamp = (t: number) => Math.round(Math.min(bar, Math.max(now - 364 * 864e5, t)));
   const base = { coin: market.coin, interval };
@@ -167,8 +167,9 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     if (!g) return false;
     const before = $state.snapshot(drawings.list);
     const [start, pts0] = [point(v, x, y), before.find((d) => d.id === g.id)!.pts];
+    const times = bars().map((b) => b.time);
     let moved = false;
-    track((x2, y2) => ((moved = true), dragPoint(g, point(view(), x2, y2), start, pts0)), () => moved && commit(undefined, before));
+    track((x2, y2) => ((moved = true), dragPoint(g, point(view(), x2, y2), start, pts0, times, step())), () => moved && commit(undefined, before));
     return true;
   }
 

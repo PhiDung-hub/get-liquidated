@@ -6,6 +6,7 @@
   import { isSpot, meta, quoteOf } from '$lib/market/meta.svelte';
   import { fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtWhen } from '$lib/util/format';
   import { settings } from '$lib/settings/settings.svelte';
+  import CardSort from './CardSort.svelte';
   import Coin from './Coin.svelte';
   import Pepe from './Pepe.svelte';
   import { play } from './Fx.svelte';
@@ -32,10 +33,9 @@
     { key: 'fee', label: 'Fee', value: (f) => f.fee },
     { key: 'pnl', label: 'PnL (net of fee)', value: (f) => netPnl(f), title: 'net of USDC fees; fees in other tokens are shown in Fee only' }
   ], 'time', (a, b) => b.time - a.time);
-  // Phone cards are always newest first, as Hyperliquid's; the desktop table sorts by its headers.
   const rows = $derived.by(() => {
     const shown = fills.list.filter((f) => inFilter(f.coin, f.side === 'B'));
-    return (cards.current ? sorter.sort(shown, 'time', true) : sorter.sort(shown)).slice(0, 500);
+    return sorter.sort(shown).slice(0, 500);
   });
   const net = $derived(rows.reduce((s, f) => s + netPnl(f), 0));
 
@@ -90,6 +90,7 @@
 {#if cards.current}
   <div class="bar">
     <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? '~77 days kept by Hyperliquid. ' : ''}TWAP slice fills are not listed. Net of USDC fees.">{fills.seeded ? `${fills.list.length} fills` : 'loading history…'}</abbr>
+    <CardSort {sorter} name="fills" />
     <span class="num" class:buy={net >= 0} class:sell={net < 0}>{fmtUsd(net)}</span>
   </div>
 {:else}
@@ -191,7 +192,7 @@
   .fill-coin, .direction, .fill-type { overflow-wrap: anywhere; }
   .bar { display: flex; gap: 14px; align-items: center; padding: 6px 8px; font-size: max(8px, calc(var(--fs) * 0.917)); flex-wrap: wrap; }
   p { padding: 12px; }
-  .bar:has(abbr) { justify-content: space-between; }
+  .bar:has(abbr) { justify-content: space-between; gap: 2px 6px; padding-block: 2px; }
   .more { align-self: center; padding: 4px 10px; background: none; color: var(--dim); }
   .fill { gap: 2px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .fill .head { flex-wrap: wrap; align-items: center; gap: 4px 12px; }

@@ -300,9 +300,14 @@
   .margin [data-testid='margin-edit'] { background: none; color: var(--accent); }
   .sweeps { display: flex; justify-content: flex-end; padding: 6px 8px 0; }
   .card { position: relative; container-type: inline-size; -webkit-tap-highlight-color: transparent; }
+  .cards.trading-rows > div.card { padding-block: 2px; }
   .card:not(.open) { cursor: pointer; }
+  .card:not(.open) .position-content { display: flex; flex-wrap: wrap; gap: 0 12px; }
+  .card:not(.open) .summary { flex: 1 0 auto; grid-template-columns: auto auto auto; }
+  .card:not(.open) .summary .value { min-height: 0; line-height: 1.2; }
+  .card:not(.open) .position-controls { margin-left: auto; }
   .position-content { display: grid; gap: 2px; }
-  .position-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 24px; padding-right: 32px; }
+  .position-heading { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 24px; padding-right: 32px; }
   .head-pnl { display: flex; align-items: baseline; gap: 4px; margin-left: auto; white-space: nowrap; }
   .head-pnl .value { font-weight: 500; }
   .summary, .position-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(max-content, 1.3fr); gap: 4px 8px; align-items: start; }
@@ -325,13 +330,13 @@
   .card .tpsl, .card [data-testid='margin-edit'] { display: flex; align-items: stretch; justify-content: flex-start; min-height: 24px; min-width: 0; padding: 0; text-align: left; line-height: inherit; }
   .card .tpsl { flex-direction: column; text-align: inherit; white-space: nowrap; }
   .tpsl-trigger { display: block; }
-  .card .chevron { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; min-width: 32px; min-height: 32px; display: grid; place-items: center; background: none; padding: 0; color: var(--dim); font-size: 18px; line-height: 1; }
+  .card .chevron { position: absolute; top: 0; right: 4px; width: 32px; height: 32px; min-width: 32px; min-height: 32px; display: grid; place-items: center; background: none; padding: 0; color: var(--dim); font-size: 18px; line-height: 1; }
   .position-controls { display: flex; justify-content: flex-end; margin-top: auto; }
   .identity { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
   .card .identity .link { display: inline-flex; align-items: center; min-height: 28px; min-width: 0; }
   .leverage { flex: none; color: var(--dim); white-space: nowrap; font-size: max(8px, calc(var(--fs) * 0.917)); }
   .card .actions { flex: 0 1 auto; min-width: 0; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; gap: 0 8px; }
-  .card .actions .link { flex: none; min-height: 32px; min-width: 0; padding: 0; white-space: nowrap; }
+  .card .actions .link { flex: none; min-height: 32px; min-width: 24px; padding: 0; white-space: nowrap; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   table :global(:is(th, td)) { padding-inline: 4px; }
   table :global(:is(th, td):first-child) { padding-left: 8px; }
@@ -343,9 +348,9 @@
   .price.mark.sell { color: var(--sell-text); }
   @media (pointer: coarse) { .actions .link { min-height: 32px; } }
   tfoot td { padding-block: 12px 6px; vertical-align: top; }
-  .sum { position: relative; display: inline-block; padding-top: 5px; }
+  tfoot .sum { position: relative; display: inline-block; padding-top: 5px; }
   .account-return, .inline-total, .position-value { white-space: nowrap; }
-  .sum::before { content: ''; position: absolute; inset: 0 0 auto; height: 1px; background: var(--dim); transform: scaleY(0.5); }
+  tfoot .sum::before { content: ''; position: absolute; inset: 0 0 auto; height: 1px; background: var(--dim); transform: scaleY(0.5); }
   .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12em), 1fr)); gap: 8px 12px; padding: 12px 8px 6px; }
   .account-summary { grid-template-columns: 1fr; gap: 4px; padding: 6px 8px 12px; }
   .account-summary h4 { margin: 0 0 2px; font-size: inherit; font-weight: 500; color: var(--bright); }

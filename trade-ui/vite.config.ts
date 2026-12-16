@@ -4,6 +4,16 @@ import { defineConfig } from 'vitest/config';
 // The testnet suite places real orders, so only `pnpm test:testnet` (--mode testnet) collects it.
 export default defineConfig(({ mode }) => ({
   plugins: [
+    {
+      name: 'preview-trade-paths',
+      configurePreviewServer(server) {
+        // The Worker serves the prerendered index for deep links.
+        server.middlewares.use((req, _res, next) => {
+          if (req.url?.startsWith('/trade/')) req.url = '/';
+          next();
+        });
+      }
+    },
     sveltekit(),
     {
       name: 'absolute-inlined-css-urls',

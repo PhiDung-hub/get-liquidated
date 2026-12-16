@@ -1,37 +1,73 @@
+import { pushState, replaceState } from '$app/navigation';
 import { load, save } from '$lib/util/storage';
-import { kindOf, listState, meta, unlisted, type Ctx } from './meta.svelte';
+import { kindOf, listState, meta, nameOf, unlisted, type CoinKind, type Ctx } from './meta.svelte';
 
 const KEY = 'trade-ui:coin';
 const stored = load(KEY, 'BTC');
-let pending = kindOf(stored) !== 'perp' ? stored : '';
+let pending = '';
 
-export const market = $state({ coin: pending ? 'BTC' : stored, ctx: null as Ctx | null, switchedAt: 0 });
+export const market = $state({ coin: 'BTC', ctx: null as Ctx | null, switchedAt: 0 });
 
-export function selectCoin(coin: string, keep = true) {
-  if (coin === market.coin || unlisted(coin)) return;
-  pending = '';
-  market.coin = coin;
-  market.ctx = null;
-  market.switchedAt = Date.now();
-  if (keep) save(KEY, coin);
+function resolveCoin(name: string) {
+  if (meta.byName.has(name)) return name;
+  if (!name.includes('/')) return '';
+  const pairs = meta.spot.filter((a) => nameOf(a.name) === name);
+  return pairs.length === 1 ? pairs[0].name : '';
 }
 
-/**
- * Selects the stored HIP-3 or spot coin once meta lists it, from the cached list too. `final` is the fresh answer of the `kind` list:
- * that coin, or one of its kind picked from the cached list meanwhile, falls back to BTC when it no longer lists it, and is returned.
- */
-export function restoreCoin(final = true, kind?: 'hip3' | 'spot'): string {
-  const own = (c: string) => kindOf(c) !== 'perp' && (!kind || kindOf(c) === kind);
-  const was = pending;
-  const coin = own(was) ? was : final && own(market.coin) ? market.coin : '';
-  if (!coin) return '';
-  const a = meta.byName.get(coin);
-  const ok = !!a && !a.isDelisted;
-  if (ok) selectCoin(coin);
-  pending = !final ? coin : coin === was ? '' : was;
-  if (ok || !final) return '';
-  selectCoin('BTC', false);
+function showCoin(coin: string, push = false, keep = true) {
+  pending = '';
+  if (coin !== market.coin) {
+    market.coin = coin;
+    market.ctx = null;
+    market.switchedAt = Date.now();
+  }
+  if (keep) save(KEY, coin);
+  const name = nameOf(coin);
+  const url = new URL(location.href);
+  const label = resolveCoin(name) === coin ? name : coin;
+  url.pathname = '/trade/' + encodeURIComponent(label).replaceAll('%2F', '/').replaceAll('%3A', ':').replaceAll('%40', '@');
+  if (url.href !== location.href) (push ? pushState : replaceState)(url, {});
+}
+
+export function selectCoin(coin: string) {
+  if ((!pending && coin === market.coin) || unlisted(coin)) return;
+  showCoin(coin, true);
+}
+
+function requestedCoin() {
+  if (location.pathname === '/') return typeof stored === 'string' && stored ? stored : 'BTC';
+  try {
+    return decodeURIComponent(location.pathname.slice('/trade/'.length)) || 'BTC';
+  } catch {
+    return 'BTC';
+  }
+}
+
+export function readCoin() {
+  if (location.pathname !== '/' && !location.pathname.startsWith('/trade/')) return;
+  pending = requestedCoin();
+  const kind = kindOf(pending);
+  if (kind === 'perp' && location.pathname === '/') {
+    showCoin(pending);
+    return;
+  }
+  return restoreCoin(kind, listState(kind) !== 'loading');
+}
+
+export function restoreCoin(kind: CoinKind, final = true) {
+  const requested = pending || market.coin;
+  if (kindOf(requested) !== kind) return;
+  if (!final && kind === 'perp') return;
+  const coin = pending && location.pathname !== '/' ? resolveCoin(requested) : requested;
+  const asset = meta.byName.get(coin);
+  if (asset && !asset.isDelisted) {
+    if (pending || asset.spot) showCoin(coin);
+    return;
+  }
+  if (!final) return;
   // A list off can be one 429 at load; the stored coin comes back on the next good load.
-  if (listState(kindOf(coin)) !== 'off') save(KEY, market.coin);
-  return coin;
+  const off = listState(kind) === 'off';
+  showCoin('BTC', false, !off);
+  return `${requested} ${off ? kind === 'spot' ? 'needs spot markets' : 'needs HIP-3' : 'is no longer listed'} — showing BTC`;
 }

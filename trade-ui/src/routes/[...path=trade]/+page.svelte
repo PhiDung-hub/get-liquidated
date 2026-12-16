@@ -3,14 +3,14 @@
   import { onMount, untrack, type Component } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
-  import { dexOf, isSpot, kindOf, listed, loadHip3, loadMeta, loadSpot, meta, nameOf, relist, restoreMeta, spotStale } from '$lib/market/meta.svelte';
+  import { dexOf, isSpot, listed, loadHip3, loadMeta, loadSpot, meta, nameOf, relist, restoreMeta, spotStale } from '$lib/market/meta.svelte';
   import { startMarketFeeds } from '$lib/market/watch.svelte';
   import { startAccountFeeds } from '$lib/account/watch.svelte';
   import { inventory } from '$lib/account/inventory.svelte';
   import { openOrders } from '$lib/account/orders.svelte';
   import { initSession, session, startRecheck, viewAddress } from '$lib/session/session.svelte';
   import { takeLinkFragment } from '$lib/session/link';
-  import { market, restoreCoin, selectCoin } from '$lib/market/market.svelte';
+  import { market, readCoin, restoreCoin } from '$lib/market/market.svelte';
   import { topChips } from '$lib/market/views.svelte';
   import { fmtPx } from '$lib/util/format';
   import { chases } from '$lib/orders/chase.svelte';
@@ -90,19 +90,13 @@
   }
   if (browser) takeLink();
   restoreMeta();
-  restoreCoin(false);
+  const report = (error: string | undefined) => { if (error) toast.error(error); };
+  const followUrl = () => report(readCoin());
 
   let retry: ReturnType<typeof setTimeout> | undefined;
-  // A HIP-3 or spot coin is left to restoreCoin once its list is read.
-  const fallBack = (coin: string) => {
-    const a = meta.byName.get(coin);
-    if (kindOf(coin) !== 'perp' || (a && !a.isDelisted)) return;
-    selectCoin('BTC');
-    toast.error(`${coin} is no longer listed — showing BTC`);
-  };
   const listMarkets = (tries = 0): Promise<unknown> =>
     loadMeta()
-      .then(() => fallBack(market.coin))
+      .then(() => report(restoreCoin('perp')))
       .catch((e) => {
         if (!tries && !rateLimited(e)) toast.error(`market list failed: ${e.message} (retrying)`);
         else console.warn(`market list retry ${tries} failed`, e);
@@ -116,17 +110,11 @@
         else console.warn(`spot list retry ${tries} failed`, e);
         spotRetry = setTimeout(() => listSpot(force, tries + 1), Math.min(60_000, 5_000 * 2 ** tries));
       })
-      .finally(() => {
-        const gone = restoreCoin(true, 'spot');
-        if (gone) toast.error(`${gone} ${meta.spotState === 'off' ? 'needs spot markets' : 'is no longer listed'} — showing ${market.coin}`);
-      });
+      .finally(() => report(restoreCoin('spot')));
   const listHip3 = () =>
     loadHip3()
       .catch((e) => toast.error(`HIP-3 markets off: ${e.message}`))
-      .finally(() => {
-        const gone = restoreCoin(true, 'hip3');
-        if (gone) toast.error(`${gone} ${meta.hip3 === 'off' ? 'needs HIP-3' : 'is no longer listed'} — showing ${market.coin}`);
-      });
+      .finally(() => report(restoreCoin('hip3')));
 
   /** The on-screen keyboard's height: --kb lifts the phone's dialogs and Place clear of it, less --below, what sits under the order form's scroller. */
   function trackKeyboard() {
@@ -163,6 +151,7 @@
 
   let interactive = $state(false);
   onMount(() => {
+    queueMicrotask(followUrl);
     interactive = true;
     socket.connect();
     const stops = [startMarketFeeds(), startAccountFeeds(), startHotkeys(), startArmWatch(), startExtremes(), startAgent(), startRecheck(), trackKeyboard()];
@@ -378,7 +367,7 @@
 
 <svelte:head><title>{tabPrice ? `${tabPrice} | ` : ''}{tabTicker} | Get Liquidated</title></svelte:head>
 
-<svelte:window onhashchange={takeLink} onkeydown={tabStops} onpointerdowncapture={notePress} bind:innerHeight={vh} />
+<svelte:window onpopstate={followUrl} onhashchange={takeLink} onkeydown={tabStops} onpointerdowncapture={notePress} bind:innerHeight={vh} />
 
 {#snippet hip3Notice()}
   {#if banner}

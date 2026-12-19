@@ -121,28 +121,26 @@
       {@const trigger = o.isTrigger || isTrailing(o)}
       {@const margin = orderMargin(o)}
       {@const time = fmtTime(o.timestamp)}
-      <div class="card" class:open data-testid="order-row" data-oid={o.oid}>
-        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="fold" onclick={(e) => !open && !(e.target as Element).closest('button, [data-help], abbr') && toggle(o)}>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="card" class:open data-testid="order-row" data-oid={o.oid} onclick={(e) => !open && !(e.target as Element).closest('button, [data-help], abbr') && toggle(o)}>
         <div class="head">
           <span><Coin coin={o.coin} /> <b class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{dirOf(o)}</b> <span class="dim">{cardType(o)}</span></span>
-          <span class="time"><span class="num" class:dim={cardSort.orders === 'time'} title="{time} UTC" data-testid="order-value">{cardSort.orders === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span>{#if !fullDetails} <button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (toggle(o), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button>{/if}</span>
-        </div>
-        <div class="grid order-fields" class:trigger>
-          <div class="field"><span class="label">Size</span><span class="value num">{sizeText(o)}</span></div>
-          <div class="field"><span class="label">Price</span><span class="value num">{priceOf(o)}</span></div>
-          {#if trigger}<div class="field"><span class="label">Trigger</span><span class="value num">{triggerOf(o)}</span></div>{/if}
-          {#if canTrade}<span class="actions">{@render actions(o)}</span>{/if}
+          <span class="time"><span class="num" class:dim={cardSort.orders === 'time'} title="{time} UTC" data-testid="order-value">{cardSort.orders === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span>{#if !fullDetails} <button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), toggle(o), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button>{/if}</span>
         </div>
         {#if open}
-          <div class="grid">
-            <div class="field"><span class="label">Time (UTC)</span><span class="value num">{time}</span></div>
+          <div class="order-fields">
+            <div class="field"><span class="label">Size</span><span class="value num">{sizeText(o)}</span></div>
+            <div class="field"><span class="label">Price</span><span class="value num">{priceOf(o)}</span></div>
+            {#if trigger}<div class="field"><span class="label">Trigger</span><span class="value num">{triggerOf(o)}</span></div>{/if}
             <div class="field"><span class="label">Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>
             <div class="field" title={margin.note}><span class="label">Margin</span><span class="value num" data-testid="order-margin">{marginText(margin)}</span></div>
+            <div class="field"><span class="label">Time (UTC)</span><span class="value num">{time}</span></div>
             {#if o.tif && !o.isTrigger}<div class="field"><span class="label">Time in force</span><span class="value">{o.tif}</span></div>{/if}
           </div>
+        {:else}
+          <div class="sub" data-testid="order-summary"><span class="num">{sizeText(o)}</span> @ <span class="num">{priceOf(o)}</span>{#if trigger}{' '}<span class="dim">Trigger</span> <span class="num">{triggerOf(o)}</span>{/if}</div>
         {/if}
-        </div>
+        {#if canTrade}<span class="actions">{@render actions(o)}</span>{/if}
       </div>
     {/each}
   </div>
@@ -179,21 +177,21 @@
   .row-actions { white-space: nowrap; }
   .row-actions button + button { margin-left: 4px; }
   .row-actions button { min-height: 24px; padding: 0 3px; }
-  .fold { display: grid; gap: inherit; }
-  .time { flex: none; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .time { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .chevron { min-width: 24px; min-height: 24px; padding: 0; background: none; color: var(--dim); }
+  .head { min-height: 24px; }
   .head > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-  .card .actions { display: flex; justify-content: flex-end; gap: 6px; }
-  .card .order-fields { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)) auto; align-items: start; gap: 4px 8px; }
-  .order-fields.trigger { grid-template-columns: repeat(3, minmax(max-content, 1fr)); }
-  .order-fields.trigger .actions { grid-column: 1 / -1; }
-  .order-fields .actions { align-self: end; }
-  .card .actions button { min-height: 28px; min-width: 0; padding: 2px 6px; font-size: 0.92em; font-weight: 500; text-decoration: none; background: none; }
-  .card .edit { color: var(--bright); }
-  .card .cancel { color: var(--sell-text); }
-  .card .cancel:disabled { color: var(--dim); }
-  .cards > .card[data-oid]:not(.open) { gap: 2px; padding: 4px 8px; }
-  .card:not(.open) .fold { gap: 2px; }
-  .card:not(.open) .time { gap: 4px; }
-  .card:not(.open) .time > span { font-size: max(8px, 0.85em); }
+  .cards.trading-rows > div.card { gap: 2px; padding-block: 2px; -webkit-tap-highlight-color: transparent; }
+  .card[data-oid]:not(.open) { flex-flow: row wrap; align-items: center; gap: 0 12px; cursor: pointer; }
+  .card:not(.open) .head { flex-basis: 100%; }
+  .sub { flex: 1 1 0; min-width: min(100%, 9em); color: var(--bright); }
+  .sub, .order-fields .label { font-size: max(10px, calc(var(--fs) * 0.857)); }
+  .order-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; gap: 4px 8px; }
+  .order-fields .field:nth-child(3n+2) { align-items: center; text-align: center; }
+  .order-fields .field:nth-child(3n) { align-items: flex-end; text-align: right; }
+  .card .actions { display: flex; justify-content: flex-end; gap: 0 8px; margin-left: auto; }
+  .card .actions button { min-height: 32px; min-width: 24px; padding: 0; background: none; color: var(--accent); font-size: max(8px, calc(var(--fs) * 0.917)); font-weight: 500; white-space: nowrap; }
+  .card .actions button:hover { text-decoration: underline; }
+  .card .actions .cancel { color: var(--sell-text); }
+  .card .actions .cancel:disabled { color: var(--dim); }
 </style>

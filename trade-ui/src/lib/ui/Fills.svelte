@@ -109,7 +109,7 @@
 {#if !rows.length}
   <p class="dim" data-testid="account-empty">{fills.seeded ? 'No fills.' : 'Loading fills…'}</p>
 {:else if cards.current}
-  <div class="cards">
+  <div class="cards trading-rows">
     {#each rows.slice(0, cardsShown) as f (keyOf(f))}
       {@const k = keyOf(f)}
       {@const open = expanded.has(k)}

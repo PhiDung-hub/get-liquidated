@@ -122,7 +122,7 @@
       {@const margin = orderMargin(o)}
       {@const time = fmtTime(o.timestamp)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="card" class:open data-testid="order-row" data-oid={o.oid} onclick={(e) => !open && !(e.target as Element).closest('button, [data-help], abbr') && toggle(o)}>
+      <div class="card" class:open data-testid="order-row" data-oid={o.oid} onclick={(e) => !fullDetails && !(e.target as Element).closest('button, [data-help], abbr') && toggle(o)}>
         <div class="head">
           <span><Coin coin={o.coin} /> <b class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{dirOf(o)}</b> <span class="dim">{cardType(o)}</span></span>
           <span class="time"><span class="num" class:dim={cardSort.orders === 'time'} title="{time} UTC" data-testid="order-value">{cardSort.orders === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span>{#if !fullDetails} <button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), toggle(o), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button>{/if}</span>
@@ -182,7 +182,8 @@
   .head { min-height: 24px; }
   .head > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .cards.trading-rows > div.card { gap: 2px; padding-block: 2px; -webkit-tap-highlight-color: transparent; }
-  .card[data-oid]:not(.open) { flex-flow: row wrap; align-items: center; gap: 0 12px; cursor: pointer; }
+  .card[data-oid]:not(.open) { flex-flow: row wrap; align-items: center; gap: 0 12px; }
+  .card[data-oid]:has(.chevron) { cursor: pointer; }
   .card:not(.open) .head { flex-basis: 100%; }
   .sub { flex: 1 1 0; min-width: min(100%, 9em); color: var(--bright); }
   .sub, .order-fields .label { font-size: max(10px, calc(var(--fs) * 0.857)); }

@@ -801,9 +801,12 @@
     const offFills = fillMarkers(c, candles, el);
     kickLines = lines.kick;
     // lightweight-charts drops its crosshair while the pointer is over a label, so it is set from the pointer there; set this way it fires no crosshair move.
+    // A tap also fires a mousemove, with no mouseout after it to clear the crosshair.
+    let finger = false;
+    for (const type of ['pointerdown', 'pointermove'] as const) el.addEventListener(type, (e) => void (finger = e.pointerType === 'touch'), true);
     el.addEventListener('mousemove', (e) => {
       const on = e.target as Element;
-      if (!on.closest('.tag') || on.closest('.rows') || e.buttons || !bars.length) return;
+      if (finger || !on.closest('.tag') || on.closest('.rows') || e.buttons || !bars.length) return;
       const r = el.getBoundingClientRect();
       const y = e.clientY - r.top;
       const price = candles.coordinateToPrice(y);

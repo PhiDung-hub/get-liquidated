@@ -123,9 +123,10 @@
             <button class="chevron" data-testid="fill-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} fill details" onclick={() => toggle(k)}>{open ? '▴' : '▾'}</button>
           </span>
         </div>
-        <div class="sub">
-          <span><span class="num" data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</span> @ <span class="num" data-testid="fill-price">{@render price(f)}</span></span>
-          <span class="num dim" title="{fmtTime(f.time)} UTC">{fmtWhen(f.time)}</span>
+        <div class="cols" data-testid="fill-summary">
+          <div class="field"><span class="label" class:on={sorter.key === 'size'}>Size</span><span class="value num" class:buy={f.side === 'B'} class:sell={f.side === 'A'} data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</span></div>
+          <div class="field"><span class="label" class:on={sorter.key === 'price'}>Price</span><span class="value num" data-testid="fill-price">{@render price(f)}</span></div>
+          <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim" title="{fmtTime(f.time)} UTC">{fmtWhen(f.time)}</span></div>
         </div>
         {#if progress?.partial}<div class="fill-progress" data-testid="fill-progress"><span class="partial">Partial fill</span><span class="num">{fmtSz(progress.filled, dec(f.coin))} / {fmtSz(progress.total, dec(f.coin))}</span></div>{/if}
         {#if open}
@@ -198,7 +199,7 @@
   .fill .head { flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .fill-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .net { display: flex; flex: none; align-items: baseline; gap: 6px; margin-left: auto; }
-  .sub { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 8px; color: var(--bright); font-size: max(10px, calc(var(--fs) * 0.857)); }
+  .cols .field:last-child { align-items: flex-end; text-align: right; }
   .fill-details dt { color: var(--dim); font-size: max(10px, calc(var(--fs) * 0.857)); font-weight: 400; }
   .fill-details dd { color: var(--bright); font-weight: 500; }
   .fill-progress { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; color: var(--bright); font-size: max(10px, calc(var(--fs) * 0.857)); }

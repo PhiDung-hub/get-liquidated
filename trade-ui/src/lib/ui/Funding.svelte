@@ -69,15 +69,11 @@
             <Coin coin={f.coin} />
             <span class="net"><span class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0} title={fmtUsd(f.usdc)} data-testid="funding-payment">{open ? fmtUsd(f.usdc) : fmtUsdShort(f.usdc)}</span><button class="chevron" data-testid="funding-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} funding details" onclick={(e) => (e.stopPropagation(), toggle(k), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
           </div>
-          {#if open}
-            <div class="funding-fields">
-              <div class="field"><span class="label">Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0}>{fmtSz(f.szi, dec(f.coin))}</span></div>
-              <div class="field"><span class="label">Rate</span><span class="value num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</span></div>
-              <div class="field"><span class="label">Time (UTC)</span><span class="value num">{fmtTime(f.time)}</span></div>
-            </div>
-          {:else}
-            <div class="sub" data-testid="funding-summary"><span><span class="num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{size}</span> @ <span class="num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</span></span><span class="num dim" title="{fmtTime(f.time)} UTC">{fmtWhen(f.time)}</span></div>
-          {/if}
+          <div class="cols" data-testid="funding-summary">
+            <div class="field"><span class="label" class:on={sorter.key === 'size'}>Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{open ? fmtSz(f.szi, dec(f.coin)) : size}</span></div>
+            <div class="field"><span class="label" class:on={sorter.key === 'rate'}>Rate</span><span class="value num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</span></div>
+            <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim" title="{fmtTime(f.time)} UTC">{open ? fmtTime(f.time) : fmtWhen(f.time)}</span></div>
+          </div>
         </div>
       {/each}
     </div>
@@ -110,9 +106,6 @@
   .head { align-items: center; min-height: 24px; }
   .net { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
   .chevron { min-width: 24px; min-height: 24px; padding: 0; background: none; color: var(--dim); }
-  .sub { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 8px; min-height: 24px; color: var(--bright); }
-  .sub, .funding-fields .label { font-size: max(10px, calc(var(--fs) * 0.857)); }
-  .funding-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(max-content, 1.3fr); align-items: start; gap: 4px 8px; padding-bottom: 4px; }
-  .funding-fields .field:nth-child(2) { align-items: center; text-align: center; }
-  .funding-fields .field:nth-child(3) { align-items: flex-end; text-align: right; }
+  .cols { padding-bottom: 2px; }
+  .cols .field:last-child { align-items: flex-end; text-align: right; }
 </style>

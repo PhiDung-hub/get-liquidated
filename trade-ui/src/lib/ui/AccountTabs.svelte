@@ -9,13 +9,14 @@
   import { session, viewAddress } from '$lib/session/session.svelte';
   import { chases } from '$lib/orders/chase.svelte';
   import Positions from './Positions.svelte';
-  import OpenOrders from './OpenOrders.svelte';
+  import CardSort from './CardSort.svelte';
+  import OpenOrders, { orderSorter } from './OpenOrders.svelte';
   import Fills from './Fills.svelte';
   import Funding from './Funding.svelte';
   import Balances from './Balances.svelte';
   import Menu from './order/Menu.svelte';
   import { ui, type BottomTab } from './state.svelte';
-  import { accountView, cardFold, cardSort, cards, sweepOf, type AccountSide } from './tables.svelte';
+  import { accountView, cardFold, cards, sweepOf, type AccountSide } from './tables.svelte';
 
   // A spot pair has no position: its first tab is the spot balances, and a perp brings Positions back.
   const spot = $derived(isSpot(market.coin));
@@ -33,7 +34,6 @@
   const closeAll = $derived(cards.current && canTrade && shown === 'positions' && (!!counts.positions || openOrders.list.some((o) => !spotName(o.coin)) || chasing.some((c) => !spotName(c.coin))));
   const cancelAll = $derived(cards.current && canTrade && shown === 'orders' && (!!openOrders.list.length || !!chasing.length));
   const SIDES: [AccountSide, string][] = [['all', 'All'], ['long', 'Long'], ['short', 'Short']];
-  const SORTS = [{ value: 'value', label: 'Value', testid: 'orders-sort-value' }, { value: 'coin', label: 'Coin', testid: 'orders-sort-coin' }, { value: 'time', label: 'Time', testid: 'orders-sort-time' }];
   const coins = $derived([...new Set(
     shown === 'positions' ? inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin)
     : shown === 'orders' ? [...openOrders.list.map((o) => o.coin), ...chases.list.map((c) => c.coin)]
@@ -63,12 +63,12 @@
     {#if viewAddress() && shown !== 'balances' && !settings.display.minimized.positions}
       <div class="tools">
         <div class="filter" role="group" aria-label="Filter">
-          {#if cards.current && shown === 'orders'}<span class="coin-filter"><Menu value={cardSort.orders} text="⇅ {SORTS.find((s) => s.value === cardSort.orders)?.label}" options={SORTS} onpick={(k) => (cardSort.orders = k)} testid="orders-sort" ariaLabel="Sort orders by" align="left" dropdown /></span>{/if}
           <span class="coin-filter" class:on={!!accountView.coin}><Menu value={accountView.coin} options={coinOptions} onpick={(coin) => accountView.coin = coin} testid="account-coin-filter" ariaLabel="Filter by coin" dropdown /></span>
           {#each SIDES as [id, label] (id)}
             <button class="ui-tab" class:on={accountView.side === id} aria-label={id === 'all' ? 'All sides' : label} aria-pressed={accountView.side === id} data-testid="account-filter-{id}" onclick={(e) => ((accountView.side = id), e.detail && e.currentTarget.blur())}>{label}</button>
           {/each}
         </div>
+        {#if cards.current && shown === 'orders'}<CardSort sorter={orderSorter} name="orders" />{/if}
         <span class="acts">
           {#if cardFold.run}<button class="fold" data-testid="cards-toggle-all" aria-expanded={cardFold.open} onclick={(e) => (cardFold.run?.(), e.currentTarget.blur())}>{cardFold.open ? 'Collapse All' : 'Expand All'}</button>{/if}
           {#if closeAll}<button class="sweep" data-testid="flatten-open" onclick={(e) => sweepOf(e, 'flatten')}>Close All</button>{/if}
@@ -145,6 +145,11 @@
   :where(.body) :global(:where(.cards) .value) { overflow-wrap: anywhere; }
   :where(.body) :global(:where(.cards) .value.num) { overflow-wrap: normal; }
   :where(.body) :global(:where(.cards) .value:not(.buy, .sell)) { color: var(--bright); }
+  .body :global(.trading-rows > .card) { container-type: inline-size; }
+  .body :global(.cols) { display: grid; grid-template-columns: repeat(3, minmax(min-content, 1fr)); gap: 0 8px; font-size: min(var(--fs), 4.6cqi); line-height: 1.2; }
+  .body :global(.cols .label) { font-size: max(10px, 0.8em); white-space: nowrap; }
+  .body :global(.trading-rows .label.on) { color: var(--accent); font-weight: 600; }
+  .body :global(.cols .value) { font-weight: 500; }
   :global(.account p) { margin: 0; }
   :global(.account abbr) { cursor: default; text-decoration: underline dashed var(--faint); text-underline-offset: 3px; }
 </style>

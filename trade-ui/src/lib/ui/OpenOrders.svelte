@@ -1,10 +1,5 @@
 <script module lang="ts">
   import { SvelteSet } from 'svelte/reactivity';
-  /** Phone cards opened by a tap, kept across tab switches. */
-  const expanded = new SvelteSet<string | number>();
-</script>
-
-<script lang="ts">
   import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
   import { orderMargin, type OrderMargin } from '$lib/account/orderMargin.svelte';
   import { cancelOpenOrder, chases, stopChase } from '$lib/orders/chase.svelte';
@@ -15,17 +10,36 @@
   import { toast } from './toast.svelte';
   import Coin from './Coin.svelte';
   import SortHead from './SortHead.svelte';
-  import { cardFold, cardSort, cards, inFilter, Sorter, sweepOf } from './tables.svelte';
+  import { cardFold, cards, inFilter, Sorter, sweepOf } from './tables.svelte';
   import { editable, editOrder } from './order/EditOrderModal.svelte';
 
+  /** Phone cards opened by a tap, kept across tab switches. */
+  const expanded = new SvelteSet<string | number>();
+  const typeOf = (o: OpenOrder) => (isTrailing(o) ? 'Trailing Stop' : `${o.orderType}${o.tif ? ` ${o.tif}` : ''}`);
+  // A market trigger's limitPx is only Hyperliquid's slippage bound; it fills near the trigger.
+  const atMarket = (o: OpenOrder) => isTrailing(o) || (o.isTrigger && o.orderType.includes('Market'));
+  const valueOf = (o: OpenOrder) => (isTrailing(o) ? null : (atMarket(o) ? o.triggerPx : o.limitPx) * o.sz);
+  /** Phones start by value, high to low, as on Hyperliquid. */
+  export const orderSorter = new Sorter<OpenOrder>([
+    { key: 'time', label: 'Time (UTC)', value: (o) => o.timestamp },
+    { key: 'coin', label: 'Coin', value: (o) => nameOf(o.coin) },
+    { key: 'type', label: 'Type', value: typeOf },
+    { key: 'side', label: 'Side', value: (o) => o.side === 'B' ? 'Buy' : 'Sell' },
+    { key: 'price', label: 'Price', value: (o) => atMarket(o) ? null : o.limitPx },
+    { key: 'size', label: 'Size', value: (o) => o.sz },
+    { key: 'value', label: 'Value', value: valueOf },
+    { key: 'margin', label: 'Margin', value: (o) => orderMargin(o).value, title: 'Estimated initial margin, not an exact per-order collateral allocation.' },
+    { key: 'trigger', label: 'Trigger', value: (o) => o.isTrigger && !isTrailing(o) ? o.triggerPx : null },
+    { key: 'reduce', label: 'Reduce', value: (o) => Number(o.reduceOnly) }
+  ], cards.current ? 'value' : 'time', (a, b) => b.timestamp - a.timestamp || a.oid - b.oid);
+</script>
+
+<script lang="ts">
   const dec = (coin: string) => meta.byName.get(coin)?.szDecimals;
   const px = (coin: string, p: number) => fmtPx(p, dec(coin), isSpot(coin));
   const canTrade = $derived(!!session.agent && session.holdsSigner);
-  const priceOf = (o: OpenOrder) => (isTrailing(o) || (o.isTrigger && o.orderType.includes('Market')) ? 'Market' : px(o.coin, o.limitPx));
-  // A market trigger's limitPx is only Hyperliquid's slippage bound; it fills near the trigger.
-  const valueOf = (o: OpenOrder) => (isTrailing(o) ? null : (o.isTrigger && o.orderType.includes('Market') ? o.triggerPx : o.limitPx) * o.sz);
+  const priceOf = (o: OpenOrder) => (atMarket(o) ? 'Market' : px(o.coin, o.limitPx));
   const valueText = (o: OpenOrder, whole = false) => { const v = valueOf(o); return v === null ? 'Market' : whole ? `$${fmtNum(v, 0)}` : fmtUsd(v); };
-  const typeOf = (o: OpenOrder) => (isTrailing(o) ? 'Trailing Stop' : `${o.orderType}${o.tif ? ` ${o.tif}` : ''}`);
   // A position TP/SL closes the whole position: HL sends it with size 0.
   const whole = (o: OpenOrder) => o.isTrigger && !o.sz;
   const dirOf = (o: OpenOrder) => isSpot(o.coin) ? (o.side === 'B' ? 'Buy' : 'Sell') : o.reduceOnly ? (o.side === 'A' ? 'Close Long' : 'Close Short') : o.side === 'B' ? 'Long' : 'Short';
@@ -33,24 +47,12 @@
   const sizeText = (o: OpenOrder) => (whole(o) ? 'Whole position' : `${fmtSz(o.sz, dec(o.coin))}${o.sz !== o.origSz ? ` / ${fmtSz(o.origSz, dec(o.coin))}` : ''}`);
   const triggerOf = (o: OpenOrder) => (isTrailing(o) ? o.triggerCondition || '—' : o.isTrigger ? px(o.coin, o.triggerPx) : '—');
   const marginText = (margin: OrderMargin) => margin.value !== null ? fmtIn(margin.value, margin.quote) : margin.kind === 'spot' ? 'N/A' : margin.kind === 'conditional' ? 'Not reserved' : '—';
-  const sorter = new Sorter<OpenOrder>([
-    { key: 'time', label: 'Time (UTC)', value: (o) => o.timestamp },
-    { key: 'coin', label: 'Coin', value: (o) => nameOf(o.coin) },
-    { key: 'type', label: 'Type', value: typeOf },
-    { key: 'side', label: 'Side', value: (o) => o.side === 'B' ? 'Buy' : 'Sell' },
-    { key: 'price', label: 'Price', value: (o) => o.limitPx },
-    { key: 'size', label: 'Size', value: (o) => o.sz },
-    { key: 'value', label: 'Value', value: valueOf },
-    { key: 'margin', label: 'Margin', value: (o) => orderMargin(o).value, title: 'Estimated initial margin, not an exact per-order collateral allocation.' },
-    { key: 'trigger', label: 'Trigger', value: (o) => o.isTrigger && !isTrailing(o) ? o.triggerPx : null },
-    { key: 'reduce', label: 'Reduce', value: (o) => Number(o.reduceOnly) }
-  ], 'time', (a, b) => b.timestamp - a.timestamp || a.oid - b.oid);
   const matches = (o: { coin: string; isBuy?: boolean; side?: string }) => inFilter(o.coin, o.isBuy ?? (o.side === undefined ? undefined : o.side === 'B'));
   const rows = $derived(openOrders.list.filter(matches));
-  // Phone cards sort as Hyperliquid's: the chart coin's orders first, then value high to low, coin A–Z or newest first.
+  // Phone cards list the chart coin's orders first, as Hyperliquid's do.
   const list = $derived.by(() => {
-    if (!cards.current) return sorter.sort(rows);
-    const sorted = sorter.sort(rows, cardSort.orders, cardSort.orders !== 'coin');
+    if (!cards.current) return orderSorter.sort(rows);
+    const sorted = orderSorter.sort(rows);
     return [...sorted.filter((o) => o.coin === market.coin), ...sorted.filter((o) => o.coin !== market.coin)];
   });
   // A modify rests the order under a new oid and keeps its cloid.
@@ -107,6 +109,7 @@
   </table>
 {/if}
 
+{#snippet price(o: OpenOrder)}<span class="value num" class:market={atMarket(o)}>{priceOf(o)}</span>{/snippet}
 {#snippet cancelAll()}<button class="sweep" data-testid="cancel-all-open" onclick={(e) => sweepOf(e, 'cancel', true)}>Cancel All</button>{/snippet}
 {#snippet actions(o: OpenOrder)}{#if editable(o)}<button class="edit" data-testid="order-edit" onclick={(e) => (e.currentTarget.blur(), editOrder(o))}>Edit</button>{/if}<button class="cancel" disabled={cancelling.has(o.oid)} onclick={cancel(o)}>Cancel</button>{/snippet}
 
@@ -123,20 +126,24 @@
       <div class="card" class:open data-testid="order-row" data-oid={o.oid} onclick={(e) => !(e.target as Element).closest('button, [data-help], abbr') && toggle(o)}>
         <div class="head">
           <span><Coin coin={o.coin} /> <b class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{dirOf(o)}</b> <span class="dim">{cardType(o)}</span></span>
-          <span class="time"><span class="num" class:dim={cardSort.orders === 'time'} title="{time} UTC" data-testid="order-value">{cardSort.orders === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span><button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), toggle(o), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
+          <span class="time"><span class="num" class:dim={orderSorter.key === 'time'} title="{time} UTC" data-testid="order-value">{orderSorter.key === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span><button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), toggle(o), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
         </div>
         {#if open}
           <div class="order-fields">
-            <div class="field"><span class="label">Size</span><span class="value num">{sizeText(o)}</span></div>
-            <div class="field"><span class="label">Price</span><span class="value num">{priceOf(o)}</span></div>
-            {#if trigger}<div class="field"><span class="label">Trigger</span><span class="value num">{triggerOf(o)}</span></div>{/if}
-            <div class="field"><span class="label">Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>
-            <div class="field" title={margin.note}><span class="label">Margin</span><span class="value num" data-testid="order-margin">{marginText(margin)}</span></div>
-            <div class="field"><span class="label">Time (UTC)</span><span class="value num">{time}</span></div>
+            <div class="field"><span class="label" class:on={orderSorter.key === 'size'}>Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{sizeText(o)}</span></div>
+            <div class="field"><span class="label" class:on={orderSorter.key === 'price'}>Price</span>{@render price(o)}</div>
+            {#if trigger}<div class="field"><span class="label" class:on={orderSorter.key === 'trigger'}>Trigger</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
+            <div class="field"><span class="label" class:on={orderSorter.key === 'value'}>Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>
+            <div class="field" title={margin.note}><span class="label" class:on={orderSorter.key === 'margin'}>Margin</span><span class="value num" data-testid="order-margin">{marginText(margin)}</span></div>
+            <div class="field"><span class="label" class:on={orderSorter.key === 'time'}>Time (UTC)</span><span class="value num">{time}</span></div>
             {#if o.tif && !o.isTrigger}<div class="field"><span class="label">Time in force</span><span class="value">{o.tif}</span></div>{/if}
           </div>
         {:else}
-          <div class="sub" data-testid="order-summary"><span class="num">{sizeText(o)}</span> @ <span class="num">{priceOf(o)}</span>{#if trigger}{' '}<span class="dim">Trigger</span> <span class="num">{triggerOf(o)}</span>{/if}</div>
+          <div class="cols" data-testid="order-summary">
+            <div class="field"><span class="label" class:on={orderSorter.key === 'size'}>Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'} title={sizeText(o)}>{whole(o) ? 'All' : sizeText(o)}</span></div>
+            {#if !isTrailing(o)}<div class="field"><span class="label" class:on={orderSorter.key === 'price'}>Price</span>{@render price(o)}</div>{/if}
+            {#if trigger}<div class="field" class:wide={isTrailing(o)}><span class="label" class:on={orderSorter.key === 'trigger'}>Trigger</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
+          </div>
         {/if}
         {#if canTrade}<span class="actions">{@render actions(o)}</span>{/if}
       </div>
@@ -145,7 +152,7 @@
 {:else}
   <table class="pin-last">
     <thead><tr>
-      <SortHead {sorter} />
+      <SortHead sorter={orderSorter} />
       <th>{#if canTrade}{@render cancelAll()}{/if}</th>
     </tr></thead>
     <tbody>
@@ -183,8 +190,13 @@
   .card[data-oid] { cursor: pointer; }
   .card[data-oid]:not(.open) { flex-flow: row wrap; align-items: center; gap: 0 12px; }
   .card:not(.open) .head { flex-basis: 100%; }
-  .sub { flex: 1 1 0; min-width: min(100%, 9em); color: var(--bright); }
-  .sub, .order-fields .label { font-size: max(10px, calc(var(--fs) * 0.857)); }
+  .cols { flex: 1 1 0; }
+  /* Edit's room is kept when a card has only Cancel, so the columns line up from card to card. */
+  .card:not(.open) .actions { min-width: 5.6em; }
+  .wide { grid-column: span 2; }
+  .field .value.trigger { color: var(--warn-text); }
+  .field .value.market { color: var(--dim); }
+  .order-fields .label { font-size: max(10px, calc(var(--fs) * 0.857)); }
   .order-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; gap: 4px 8px; }
   .order-fields .field:nth-child(3n+2) { align-items: center; text-align: center; }
   .order-fields .field:nth-child(3n) { align-items: flex-end; text-align: right; }

@@ -10,8 +10,6 @@ export type AccountSide = 'all' | 'long' | 'short';
 /** The open tab's Expand All, while it has cards to open. */
 export const cardFold = $state({ open: false, run: null as (() => void) | null });
 
-/** The phone order cards' sort: value high to low, coin A–Z or newest first. */
-export const cardSort = $state({ orders: 'value' });
 export const accountView = $state({ coin: '', side: 'all' as AccountSide });
 // 'active' follows the chart's coin, as Hyperliquid's Active filter does.
 const filterCoin = () => (accountView.coin === 'active' ? market.coin : accountView.coin);

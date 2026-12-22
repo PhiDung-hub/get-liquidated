@@ -1,10 +1,11 @@
-import { tick, untrack } from 'svelte';
+import { untrack } from 'svelte';
 import { createSeriesMarkers, type IChartApi, type ISeriesApi, type MouseEventParams, type SeriesMarker, type UTCTimestamp } from 'lightweight-charts';
 import { fills, type Fill } from '$lib/account/fills.svelte';
 import { viewAddress } from '$lib/session/session.svelte';
 import { market } from '$lib/market/market.svelte';
 import { settings } from '$lib/settings/settings.svelte';
 import { barOffset, MS } from '$lib/market/candles';
+import { css, onTheme } from './theme.svelte';
 
 type Group = { time: number; buy: boolean; sz: number; notional: number; n: number; ids: string[] };
 
@@ -14,8 +15,7 @@ export const fillHover = $state({ at: null as null | { x: number; y: number }, f
 /** Every fill of the chart coin as Hyperliquid draws them: per bar, a B under it for its buys and an S over it for its sells; the hover card lists them. */
 export function fillMarkers(chart: IChartApi, series: ISeriesApi<'Candlestick'>, el: HTMLElement) {
   const markers = createSeriesMarkers(series, [], { autoScale: false });
-  const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const colors = { buy: css('--buy'), sell: css('--sell') };
+  let colors = { buy: css('--buy'), sell: css('--sell') };
   let mine: Fill[] = [];
   let interval = 0;
   let groups: Group[] = [];
@@ -70,19 +70,10 @@ export function fillMarkers(chart: IChartApi, series: ISeriesApi<'Candlestick'>,
     fillHover.fills = list ? list.toSorted((a, b) => b.time - a.time) : [];
   };
   const off = $effect.root(() => {
-    $effect(() => {
-      void settings.display.theme;
-      let cancelled = false;
-      void tick().then(() => {
-        if (cancelled) return;
-        untrack(() => {
-          colors.buy = css('--buy');
-          colors.sell = css('--sell');
-          shown = '';
-          draw();
-        });
-      });
-      return () => { cancelled = true; };
+    onTheme(() => {
+      colors = { buy: css('--buy'), sell: css('--sell') };
+      shown = '';
+      draw();
     });
     $effect(() => {
       const coin = market.coin;

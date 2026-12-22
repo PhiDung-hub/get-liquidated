@@ -19,7 +19,7 @@ export const ATTACHMENT_EXPIRED = 'attachment expired; attach again';
 const attachments = z.array(z.string().uuid()).min(1).max(4).optional();
 export type AnnotationChat = { mark: Mark; messages: { id: string; role: 'user' | 'assistant'; text: string; created: number; replyTo?: string; reasoning?: string; attachments?: Attachment[] }[]; updated: number };
 
-export const stage = z.enum(['unconscious-incompetence', 'conscious-incompetence', 'conscious-competence', 'unconscious-competence']);
+const stage = z.enum(['unconscious-incompetence', 'conscious-incompetence', 'conscious-competence', 'unconscious-competence']);
 const annotationMessage = z.object({ markId: z.string().uuid(), message: z.string().trim().min(1).max(1000) }).strict();
 export const annotationQuestion = annotationMessage.extend({ attachments });
 export const annotationReply = annotationMessage.extend({
@@ -35,7 +35,7 @@ const ms = z.number().int().nonnegative();
 const side = z.enum(['buy', 'sell']);
 const text = (max: number) => z.string().max(max).regex(/^[^\u0000-\u001f]*$/);
 /** What the browser drew inside the user's point or zone, kept with the mark for the local AI. Untrusted: it is what the page saw, never proof, and it must hold no keys. */
-export const selectionContext = z.object({
+const selectionContext = z.object({
   candles: z.array(z.tuple([ms, px, px, px, px, num.nonnegative()])).max(200),
   omitted: z.number().int().min(1).max(100_000).optional(),
   indicators: z.array(z.object({ name: text(20).min(1), values: z.array(num.nullable()).max(200) }).strict()).max(12),
@@ -52,8 +52,8 @@ export const userMarkInput = z.object({
   coin: z.string().trim().min(1).max(40),
   interval,
   type: z.enum(['level', 'zone']),
-  a: z.number().positive().finite(),
-  b: z.number().positive().finite().optional(),
+  a: px,
+  b: px.optional(),
   t0: z.number().int(),
   t1: z.number().int(),
   message: z.string().trim().min(1).max(1000),
@@ -130,18 +130,17 @@ export type ObservationInput = z.infer<typeof observationInput>;
 export type Observation = Omit<ObservationInput, 'expiresMin'> & { id: string; created: number; expires: number };
 
 export const coin = z.string().trim().min(1).max(40).describe('HL perp name: BTC, kPEPE, or dex:COIN for HIP-3 (xyz:NVDA)');
-const price = z.number().positive();
 const expiresMin = z.number().int().min(1).max(1440).default(60).describe('Minutes until it leaves the screen');
 
 export const suggestInput = z.object({
   coin,
-  side: z.enum(['buy', 'sell']),
+  side,
   kind: z.enum(['market', 'limit']),
-  px: price.optional().describe('Limit price; required for limit, ignored for market'),
-  size: z.number().positive(),
+  px: px.optional().describe('Limit price; required for limit, ignored for market'),
+  size: px,
   unit: z.enum(['coin', 'usd']).describe('Size in coins or in USD notional'),
-  tp: price.optional().describe('Take profit; beyond px (or the mark for market) in the trade direction'),
-  sl: price.optional().describe('Stop loss; on the other side of px (or the mark for market)'),
+  tp: px.optional().describe('Take profit; beyond px (or the mark for market) in the trade direction'),
+  sl: px.optional().describe('Stop loss; on the other side of px (or the mark for market)'),
   reason: z.string().trim().min(1).max(1000),
   confidence: z.number().min(0).max(1),
   expiresMin
@@ -150,8 +149,8 @@ export const suggestInput = z.object({
 export const markInput = z.object({
   coin: coin.describe('HL coin name, including HIP-3 and spot names such as xyz:NVDA, @107 or PURR/USDC'),
   type: z.enum(['level', 'zone', 'bias']).describe('level: a line at a; zone: a band from a to b; bias: a label only'),
-  a: price.optional(),
-  b: price.optional(),
+  a: px.optional(),
+  b: px.optional(),
   label: z.string().trim().min(1).max(60),
   tone: z.enum(['neutral', 'support', 'resistance', 'invalidation']).default('neutral'),
   reason: z.string().trim().min(1).max(300).optional().describe('Why this level or zone, as a short reasoning summary shown to the user; never private chain-of-thought'),
@@ -162,7 +161,7 @@ export type SuggestInput = z.infer<typeof suggestInput>;
 export type MarkInput = z.infer<typeof markInput>;
 
 /** The sizes getliq 0.9.0 offered: still accepted from an older page, and what an older page is told. */
-export const AUTO_COMPACT = ['off', '30k', '60k', '120k'] as const;
+const AUTO_COMPACT = ['off', '30k', '60k', '120k'] as const;
 export type AutoCompact = (typeof AUTO_COMPACT)[number];
 export const AUTO_MIN = 10_000;
 /** The largest window Claude Code accepts; it caps it at the model's own. */

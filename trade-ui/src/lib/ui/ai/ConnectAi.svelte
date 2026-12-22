@@ -144,6 +144,5 @@
     font: max(8px, calc(var(--fs) * 0.917)) / 1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all;
   }
   p { margin: 0; }
-  .dim { color: var(--dim); }
   .err { color: var(--sell); }
 </style>

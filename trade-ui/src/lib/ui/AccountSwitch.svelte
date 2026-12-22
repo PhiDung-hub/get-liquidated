@@ -5,7 +5,6 @@
   import { ui } from './state.svelte';
   import { toast } from './toast.svelte';
 
-
   /** The agent signs for the account an order or chase started on, so a switch waits until nothing is in flight. */
   function refusal() {
     if (busy()) return 'stop chases and wait for pending orders before switching account';
@@ -180,7 +179,7 @@
   .switch.compact { padding: 4px 6px; }
   .switch[aria-expanded='true'] { position: relative; z-index: 41; }
   .scrim { position: fixed; inset: 0; z-index: 39; }
-  .list { --mono: ui-monospace, monospace; font-family: var(--mono); position: fixed; top: var(--top); right: var(--right); z-index: 40; display: grid; gap: 2px; min-width: 300px; max-width: min(440px, calc(100vw - 16px)); padding: 6px; background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius); white-space: nowrap; }
+  .list { --mono: ui-monospace, monospace; font-family: var(--mono); position: fixed; top: var(--top); right: var(--right); z-index: 40; display: grid; gap: 2px; min-width: 300px; max-width: min(440px, calc(100vw - 16px)); max-height: calc(100dvh - var(--top) - 8px); overflow-y: auto; padding: 6px; background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius); white-space: nowrap; }
   .row { --tint: var(--panel); position: relative; display: grid; grid-template: 'pick name value rm' 'pick addr state .' / auto minmax(0, 1fr) auto auto; gap: 1px 10px; align-items: center; padding: 6px 4px 6px 8px; border-radius: var(--radius); }
   .row:hover { --tint: color-mix(in srgb, var(--surface) 55%, var(--panel)); background: var(--tint); }
   .row.on { --tint: var(--surface); background: var(--tint); }

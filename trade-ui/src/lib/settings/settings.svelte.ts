@@ -78,13 +78,14 @@ export const RANGES: Record<string, [number, number]> = {
   'scale.count': [2, 50], 'scale.rangePct': [0.01, Infinity], 'scale.offsetPct': [0, Infinity], 'scale.skew': [0.1, Infinity],
   'tpsl.slippage': [0.001, 0.5],
   idleMin: [1, 120], 'display.fs': [...FS_RANGE],
-  'display.layout.book': [BOOK_MIN, Infinity], 'display.layout.panel': [PANEL_MIN, Infinity], 'display.layout.bottom': [0, Infinity], 'display.layout.sidebarTrade': [0, Infinity], 'display.layout.phone': [0, Infinity], 'display.layout.tallBook': [0, Infinity], 'display.layout.tallPanel': [0, Infinity], 'display.layout.tallMid': [0, Infinity], 'display.layout.tallBottom': [0, Infinity]
+  ...Object.fromEntries(Object.keys(DEFAULTS.display.layout).map((k): [string, [number, number]] => [`display.layout.${k}`, [0, Infinity]])),
+  'display.layout.book': [BOOK_MIN, Infinity], 'display.layout.panel': [PANEL_MIN, Infinity]
 };
-const INTEGERS = ['scale.count', 'display.fs', 'display.layout.book', 'display.layout.panel', 'display.layout.bottom', 'display.layout.sidebarTrade', 'display.layout.phone', 'display.layout.tallBook', 'display.layout.tallPanel', 'display.layout.tallMid', 'display.layout.tallBottom'];
+const isInteger = (path: string) => path === 'scale.count' || path === 'display.fs' || path.startsWith('display.layout.');
 export const validNum = (path: string, v: unknown) => {
   if (v === 0 && (path === 'display.layout.book' || path === 'display.layout.panel')) return true;
   const [min, max] = RANGES[path] ?? [-Infinity, Infinity];
-  return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max && (!INTEGERS.includes(path) || Number.isInteger(v));
+  return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max && (!isInteger(path) || Number.isInteger(v));
 };
 
 export function validTimezone(value: unknown): value is string {
@@ -101,38 +102,37 @@ function validPins(raw: unknown[], limit: number) {
 /** Keep a stored leaf only when it has the default's type (and an allowed value for enums); records (bindings) pass through when shaped right. */
 function merge(def: any, raw: any, path: string, warn: string[]): any {
   if (raw === undefined) return clone(def);
+  const refuse = (why: string) => (warn.push(`${path}: ${why}, kept current`), clone(def));
   if (path === 'superstars') {
     if (!Array.isArray(raw)) return warn.push('superstars: expected a list'), clone(def);
     return validPins(raw, MAX_QUICK);
   }
   if (path === 'chart.studies') return validStudies(raw, warn) ?? clone(def);
   if (path === 'chart.pinnedIntervals' || path === 'chart.desktopPinnedIntervals') {
-    if (!Array.isArray(raw)) return warn.push(`${path}: expected a list, kept current`), clone(def);
+    if (!Array.isArray(raw)) return refuse('expected a list');
     const selected = new Set(raw);
     const supported = ALL_INTERVALS.filter((i) => selected.has(i));
     const valid = path === 'chart.pinnedIntervals' ? supported.slice(0, 9) : supported;
     if (valid.length !== raw.length) warn.push(`${path}: kept ${path === 'chart.pinnedIntervals' ? 'up to nine ' : ''}distinct supported timeframes`);
     return valid;
   }
-  if (path === 'chart.favStudies') return Array.isArray(raw) ? [...new Set(raw.filter((t) => typeof t === 'string' && DEFS[t]))] : (warn.push(`${path}: expected a list, kept current`), clone(def));
+  if (path === 'chart.favStudies') return Array.isArray(raw) ? [...new Set(raw.filter((t) => typeof t === 'string' && DEFS[t]))] : refuse('expected a list');
   if (Array.isArray(def)) {
     if (Array.isArray(raw) && raw.every((x) => typeof x === typeof (def[0] ?? ''))) return raw.map((x: any) => (typeof x === 'object' && def[0] ? merge(def[0], x, path, warn) : x));
-    warn.push(`${path}: expected a list, kept current`);
-    return clone(def);
+    return refuse('expected a list');
   }
   if (def && typeof def === 'object') {
-    if (!raw || typeof raw !== 'object') return warn.push(`${path}: expected an object, kept current`), clone(def);
+    if (!raw || typeof raw !== 'object') return refuse('expected an object');
     if (path === 'bindings') return validBindings(raw, warn);
     if (path === 'book.bins') return validBins(raw, warn);
     if (path === 'chart.compare') return validCompare(raw, warn);
     if (path === 'hotkeySizes') return validHotkeySizes(def, raw, warn);
     return Object.fromEntries(Object.keys(def).map((k) => [k, merge(def[k], raw[k], `${path ? path + '.' : ''}${k}`, warn)]));
   }
-  if (path === 'chart.timezone' && !validTimezone(raw)) return warn.push('chart.timezone: invalid timezone, kept current'), def;
+  if (path === 'chart.timezone' && !validTimezone(raw)) return refuse('invalid timezone');
   const allowed = ENUMS[path.split('.').pop()!];
   if (typeof raw === typeof def && (typeof raw !== 'number' || validNum(path, raw)) && (!allowed || allowed.includes(raw))) return raw;
-  warn.push(`${path}: invalid value ${JSON.stringify(raw)}, kept current`);
-  return def;
+  return refuse(`invalid value ${JSON.stringify(raw)}`);
 }
 
 // Keys checkCapture (hotkeys/keymap.ts) refuses; repeated here because keymap imports this module.

@@ -49,7 +49,7 @@ function arrow(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number
 }
 
 /** `top` is the pane's first row clear of the legend: the box never goes above it and drops below the measure when there is no room over it. */
-export function paintMeasure(ctx: CanvasRenderingContext2D, v: View, c: Colors, bars: Bar[], step: number, top = 0) {
+export function paintMeasure(ctx: CanvasRenderingContext2D, v: View, c: Colors, bars: Bar[], step: number, top: number) {
   const m = measure.m;
   const [x0, x1, y0, y1] = m ? [v.x(m.a.t), v.x(m.b.t), v.y(m.a.p), v.y(m.b.p)] : [];
   if (!m || x0 == null || x1 == null || y0 == null || y1 == null) return void (measure.shown = '');

@@ -68,13 +68,15 @@ export function linkBlobOf(text: string): string | null {
   return /#link=([\w-]+)/.exec(text)?.[1] ?? null;
 }
 
-export function takeLinkFragment(): string | null {
-  if (!location.hash.startsWith('#link=')) return null;
-  const blob = location.hash.slice('#link='.length);
+/** What follows `prefix` in the address bar's fragment, stripped from there at once; null when it holds no such link. */
+export function takeFragment(prefix: string, what: string): string | null {
+  if (!location.hash.startsWith(prefix)) return null;
+  const rest = location.hash.slice(prefix.length);
   try {
     history.replaceState(history.state, '', location.pathname + location.search);
   } catch (e) {
-    console.warn('could not strip the link from the address bar', e);
+    console.warn(`could not strip ${what} from the address bar`, e);
   }
-  return blob;
+  return rest;
 }
+export const takeLinkFragment = () => takeFragment('#link=', 'the link');

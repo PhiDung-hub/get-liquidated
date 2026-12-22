@@ -126,6 +126,7 @@ export function seen(rows: { cloid?: string | null; oid: number; sz?: number | s
 /** Cloids with a reconcile chain running; every socket reconnect calls reconcileAll, which must not start another. */
 const asking = new Set<string>();
 const FIRST_MS = 2000;
+const DOWN_MS = 300;
 const MAX_FAILS = 5;
 const ROUND_MS = 120_000;
 
@@ -138,7 +139,9 @@ export function reconcile(cloid: string) {
   if (!e?.user || e.stale || !unsettled(e) || asking.has(cloid)) return;
   asking.add(cloid);
   const since = Date.now();
-  let [missing, fails] = [0, 0];
+  // With the socket down no feed can settle it, so ask early; that extra check never counts towards 'not found'.
+  const down = socket.state !== 'open';
+  let [missing, fails] = [down ? -1 : 0, 0];
   const later = (ms: number) => void setTimeout(check, Math.max(ms, socket.holdLeft()));
   const check = async () => {
     if (!unsettled(e)) return void asking.delete(cloid);
@@ -158,7 +161,7 @@ export function reconcile(cloid: string) {
       if (unsettled(e)) settle(e, { stale: true });
     }
   };
-  later(FIRST_MS);
+  later(down ? DOWN_MS : FIRST_MS);
 }
 
 export const reconcileAll = () => ledger.entries.filter(unsettled).forEach((e) => reconcile(e.cloid));

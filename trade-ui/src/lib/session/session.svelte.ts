@@ -2,10 +2,12 @@ import { discoverWallets, selectedWallet, parseAccounts, walletChoices, wallets 
 import { ENDPOINTS, net, type Network } from '$lib/transport/network';
 import { inventory } from '$lib/account/inventory.svelte';
 import { info } from '$lib/transport/info';
+import { TransportError } from '$lib/transport/ws.svelte';
 import { load, save } from '$lib/util/storage';
 import { addressOf, hexToKey, keyToHex, newKey, parseWalletSignature, signDigest } from '$lib/signing/keys';
 import { approveAgentTypedData, type ApproveAgentAction } from '$lib/signing/userSigned';
 import { l1Digest } from '$lib/signing/l1';
+import { ZERO_ADDRESS } from '$lib/signing/eip712';
 import { noopAction } from '$lib/exchange/actions';
 import { sendUserSigned, type Signer } from '$lib/exchange/send';
 import { nextNonce } from '$lib/exchange/nonce';
@@ -22,7 +24,6 @@ type StoredAgent = { key: string; address: string };
 export type ExtraAgent = { name: string; address: string; validUntil: number | null };
 export const AGENT_NAME = 'trade-ui';
 export const PHONE_AGENT_NAME = 'trade-ui-phone';
-const ZERO_ADDRESS = '0x' + '0'.repeat(40);
 const AGENT_TTL_MS = 90 * 86_400_000;
 
 export const session = $state({
@@ -38,6 +39,7 @@ let agentKey: Uint8Array | null = null;
 /** Bumped on every account change, so an await that resolves after one leaves the new account alone. */
 let gen = 0;
 const storeKey = (master: string, n: Network = net.current) => `trade-ui:agent:${n}:${master}`;
+const storedAgent = (master: string, n?: Network) => load<StoredAgent | null>(storeKey(master, n), null);
 const linkedKey = (n: Network) => `trade-ui:linked:${n}`;
 const ADDR = /^0x[0-9a-f]{40}$/;
 export const viewAddress = () => session.master ?? session.watch;
@@ -78,7 +80,7 @@ export function removeAccount(address: string) {
   saveAccounts();
   forgetSizes(address);
 }
-export const savedAgent = (master: string) => load<StoredAgent | null>(storeKey(master), null)?.address ?? null;
+export const savedAgent = (master: string) => storedAgent(master)?.address ?? null;
 
 /**
  * Asks the browser not to evict the key (Safari grants it to Home Screen apps, Chrome to installed or much-used sites);
@@ -87,7 +89,7 @@ export const savedAgent = (master: string) => load<StoredAgent | null>(storeKey(
 function storeAgent(master: string, agent: StoredAgent, n: Network = net.current) {
   save(storeKey(master, n), agent);
   navigator.storage?.persist?.().catch((e) => console.warn('storage: could not ask to persist', e));
-  return load<StoredAgent | null>(storeKey(master, n), null)?.address === agent.address;
+  return storedAgent(master, n)?.address === agent.address;
 }
 
 const SIGNER_ELSEWHERE = 'read-only: another tab holds the signer';
@@ -118,7 +120,7 @@ function claimSigner(): Promise<void> {
 
 /** The tab that held the signer may have approved a new key meanwhile; trade on it rather than ask for another approval. */
 function adoptStored() {
-  const stored = session.master && load<StoredAgent | null>(storeKey(session.master), null);
+  const stored = session.master && storedAgent(session.master);
   if (!stored || stored.address === session.agent?.address) return;
   agentKey = hexToKey(stored.key);
   session.agent = { address: stored.address, validUntil: null };
@@ -186,7 +188,7 @@ function followWallet(value: unknown) {
   deferred?.drop();
   deferred = null;
   dropOffer();
-  const account = accounts?.[0]?.toLowerCase();
+  const [account] = accounts;
   if (!account || !session.master || session.linked || account === session.master) return;
   if (walletBlocked()) {
     deferred = { accounts, drop: toast.sticky(`Wallet switched to ${fmtAddr(account)} — finish or stop your chases on ${fmtAddr(session.master)} to ${listed(account) ? 'follow' : 'connect'} it`) };
@@ -230,8 +232,7 @@ export async function addWalletAccount(refusal: () => string) {
       .catch((e) => {
         if (e?.code === 4001) throw new Error('Cancelled in your wallet');
       });
-    const [a] = parseAccounts(await provider.request({ method: 'eth_requestAccounts' }));
-    const account = a?.toLowerCase();
+    const [account] = parseAccounts(await provider.request({ method: 'eth_requestAccounts' }));
     if (!account) throw new Error('Unlock your wallet and try again');
     if (account === before) return void toast.error(`Your wallet is still on ${fmtAddr(before)} — switch it to the new account, then Add account`);
     if (account === session.master) return;
@@ -255,7 +256,7 @@ export async function useMaster(address: string) {
   saveAccounts();
   await syncSigner();
   if (g !== gen) return;
-  const stored = load<StoredAgent | null>(storeKey(session.master), null);
+  const stored = storedAgent(session.master);
   agentKey = stored ? hexToKey(stored.key) : null;
   session.agent = stored ? { address: stored.address, validUntil: null } : null;
   if (!stored) return;
@@ -301,7 +302,8 @@ export async function refreshAgentExpiry() {
  */
 export function startRecheck() {
   const seen = () => (visible = document.visibilityState === 'visible');
-  const check = () => seen() && session.linked && refreshAgentExpiry().catch((e) => toast.error(e.message));
+  // Nobody asked for this check, so a connection that is not back yet says nothing: the key is kept.
+  const check = () => seen() && session.linked && refreshAgentExpiry().catch((e) => { if (!(e instanceof TransportError)) toast.error(e.message); });
   const follow = (e: StorageEvent) => {
     if (e.key !== (session.linked ? linkedKey(net.current) : accountsKey)) return;
     const next = session.linked ? linkedAccounts() : load<SavedAccounts | null>(accountsKey, null);
@@ -435,7 +437,7 @@ export async function adoptLinked(p: LinkPayload): Promise<void> {
   const list = parseList(linkedAccounts(p.net) ?? {});
   const known = list.some((a) => a.address === p.master);
   // A wallet browser trades with its own agent, which a phone key must never overwrite.
-  const own = !known && load<unknown>(storeKey(p.master, p.net), null);
+  const own = !known && storedAgent(p.master, p.net);
   if (own || (!session.linked && session.master) || (walletChoices().some((c) => c.id === wallets.selected) && (await walletAccounts()).length)) throw new Error('this browser already trades with a wallet; disconnect it first');
   const agents = await agentsOn(p.net, p.master);
   if (!agents.some((a) => String(a?.address).toLowerCase() === p.agentAddr)) throw new Error('this phone key is no longer approved — make a new link on the desktop');

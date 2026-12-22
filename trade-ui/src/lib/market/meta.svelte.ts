@@ -199,15 +199,15 @@ function hip3Assets(dexes: unknown[], metas: any[]) {
   return { listed, assets, collateral };
 }
 
-// A 429 is asked up to 4 more times, each after the socket's hold.
-const read = (type: string, limits = 4): Promise<any> =>
-  info({ type }, 10_000).catch((e) => (rateLimited(e) && limits ? read(type, limits - 1) : Promise.reject(e)));
+/** A 429 is asked up to `limits` more times, each after the socket's hold. */
+export const read = (payload: object, limits = 4): Promise<any> =>
+  info(payload, 10_000).catch((e) => (rateLimited(e) && limits ? read(payload, limits - 1) : Promise.reject(e)));
 
 /** HIP-3 dexes load beside the main list; any failure leaves the main markets as they are and HIP-3 off. */
 export async function loadHip3() {
   if (warm) return;
   try {
-    const [dexes, metas] = await Promise.all([read('perpDexs'), read('allPerpMetas')]);
+    const [dexes, metas] = await Promise.all([read({ type: 'perpDexs' }), read({ type: 'allPerpMetas' })]);
     const { listed, assets, collateral } = hip3Assets(arr(dexes, 'perpDexs'), arr(metas, 'allPerpMetas'));
     hip3 = assets;
     meta.dexes = listed;
@@ -370,7 +370,7 @@ export const spotStale = () => stale.spot;
 export function loadSpot(force = false): Promise<void> {
   // The cached copy's own load can still be settling when a trading tab asks for a fresh read.
   if (force && spotRead) return spotRead.then(() => (stale.spot ? loadSpot(true) : undefined));
-  spotRead ??= cachedRead('spotList', () => read('spotMetaAndAssetCtxs'), ([m, ctxs], cached) => {
+  spotRead ??= cachedRead('spotList', () => read({ type: 'spotMetaAndAssetCtxs' }), ([m, ctxs], cached) => {
     Object.assign(meta, spotPairs(m), { spotLoaded: true });
     spot = spotAssets(m);
     const names = new Set(spot.map((a) => a.name));

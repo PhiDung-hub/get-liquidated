@@ -1,4 +1,4 @@
-import { tick, untrack } from 'svelte';
+import { untrack } from 'svelte';
 import type { IChartApi, IPrimitivePaneRenderer, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, Logical, Time } from 'lightweight-charts';
 import { market } from '$lib/market/market.svelte';
 import { meta } from '$lib/market/meta.svelte';
@@ -9,6 +9,7 @@ import { isTouch, isTyping } from '$lib/ui/touch';
 import { fmtPx } from '$lib/util/format';
 import { logicalToTime, timeToLogical } from './geometry';
 import { leftWidth } from './compare.svelte';
+import { css, onTheme } from './theme.svelte';
 import { clearMeasure, measure, measureUp, narrow, paintMeasure, stampOf } from './measure.svelte';
 import { commit, deleteSelected, type Pt, dragPoint, drawingLabels, drawings, hitDrawing, loadDrawings, paintDrawings, placePoint, redoDrawing, undoDrawing } from './drawings.svelte';
 
@@ -61,18 +62,17 @@ function onKey(e: KeyboardEvent) {
 }
 
 /** Draws the measure and the drawings on the candle series; `down` claims a plot mousedown before lightweight-charts pans. */
-export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, el: HTMLElement, bars: () => Bar[], step: () => number, top: () => number = () => 0) {
-  const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const colors: Colors = { buy: css('--buy'), sell: css('--sell'), accent: css('--accent'), panel: css('--panel'), font: `11px ${css('--mono')}` };
+export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, el: HTMLElement, bars: () => Bar[], times: () => number[], step: () => number, top: () => number) {
+  const palette = (): Colors => ({ buy: css('--buy'), sell: css('--sell'), accent: css('--accent'), panel: css('--panel'), font: `11px ${css('--mono')}` });
+  const colors = palette();
   const view = (): View => {
-    const times = bars().map((b) => b.time);
     const ts = chart.timeScale();
     return {
       x: (t) => {
-        const l = timeToLogical(times, t, step());
+        const l = timeToLogical(times(), t, step());
         return Number.isFinite(l) ? ts.logicalToCoordinate(l as Logical) : null;
       },
-      t: (x) => logicalToTime(times, ts.coordinateToLogical(x) ?? NaN, step()),
+      t: (x) => logicalToTime(times(), ts.coordinateToLogical(x) ?? NaN, step()),
       y: (p) => series.priceToCoordinate(p),
       p: (y) => series.coordinateToPrice(y),
       w: ts.width(),
@@ -109,10 +109,9 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
       timeLabels = ends.map((e) => tag(v.x(e.t), stampOf(e.t), color));
     },
     hitTest: (x, y) => {
-      if (isTouch()) return null;
-      const v = view();
+      if (!(drawings.tool || drawings.list.length) || isTouch()) return null;
       if (drawings.tool) return { externalId: 'tool', zOrder: 'top', cursorStyle: 'crosshair' };
-      const g = hitDrawing(v, x, y);
+      const g = hitDrawing(view(), x, y);
       return g ? { externalId: g.id, zOrder: 'top', cursorStyle: 'move' } : null;
     }
   };
@@ -125,20 +124,19 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
   const point = (v: View, x: number, y: number) => ({ t: v.t(x), p: v.p(y) ?? NaN });
   /** Follows the pointer, mouse or finger, until release; lightweight-charts never saw the press, so it neither pans nor scales. */
   const track = (move: (x: number, y: number) => void, up: (x: number, y: number) => void) => {
-    const m = (e: PointerEvent) => move(local(e).x, local(e).y);
+    const over = new AbortController();
+    const { signal } = over;
     const end = (e: PointerEvent) => {
-      removeEventListener('pointermove', m);
-      removeEventListener('pointerup', end);
-      removeEventListener('pointercancel', end);
+      over.abort();
       up(local(e).x, local(e).y);
     };
-    addEventListener('pointermove', m);
-    addEventListener('pointerup', end);
-    addEventListener('pointercancel', end);
+    addEventListener('pointermove', (e) => move(local(e).x, local(e).y), { signal });
+    addEventListener('pointerup', end, { signal });
+    addEventListener('pointercancel', end, { signal });
   };
 
   /** A measure point: the price under the pointer at the nearest bar. */
-  const snap = (x: number, y: number) => ({ t: logicalToTime(bars().map((b) => b.time), Math.round(chart.timeScale().coordinateToLogical(x) ?? NaN), step()), p: series.coordinateToPrice(y) ?? NaN });
+  const snap = (x: number, y: number) => ({ t: logicalToTime(times(), Math.round(chart.timeScale().coordinateToLogical(x) ?? NaN), step()), p: series.coordinateToPrice(y) ?? NaN });
   let seq = 0;
 
   /** Follows the pointer while held; a release where it was pressed leaves no measure. Without a mouse only the ruler measures, since a drag pans. */
@@ -167,9 +165,8 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     if (!g) return false;
     const before = $state.snapshot(drawings.list);
     const [start, pts0] = [point(v, x, y), before.find((d) => d.id === g.id)!.pts];
-    const times = bars().map((b) => b.time);
     let moved = false;
-    track((x2, y2) => ((moved = true), dragPoint(g, point(view(), x2, y2), start, pts0, times, step())), () => moved && commit(undefined, before));
+    track((x2, y2) => ((moved = true), dragPoint(g, point(view(), x2, y2), start, pts0, times(), step())), () => moved && commit(undefined, before));
     return true;
   }
 
@@ -282,25 +279,18 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     return grabDrawing(v, x, y);
   }
 
-  const hover = (e: MouseEvent) => {
+  const gone = new AbortController();
+  const { signal } = gone;
+  el.addEventListener('mousemove', (e) => {
     if (drawings.pending) drawings.hover = point(view(), local(e).x, local(e).y);
-  };
-  el.addEventListener('mousemove', hover);
-  el.addEventListener('pointerdown', touchDown, true);
-  el.addEventListener('touchstart', claimTouch, { capture: true, passive: false });
-  window.addEventListener('keydown', onKey, true);
+  }, { signal });
+  el.addEventListener('pointerdown', touchDown, { capture: true, signal });
+  el.addEventListener('touchstart', claimTouch, { capture: true, passive: false, signal });
+  window.addEventListener('keydown', onKey, { capture: true, signal });
   const offFx = $effect.root(() => {
-    $effect(() => {
-      void settings.display.theme;
-      let cancelled = false;
-      void tick().then(() => {
-        if (cancelled) return;
-        untrack(() => {
-          Object.assign(colors, { buy: css('--buy'), sell: css('--sell'), accent: css('--accent'), panel: css('--panel'), font: `11px ${css('--mono')}` });
-          request();
-        });
-      });
-      return () => { cancelled = true; };
+    onTheme(() => {
+      Object.assign(colors, palette());
+      request();
     });
     $effect(() => {
       const coin = market.coin;
@@ -319,10 +309,7 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     down,
     destroy: () => {
       offFx();
-      el.removeEventListener('mousemove', hover);
-      el.removeEventListener('pointerdown', touchDown, true);
-      el.removeEventListener('touchstart', claimTouch, true);
-      window.removeEventListener('keydown', onKey, true);
+      gone.abort();
       series.detachPrimitive(primitive);
     }
   };

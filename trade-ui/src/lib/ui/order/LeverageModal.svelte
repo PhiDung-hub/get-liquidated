@@ -1,24 +1,27 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { market } from '$lib/market/market.svelte';
   import { asset, isolatedOnly } from '$lib/market/meta.svelte';
   import { cutDecimals } from '$lib/signing/wire';
   import { assetData } from '$lib/account/assetData.svelte';
+  import { positionOf } from '$lib/account/inventory.svelte';
   import { setLeverage } from '$lib/orders/execute';
   import { ui } from '$lib/ui/state.svelte';
 
-  const coin = market.coin;
+  const props: { coin?: string } = $props();
+  const coin = untrack(() => props.coin ?? market.coin);
   const a = asset(coin);
   let value = $state(Math.min(10, a.maxLeverage));
   const locked = isolatedOnly(a);
   let cross = $state(!locked);
   let busy = $state(false);
   // Until the current leverage is known, the defaults could raise an existing position's leverage.
-  const ready = $derived(assetData.coin === coin && !!assetData.leverage);
+  const cur = $derived((market.coin === coin && assetData.coin === coin ? assetData.leverage : null) ?? positionOf(coin)?.leverage);
+  const ready = $derived(!!cur);
   let seeded = false;
   $effect(() => {
-    if (seeded || !ready) return;
+    if (seeded || !cur) return;
     seeded = true;
-    const cur = assetData.leverage!;
     [value, cross] = [Math.min(cur.value, a.maxLeverage), !locked && cur.type === 'cross'];
   });
   const fill = $derived(a.maxLeverage > 1 ? ((value - 1) / (a.maxLeverage - 1)) * 100 : 100);

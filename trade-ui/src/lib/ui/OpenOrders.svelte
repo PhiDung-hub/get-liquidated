@@ -4,17 +4,16 @@
   import { orderMargin, type OrderMargin } from '$lib/account/orderMargin.svelte';
   import { cancelOpenOrder, chases, stopChase } from '$lib/orders/chase.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
-  import { isSpot, meta, nameOf } from '$lib/market/meta.svelte';
+  import { isSpot, nameOf } from '$lib/market/meta.svelte';
   import { fmtIn, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtWhen } from '$lib/util/format';
   import { market } from '$lib/market/market.svelte';
   import { toast } from './toast.svelte';
   import Coin from './Coin.svelte';
   import SortHead from './SortHead.svelte';
-  import { cardFold, cards, inFilter, Sorter, sweepOf } from './tables.svelte';
+  import { cards, Folds, inFilter, openMarket, Sorter, sweepOf, szDecimals as dec } from './tables.svelte';
   import { editable, editOrder } from './order/EditOrderModal.svelte';
 
-  /** Phone cards opened by a tap, kept across tab switches. */
-  const expanded = new SvelteSet<string | number>();
+  const folds = new Folds<string | number>();
   const typeOf = (o: OpenOrder) => (isTrailing(o) ? 'Trailing Stop' : `${o.orderType}${o.tif ? ` ${o.tif}` : ''}`);
   // A market trigger's limitPx is only Hyperliquid's slippage bound; it fills near the trigger.
   const atMarket = (o: OpenOrder) => isTrailing(o) || (o.isTrigger && o.orderType.includes('Market'));
@@ -35,7 +34,6 @@
 </script>
 
 <script lang="ts">
-  const dec = (coin: string) => meta.byName.get(coin)?.szDecimals;
   const px = (coin: string, p: number) => fmtPx(p, dec(coin), isSpot(coin));
   const canTrade = $derived(!!session.agent && session.holdsSigner);
   const priceOf = (o: OpenOrder) => (atMarket(o) ? 'Market' : px(o.coin, o.limitPx));
@@ -57,14 +55,7 @@
   });
   // A modify rests the order under a new oid and keeps its cloid.
   const foldKey = (o: OpenOrder) => o.cloid ?? o.oid;
-  const toggle = (o: OpenOrder) => (expanded.has(foldKey(o)) ? expanded.delete(foldKey(o)) : expanded.add(foldKey(o)));
-  const allOpen = $derived(list.every((o) => expanded.has(foldKey(o))));
-  const toggleAll = () => (allOpen ? expanded.clear() : list.forEach((o) => expanded.add(foldKey(o))));
-  $effect(() => {
-    cardFold.open = allOpen;
-    cardFold.run = cards.current && list.length > 1 ? toggleAll : null;
-    return () => void (cardFold.run = null);
-  });
+  folds.offer(() => list.map(foldKey));
   const chaseList = $derived(chases.list.filter(matches).reverse());
   const act = (f: () => Promise<unknown>) => (e: MouseEvent) => {
     (e.currentTarget as HTMLElement).blur();
@@ -75,11 +66,13 @@
   const cancel = (o: (typeof list)[number]) => act(() => (cancelling.add(o.oid), cancelOpenOrder(o).finally(() => cancelling.delete(o.oid))));
 </script>
 
+{#snippet ticker(coin: string)}<button class="ticker" title="Open this market" data-testid="order-coin" onclick={(e) => (e.currentTarget.blur(), openMarket(coin))}><Coin {coin} /></button>{/snippet}
+
 {#if chaseList.length && cards.current}
   <div class="cards trading-rows">
     {#each chaseList as c (c.id)}
       <div class="card" data-testid="chase-row">
-        <div class="head"><span><Coin coin={c.coin} /> <b class:buy={c.isBuy} class:sell={!c.isBuy}>{c.isBuy ? 'Buy' : 'Sell'}</b> <span class="dim">Chase</span></span></div>
+        <div class="head"><span>{@render ticker(c.coin)} <b class:buy={c.isBuy} class:sell={!c.isBuy}>{c.isBuy ? 'Buy' : 'Sell'}</b> <span class="dim">Chase</span></span></div>
         <div class="grid">
           <div class="field"><span class="label">Price</span><span class="value num">{px(c.coin, c.px)}</span></div>
           <div class="field"><span class="label">Cap</span><span class="value num">{px(c.coin, c.cap)}</span></div>
@@ -96,7 +89,7 @@
     <tbody>
       {#each chaseList as c (c.id)}
         <tr data-testid="chase-row">
-          <td><Coin coin={c.coin} /></td>
+          <td>{@render ticker(c.coin)}</td>
           <td class:buy={c.isBuy} class:sell={!c.isBuy}>{c.isBuy ? 'Buy' : 'Sell'}</td>
           <td class="num">{px(c.coin, c.px)}</td>
           <td class="num">{px(c.coin, c.cap)}</td>
@@ -118,15 +111,15 @@
 {:else if cards.current}
   <div class="cards trading-rows">
     {#each list as o (o.oid)}
-      {@const open = expanded.has(foldKey(o))}
+      {@const open = folds.has(foldKey(o))}
       {@const trigger = o.isTrigger || isTrailing(o)}
       {@const margin = orderMargin(o)}
       {@const time = fmtTime(o.timestamp)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="card" class:open data-testid="order-row" data-oid={o.oid} onclick={(e) => !(e.target as Element).closest('button, [data-help], abbr') && toggle(o)}>
+      <div class="card" class:open data-testid="order-row" data-oid={o.oid} onclick={(e) => !(e.target as Element).closest('button, [data-help], abbr') && folds.toggle(foldKey(o))}>
         <div class="head">
-          <span><Coin coin={o.coin} /> <b class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{dirOf(o)}</b> <span class="dim">{cardType(o)}</span></span>
-          <span class="time"><span class="num" class:dim={orderSorter.key === 'time'} title="{time} UTC" data-testid="order-value">{orderSorter.key === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span><button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), toggle(o), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
+          <span>{@render ticker(o.coin)} <b class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{dirOf(o)}</b> <span class="dim">{cardType(o)}</span></span>
+          <span class="time"><span class="num" class:dim={orderSorter.key === 'time'} title="{time} UTC" data-testid="order-value">{orderSorter.key === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span><button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), folds.toggle(foldKey(o)), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
         </div>
         {#if open}
           <div class="order-fields">
@@ -160,7 +153,7 @@
         {@const margin = orderMargin(o)}
         <tr data-testid="order-row" data-oid={o.oid}>
           <td class="num dim">{fmtTime(o.timestamp)}</td>
-          <td><Coin coin={o.coin} /></td>
+          <td>{@render ticker(o.coin)}</td>
           <td>{typeOf(o)}</td>
           <td class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{o.side === 'B' ? 'Buy' : 'Sell'}</td>
           <td class="num">{priceOf(o)}</td>
@@ -179,6 +172,9 @@
 <style>
   p { padding: 12px; }
   .warn { color: var(--warn); }
+  .ticker { min-height: 0; padding: 0; background: none; color: inherit; font-weight: 600; }
+  .ticker:is(:hover, :focus-visible) { color: var(--accent); }
+  .card .ticker { min-width: 0; min-height: 28px; margin-block: -2px; }
   .row-actions { white-space: nowrap; }
   .row-actions button + button { margin-left: 4px; }
   .row-actions button { min-height: 24px; padding: 0 3px; }
@@ -191,6 +187,8 @@
   .card[data-oid]:not(.open) { flex-flow: row wrap; align-items: center; gap: 0 12px; }
   .card:not(.open) .head { flex-basis: 100%; }
   .cols { flex: 1 1 0; }
+  /* A field that reacts to a press keeps its own tap: the browser otherwise hands a near miss to the closest button, such as Cancel. */
+  .cols > .field:active { opacity: 0.6; }
   /* Edit's room is kept when a card has only Cancel, so the columns line up from card to card. */
   .card:not(.open) .actions { min-width: 5.6em; }
   .wide { grid-column: span 2; }

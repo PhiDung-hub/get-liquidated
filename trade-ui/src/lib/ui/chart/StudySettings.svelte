@@ -3,6 +3,7 @@
   import { settings, persist } from '$lib/settings/settings.svelte';
   import { ui } from '../state.svelte';
   import { tabNavigation } from '../touch';
+  import { css } from './theme.svelte';
   import { DEFS, bandStyle, defaults, fillStyle, inputsText, plotStyle, validInput, type Input, type PlotStyle, type Study } from '$lib/market/studies';
 
   let { id }: { id: string } = $props();
@@ -19,8 +20,7 @@
 
   const LINE_STYLES = ['Solid', 'Dotted', 'Dashed'];
   const six = (c: string) => c.slice(0, 7).toLowerCase();
-  const token = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  const theme = { buy: token('--buy'), sell: token('--sell') };
+  const theme = { buy: css('--buy'), sell: css('--sell') };
 
   function setInput(i: Input, raw: string) {
     const v = i.kind === 'enum' ? raw : raw.trim() === '' ? NaN : Number(raw);

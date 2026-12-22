@@ -98,8 +98,6 @@
   .phases button { text-transform: capitalize; padding: 6px 2px; font-size: max(8px, calc(var(--fs) * 0.85)); }
   .levels { display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 10px; background: var(--bg); border-radius: var(--radius); color: var(--dim); }
   .levels b { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
-  .levels b.buy { color: var(--buy-text); }
-  .levels b.sell { color: var(--sell-text); }
   .phase { padding: 8px; background: var(--surface); border-radius: var(--radius); }
   details p { margin-top: 8px; }
   summary { cursor: pointer; color: var(--dim); }

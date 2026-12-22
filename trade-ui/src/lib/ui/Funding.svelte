@@ -1,18 +1,15 @@
 <script module lang="ts">
-  import { SvelteSet } from 'svelte/reactivity';
-  const expanded = new SvelteSet<string>();
+  import { cards, Folds, inFilter, Sorter, szDecimals as dec } from './tables.svelte';
+  const folds = new Folds<string>();
 </script>
 
 <script lang="ts">
   import { FUNDING_DAY_MS, FUNDING_LIMIT, funding, type Funding } from '$lib/account/funding.svelte';
-  import { meta } from '$lib/market/meta.svelte';
   import { fmtCompact, fmtNum, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fmtWhen, fundingAmount } from '$lib/util/format';
   import CardSort from './CardSort.svelte';
   import SortHead from './SortHead.svelte';
   import Coin from './Coin.svelte';
-  import { cardFold, cards, inFilter, Sorter } from './tables.svelte';
 
-  const dec = (coin: string) => meta.byName.get(coin)?.szDecimals;
   const sorter = new Sorter<Funding>([
     { key: 'time', label: 'Time (UTC)', value: f => f.time },
     { key: 'coin', label: 'Coin', value: f => f.coin },
@@ -34,14 +31,7 @@
   const rows = $derived(sorter.sort(shown));
   const total = $derived(shown.reduce((s, f) => s + f.usdc, 0));
   const keyOf = (f: Funding) => `${f.time}:${f.coin}`;
-  const toggle = (k: string) => (expanded.has(k) ? expanded.delete(k) : expanded.add(k));
-  const allOpen = $derived(rows.every((f) => expanded.has(keyOf(f))));
-  const toggleAll = () => (allOpen ? expanded.clear() : rows.forEach((f) => expanded.add(keyOf(f))));
-  $effect(() => {
-    cardFold.open = allOpen;
-    cardFold.run = cards.current && rows.length > 1 ? toggleAll : null;
-    return () => void (cardFold.run = null);
-  });
+  folds.offer(() => rows.map(keyOf));
 
   const CARD_STEP = 50;
   let cardsShown = $state(CARD_STEP);
@@ -64,13 +54,13 @@
     <div class="cards trading-rows funding">
       {#each rows.slice(0, cardsShown) as f (keyOf(f))}
         {@const k = keyOf(f)}
-        {@const open = expanded.has(k)}
+        {@const open = folds.has(k)}
         {@const size = Math.abs(f.szi) >= 1000 ? fmtCompact(f.szi) : fmtSz(f.szi, dec(f.coin))}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="card" class:open data-testid="funding-row" onclick={(e) => !(e.target as Element).closest('button, abbr') && toggle(k)}>
+        <div class="card" class:open data-testid="funding-row" onclick={(e) => !(e.target as Element).closest('button, abbr') && folds.toggle(k)}>
           <div class="head">
             <Coin coin={f.coin} />
-            <span class="net"><span class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0} title={fundingAmount(f.usdc)} data-testid="funding-payment">{open || Math.abs(f.usdc) < 1e5 ? fundingAmount(f.usdc) : fmtUsdShort(f.usdc)}</span><button class="chevron" data-testid="funding-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} funding details" onclick={(e) => (e.stopPropagation(), toggle(k), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
+            <span class="net"><span class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0} title={fundingAmount(f.usdc)} data-testid="funding-payment">{open || Math.abs(f.usdc) < 1e5 ? fundingAmount(f.usdc) : fmtUsdShort(f.usdc)}</span><button class="chevron" data-testid="funding-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} funding details" onclick={(e) => (e.stopPropagation(), folds.toggle(k), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
           </div>
           <div class="cols" data-testid="funding-summary">
             <div class="field"><span class="label" class:on={sorter.key === 'size'}>Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{open ? fmtSz(f.szi, dec(f.coin)) : size}</span></div>

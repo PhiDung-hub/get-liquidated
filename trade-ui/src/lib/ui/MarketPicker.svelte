@@ -101,11 +101,11 @@
     const pool = tab === 'spot' ? meta.spot : tab === 'all' ? [...meta.assets, ...meta.spot] : meta.assets;
     return pool
       .filter((a) => strictMarket(a) && (compare || !starredOnly || fav(a.name) > 0) && inTab(a) && !(compare && a.name === market.coin))
-      .map((a) => ({ a, w: words(a) }))
+      .map((a) => ({ a, w: s ? words(a) : [] }))
       .filter((r) => !s || r.w.some((w) => w.includes(s)))
-      .map(({ a, w }) => ({ a, value: sort ? metricValue(a, sort) : null, exact: s && (symOf(a.name).toLowerCase() === s || w.includes(s)) ? 1 : 0 }))
+      .map(({ a, w }) => ({ a, fav: fav(a.name), vol: vol(a.name), value: sort ? metricValue(a, sort) : null, exact: s && (symOf(a.name).toLowerCase() === s || w.includes(s)) ? 1 : 0 }))
       .sort((x, y) => {
-        if (!sort) return fav(y.a.name) - fav(x.a.name) || y.exact - x.exact || vol(y.a.name) - vol(x.a.name);
+        if (!sort) return y.fav - x.fav || y.exact - x.exact || y.vol - x.vol;
         if (x.value === null || y.value === null) return Number(x.value === null) - Number(y.value === null);
         return descending ? y.value - x.value : x.value - y.value;
       })

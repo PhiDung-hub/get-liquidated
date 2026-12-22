@@ -56,7 +56,6 @@
 <style>
   .info { display: grid; gap: 10px; font-size: var(--fs); font-variant-numeric: tabular-nums; }
   .row { display: flex; justify-content: space-between; gap: 8px; line-height: calc(var(--fs) * 1.25); }
-  .dim { color: var(--dim); }
   .v { color: var(--bright); text-align: right; }
   .short { display: none; }
   @media (max-width: 900px) {

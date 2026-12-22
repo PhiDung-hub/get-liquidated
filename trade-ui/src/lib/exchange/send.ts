@@ -1,4 +1,4 @@
-import { socket, TransportError } from '$lib/transport/ws.svelte';
+import { DROPPED, socket, TransportError } from '$lib/transport/ws.svelte';
 import { l1Digest } from '$lib/signing/l1';
 import { signDigest, type Signature } from '$lib/signing/keys';
 import type { Action } from './actions';
@@ -41,10 +41,20 @@ async function post(body: object, timeoutMs: number): Promise<Status[]> {
   return data?.statuses ?? (data?.status === undefined ? [] : [data.status]);
 }
 
-export function sendAction(signer: Signer, action: Action, timeoutMs = 5000): Promise<Status[]> {
-  const nonce = signer.nextNonce();
-  const signature = signDigest(l1Digest(action, nonce, signer.isMainnet), signer.key);
-  return post({ action, nonce, signature, vaultAddress: null }, timeoutMs);
+/** Running a cancel twice ends where running it once does. Never add an order, a modify or a margin change, nor leverage: an old value could land on a newer one. */
+const REPEATABLE = new Set<Action['type']>(['cancel', 'cancelByCloid']);
+
+export async function sendAction(signer: Signer, action: Action, timeoutMs = 5000): Promise<Status[]> {
+  const send = () => {
+    const nonce = signer.nextNonce();
+    const signature = signDigest(l1Digest(action, nonce, signer.isMainnet), signer.key);
+    return post({ action, nonce, signature, vaultAddress: null }, timeoutMs);
+  };
+  return send().catch((e) => {
+    if ((e as Error).message !== DROPPED || !REPEATABLE.has(action.type)) throw e;
+    // The first one may have run, so an unproven second changes nothing about that.
+    return send().catch((again) => { throw unproven(again) ? e : again; });
+  });
 }
 
 export const sendUserSigned = (action: { nonce: number }, signature: Signature) =>

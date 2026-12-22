@@ -6,14 +6,13 @@
   import { asset, quoteOf, symOf } from '$lib/market/meta.svelte';
   import { placeTrailing } from '$lib/orders/execute';
   import { markOf } from '$lib/orders/size';
-  import { closing } from '$lib/orders/ticket.svelte';
   import { viewAddress } from '$lib/session/session.svelte';
   import { MIN_NOTIONAL, cutDecimals, cutPx, maxDecimals, priceDecimals, roundPx, roundSz } from '$lib/signing/wire';
   import { net } from '$lib/transport/network';
   import { fmtPx, fmtSz, fmtUsd } from '$lib/util/format';
-  import { ARMING, arming, ui } from '$lib/ui/state.svelte';
-  import { toast } from '$lib/ui/toast.svelte';
+  import { confirming, dialogKeys } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
+  import Dialog from './Dialog.svelte';
   import Field from './Field.svelte';
 
   const props: { coin: string } = $props();
@@ -33,12 +32,10 @@
   let retraceText = $state('');
   let activationText = $state('');
   let pct = $state(100);
-  let busy = $state(false);
-  const arm = arming();
+  const sending = confirming(() => error, () => placeTrailing(coin, szi, sz, retracement, activation));
 
-  const close = () => { if (!busy) ui.overlay = null; };
   $effect(() => {
-    if (Math.sign(szi) !== Math.sign(opened) || viewAddress() !== owner || net.current !== network) close();
+    if (Math.sign(szi) !== Math.sign(opened) || viewAddress() !== owner || net.current !== network) sending.close();
   });
 
   const finite = (text: string) => ((v) => (Number.isFinite(v) ? v : NaN))(Number(text));
@@ -65,41 +62,14 @@
     if (u !== unit) (unit = u), (retraceText = '');
   }
 
-  async function confirm() {
-    if (error || busy || !arm.on) return;
-    busy = true;
-    closing.n++;
-    try {
-      await placeTrailing(coin, szi, sz, retracement, activation);
-      ui.overlay = null;
-    } catch (e) {
-      toast.error((e as Error).message);
-      busy = false;
-    } finally {
-      closing.n--;
-    }
-  }
-
-  function onKey(e: KeyboardEvent) {
-    if (e.repeat) return;
-    const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
-    if (e.code !== 'Escape' && !(enter && !(e.target instanceof HTMLButtonElement))) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.code === 'Escape') close();
-    else void confirm();
-  }
   $effect(() => {
     if (!isTouch()) document.querySelector<HTMLInputElement>('[data-testid="trailing-retracement"]')?.focus();
-    addEventListener('keydown', onKey, true);
-    return () => removeEventListener('keydown', onKey, true);
   });
+  dialogKeys(sending.confirm, sending.close);
   const help = $derived(`${activation !== null ? `When the mark price reaches ${activation}, the Trailing Stop order will be activated, and once it retraces by ${distance} from the best price recorded since activation, a Stop Market Order will be placed.` : `When the mark price retraces by ${distance} from the best price recorded since activation, a Stop Market Order will be placed.`} Reduce-only. Size added later is not covered. Liq. price: ${p?.liqPx ? fmtPx(p.liqPx, d) : '—'}.`);
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" data-sheet aria-label="Trailing Stop" data-testid="trailing-modal">
-  <button class="x" aria-label="Close" disabled={busy} onclick={close}>✕</button>
+<Dialog id="trailing" aria-label="Trailing Stop" sell={long} {...sending}>
   <h3 data-testid="trailing-title">Trailing Stop · <Coin {coin} /> <span class:buy={long} class:sell={!long}>{long ? 'long' : 'short'}</span> {fmtSz(held, d)}</h3>
   <Field label="Retracement" bind:value={retraceText} cut={(v) => cutDecimals(v, unit === 'pct' ? 2 : mark > 0 ? priceDecimals(mark, t) : maxDecimals(t))} testid="trailing-retracement" placeholder="0">
     {#snippet suffix()}
@@ -126,26 +96,9 @@
   </div>
   {#if error}<p class="err" data-testid="trailing-error">{error}</p>{/if}
   <p data-testid="trailing-summary">Trailing Stop · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {sz} {symOf(coin)} reduce-only</p>
-  <div class="actions">
-    <button data-testid="trailing-cancel" disabled={busy} onclick={close}>Cancel</button>
-    <button class="go" class:sell={long} data-testid="trailing-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={busy ? 'Submission in progress.' : error || (arm.on ? '' : ARMING)} disabled={busy || !!error || !arm.on} onclick={(e) => ((e.currentTarget as HTMLElement).blur(), confirm())}>{busy ? 'Sending…' : 'Confirm'}</button>
-  </div>
-</div>
+</Dialog>
 
 <style>
-  .scrim { position: fixed; inset: 0; background: #0008; z-index: 20; }
-  .modal {
-    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21;
-    width: min(440px, calc(100vw - 32px)); padding: 24px; display: flex; flex-direction: column; gap: 12px;
-    background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius);
-  }
-  .x { position: absolute; top: 14px; right: 14px; padding: 4px; background: none; color: var(--dim); font-size: var(--fs); line-height: 1; }
-  .x:hover { color: var(--bright); }
-  h3 { margin: 0 24px 4px 0; font-size: calc(var(--fs) * 1.333); font-weight: 400; color: var(--bright); }
-  p { margin: 0; }
-  .dim { color: var(--dim); }
-  .err { color: var(--sell); }
-  .warn { color: var(--warn); }
   .pick { background: none; color: var(--dim); padding: 0 4px; }
   .pick[aria-pressed='true'] { color: var(--accent); }
   .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
@@ -154,9 +107,4 @@
   .chips button[aria-pressed='true'] { background: var(--surface); color: var(--bright); }
   .rows { display: flex; flex-direction: column; gap: 6px; }
   .rows div { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
-  .actions { display: flex; justify-content: flex-end; gap: 8px; }
-  .actions button { height: var(--ctl); padding: 0 16px; border-radius: var(--radius); background: var(--surface); color: var(--bright); }
-  .actions .go { background: var(--buy); color: var(--bg); }
-  .actions .go.sell { background: var(--sell-action); }
-  .actions .go:disabled { opacity: 0.45; cursor: not-allowed; }
 </style>

@@ -35,8 +35,8 @@
   }
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" aria-label="Devices" data-testid="link-modal">
+<div class="link-scrim" role="presentation" onclick={close}></div>
+<div class="link-modal" role="dialog" aria-label="Devices" data-testid="link-modal">
   <button class="x" aria-label="Close" onclick={close}>✕</button>
   <Devices />
   {#if session.master && !session.linked}
@@ -60,15 +60,8 @@
 </div>
 
 <style>
-  .scrim { position: fixed; inset: 0; background: #000b; z-index: 20; }
-  .modal {
-    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21;
-    width: min(440px, calc(100vw - 32px)); max-height: 80vh; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 12px;
-    background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius);
-  }
+  .link-modal { --width: 440px; --max-height: 80vh; }
   form { display: flex; flex-direction: column; gap: 12px; }
-  .x { position: absolute; top: 14px; right: 14px; padding: 4px; background: none; color: var(--dim); line-height: 1; }
-  .x:hover { color: var(--bright); }
   h4 { margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs); font-weight: 500; color: var(--bright); }
   p { margin: 0; text-align: center; }
   .warn { color: var(--warn); }
@@ -77,7 +70,6 @@
   .qr :global(svg) { display: block; width: 100%; height: auto; }
   .confirm { height: calc(var(--fs) * 3.333); border-radius: var(--radius); background: var(--accent); color: var(--bg); }
   @media (max-width: 900px) {
-    .modal { inset: auto 0 0; transform: none; width: 100%; max-height: 92vh; border-radius: var(--radius) var(--radius) 0 0; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
     input { font-size: max(16px, calc(var(--fs) * 1.333)); }
   }
 </style>

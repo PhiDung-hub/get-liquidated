@@ -58,8 +58,8 @@
   const close = () => (ui.overlay = null);
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" aria-label="Scan link" data-testid="link-scan-sheet">
+<div class="link-scrim" role="presentation" onclick={close}></div>
+<div class="link-modal" role="dialog" aria-label="Scan link" data-testid="link-scan-sheet">
   <button class="x" aria-label="Close" onclick={close}>✕</button>
   <h3>Scan link</h3>
   <p class="dim">Point the camera at the QR on the desktop.</p>
@@ -72,21 +72,10 @@
 </div>
 
 <style>
-  .scrim { position: fixed; inset: 0; background: #000b; z-index: 20; }
-  .modal {
-    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21;
-    width: min(400px, calc(100vw - 32px)); max-height: 90dvh; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 12px;
-    background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius);
-  }
-  .x { position: absolute; top: 14px; right: 14px; padding: 4px; background: none; color: var(--dim); line-height: 1; }
-  .x:hover { color: var(--bright); }
   h3 { margin: 0; font-size: calc(var(--fs) * 1.667); font-weight: 400; color: var(--bright); text-align: center; }
   p { margin: 0; text-align: center; }
   video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); background: var(--bg); }
   form { display: flex; gap: 8px; }
   input { flex: 1; height: var(--ctl); padding: 0 12px; }
   .confirm { padding: 0 16px; border-radius: var(--radius); background: var(--accent); color: var(--bg); }
-  @media (max-width: 900px) {
-    .modal { inset: auto 0 0; transform: none; width: 100%; max-height: 92vh; overflow-y: auto; border-radius: var(--radius) var(--radius) 0 0; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
-  }
 </style>

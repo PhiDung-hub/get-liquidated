@@ -1,10 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { AGENT_MIGRATION_PROMPT, applyMigration, EXTRACTION_SCRIPT, MIGRATION_LIMIT, previewMigration, type MigrationPreview } from './migration';
-  import { exportJson, importJson } from './settings.svelte';
   import { ui } from '$lib/ui/state.svelte';
   import { ticket } from '$lib/orders/ticket.svelte';
-  import { settings } from './settings.svelte';
+  import { exportJson, importJson, settings } from './settings.svelte';
 
   const BACKUP_KEY = 'trade-ui:migration-backup';
   let text = $state('');
@@ -44,14 +43,17 @@
     try { backUp(); message = 'Current settings backed up in this browser.'; }
     catch { message = 'Could not save backup. Free browser storage before importing.'; }
   }
+  function useSizeUnit() {
+    if (ticket.unit !== settings.panel.sizeUnit) ticket.size = 0;
+    ticket.unit = settings.panel.sizeUnit;
+  }
   function restore() {
     try {
       const json = localStorage.getItem(BACKUP_KEY);
       if (!json) throw new Error('No backup found in this browser.');
       const warnings = importJson(json);
       ticket.kind = settings.panel.kind;
-      if (ticket.unit !== settings.panel.sizeUnit) ticket.size = 0;
-      ticket.unit = settings.panel.sizeUnit;
+      useSizeUnit();
       message = warnings.length ? warnings.join('; ') : 'Backup restored';
       selected = [];
     } catch (error) { message = (error as Error).message; }
@@ -63,10 +65,7 @@
       const warnings = applyMigration(text, selected, result.preview);
       const order = result.preview.fields.find(f => f.id === 'order' && selected.includes(f.id))?.patch.panel as { kind?: string; sizeUnit?: string } | undefined;
       if (order?.kind) ticket.kind = settings.panel.kind;
-      if (order?.sizeUnit) {
-        if (ticket.unit !== settings.panel.sizeUnit) ticket.size = 0;
-        ticket.unit = settings.panel.sizeUnit;
-      }
+      if (order?.sizeUnit) useSizeUnit();
       message = warnings.length ? warnings.join('; ') : 'Selected preferences imported';
       selected = [];
       text = '';

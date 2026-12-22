@@ -14,7 +14,7 @@
   import { market } from '$lib/market/market.svelte';
   import { meta, nameOf, isSpot } from '$lib/market/meta.svelte';
   import { ALL_INTERVALS, MS, barOffset, barStart, candleFeed, candleSnapshot, ivGroup, ivLabel, ivName, snapshotFrom, type Bar, type Interval } from '$lib/market/candles';
-  import { withHistory, type Flow, type Hist } from '$lib/market/flow';
+  import { withHistory } from '$lib/market/flow';
   import { CHUNK, oldestChunk, fundingHistory, fundingValues, publishedHour, type FundingHistory } from '$lib/market/fundingHistory';
   import { flow } from '$lib/market/watch.svelte';
   import { settings, persist } from '$lib/settings/settings.svelte';
@@ -42,12 +42,13 @@
   import AnnotationChat from './ai/AnnotationChat.svelte';
   import { coach, demoLevels } from './ai/setups.svelte';
   import { collectSelection } from './chart/selection';
+  import { css, onTheme } from './chart/theme.svelte';
   import { fillHover, fillMarkers } from './chart/fillMarkers.svelte';
   import { DEFS, inputsText, plotName, plotStyle, type Study } from '$lib/market/studies';
-  import { buildStudies, drawStudy, removeStudies, styleStudy, valueDigits, volumeAxis, type Inst } from './chart/studyLayer';
+  import { buildStudies, drawFlowStudy, drawStudy, removeStudies, styleStudy, valueDigits, volumeAxis, type Inst } from './chart/studyLayer';
   import Indicators, { addStudy, removeStudy, toggleStudy } from './chart/Indicators.svelte';
   import StudySettings from './chart/StudySettings.svelte';
-  const SCALES = [['log', 'log', 'Log scale', 'chartLog'], ['percent', 'pct', 'Percent scale', 'chartPercent'], ['invert', 'inv', 'Invert scale', 'chartInvert']] as const;
+  const SCALES = [['invert', 'inv', 'Invert scale', 'chartInvert'], ['percent', 'pct', 'Percent scale', 'chartPercent'], ['log', 'log', 'Log scale', 'chartLog']] as const;
   const MODES = { log: PriceScaleMode.Logarithmic, percent: PriceScaleMode.Percentage };
   let scaleMenu = $state(false);
   const regularOr = (m: keyof typeof MODES) => { if (scale.mode !== MODES[m]) command(m); };
@@ -234,6 +235,13 @@
   let volume: ISeriesApi<'Histogram'>;
   let bars = $state.raw<Bar[]>([]);
   let barsVersion = $state(0);
+  let times: number[] = [];
+  let timesOf: Bar[] = [];
+  /** The bars' open times, listed again only when a bar was added: every repaint and pointer move asks for them. */
+  function barTimes() {
+    if (timesOf !== bars || times.length !== bars.length) [timesOf, times] = [bars, bars.map((b) => b.time)];
+    return times;
+  }
   const coachBars = $derived.by(() => {
     void barsVersion;
     return coach.open && coach.mode === 'metrics' ? bars.slice() : [];
@@ -393,7 +401,7 @@
   $effect(() => {
     const box = legendBox;
     const room = legendRoom;
-    void [legendH, legendOpen, legendAll, priceRows, compareView.rows, aiView.bias.length];
+    void [legendH, legendOpen, legendAll, priceRows, compareView.rows, biases.length];
     if (!box || !priceH) return;
     untrack(() => {
       const rows = [...box.children].slice(1) as HTMLElement[];
@@ -418,7 +426,6 @@
   let buy = '';
   let sell = '';
 
-  const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const time = (b: { time: number }) => (b.time / 1000) as UTCTimestamp;
   const toCandle = (b: Bar) => ({ time: time(b), open: b.open, high: b.high, low: b.low, close: b.close });
   let volUp = '';
@@ -429,10 +436,18 @@
   // Hyperliquid's volume palette in its theme (--vol-up/down); the other themes use their buy and sell colors at 40%.
   const volColours = () => [css('--vol-up') || css('--buy') + '66', css('--vol-down') || css('--sell') + '66'];
   const theme = () => ({ buy, sell, decimals });
+  const chartColours = () => ({
+    layout: { background: { color: css('--panel') }, textColor: css('--chart-axis'), fontFamily: css('--mono'), panes: { separatorColor: css('--gutter'), separatorHoverColor: css('--line') } },
+    grid: { vertLines: { color: css('--gutter') }, horzLines: { color: css('--gutter') } },
+    timeScale: { borderColor: css('--line') },
+    rightPriceScale: { borderColor: css('--line') }
+  });
+  const candleColours = () => ({ upColor: css('--chart-up'), downColor: css('--chart-down'), wickUpColor: css('--chart-up'), wickDownColor: css('--chart-down') });
 
   // The legend's rows: each study with its effective plot styles, price-pane ones under OHLC and own-pane ones at their pane's top.
   const rows = $derived(settings.chart.studies.filter((s) => !DEFS[s.type].data || !spot).map((s) => ({ s, def: DEFS[s.type], plots: DEFS[s.type].plots.map((_, n) => plotStyle(s, n)) })));
   const priceRows = $derived(rows.filter((r) => r.def.pane === 'price'));
+  const biases = $derived(aiView.marks.filter((mark) => mark.type === 'bias'));
   const studiesView = $derived(JSON.stringify(rows.map(({ s, plots }) => ({ id: s.id, type: s.type, inputs: s.inputs, plots: plots.map(({ on, color, width, style }) => ({ on, color, width, style })), hidden: !!s.hidden }))));
   function toggleFunding() {
     const funding = settings.chart.studies.filter((s) => s.type === 'Funding');
@@ -469,16 +484,16 @@
       if (!chart) return;
       if (held && !pressedAt) leaveThird();
       const axis = chart.priceScale('right');
-      const range = axis.getVisibleRange();
-      priceRange = pair(range);
+      const view = chart.timeScale().getVisibleLogicalRange();
+      priceRange = pair(axis.getVisibleRange());
       autoOn = axis.options().autoScale;
       // By bar index, as scrollPosition counts from Ichimoku's forward points, past the last candle.
-      away = (chart.timeScale().getVisibleLogicalRange()?.to ?? Infinity) < bars.length - 2 || !autoOn;
-      timeRange = pair(chart.timeScale().getVisibleLogicalRange());
-      const first = bars[Math.max(0, Math.floor(chart.timeScale().getVisibleLogicalRange()?.from ?? 0))];
+      away = (view?.to ?? Infinity) < bars.length - 2 || !autoOn;
+      timeRange = pair(view);
+      const first = bars[Math.max(0, Math.floor(view?.from ?? 0))];
       if (first) rateFrom = Math.min(rateFrom || Infinity, Math.floor(first.time / CHUNK) * CHUNK);
       pinAxes(chart);
-      axisW = chart.priceScale('right').width();
+      axisW = axis.width();
       el.style.setProperty('--axis-w', `${axisW}px`);
       axisL = leftWidth(chart);
       priceH = chart.panes()[0].getHeight();
@@ -528,7 +543,9 @@
   }
 
   function onCrosshair(p: MouseEventParams) {
-    hoverTime = p.point && p.time !== undefined ? (p.time as number) * 1000 : null;
+    const at = p.point && p.time !== undefined ? (p.time as number) * 1000 : null;
+    if (at === hoverTime) return;
+    hoverTime = at;
     showLegend();
   }
 
@@ -549,14 +566,12 @@
       if (pressedAt && now && (Math.abs(now.from - pressedAt.from) > 0.5 || Math.abs(now.to - pressedAt.to) > 0.5)) held = false;
       pressedAt = null;
     };
-    document.addEventListener('pointerdown', press, true);
-    document.addEventListener('pointerup', release, true);
-    document.addEventListener('pointercancel', release, true);
-    return () => {
-      document.removeEventListener('pointerdown', press, true);
-      document.removeEventListener('pointerup', release, true);
-      document.removeEventListener('pointercancel', release, true);
-    };
+    const gone = new AbortController();
+    const opts = { capture: true, signal: gone.signal };
+    document.addEventListener('pointerdown', press, opts);
+    document.addEventListener('pointerup', release, opts);
+    document.addEventListener('pointercancel', release, opts);
+    return () => gone.abort();
   });
 
   /** Puts the last candle at 2/3 of the width, across that many bars when given; false before it has a place on the time scale. */
@@ -692,10 +707,9 @@
     window.addEventListener('mouseup', release, { once: true });
   }
 
-  /** full: setData on every study; otherwise only the last bar's values move. A null value draws nothing. */
-  function draw(full: boolean) {
+  function draw() {
     const ctx = { bars, since: loadedFrom, step: MS[settings.chart.interval], rates: ratesOn ? fundingValues(rateCoin === market.coin ? rateHist : NO_RATES, bars, MS[settings.chart.interval]) : undefined };
-    for (const k of insts) drawStudy(k, ctx, full, theme());
+    for (const k of insts) drawStudy(k, ctx, theme());
     // The price-pane lines that draw something, for tests.
     count = insts.reduce((n, k) => n + (k.def.pane === 'price' && !k.study.hidden ? k.def.plots.filter((p, j) => !p.kind && plotStyle(k.study, j).on && k.out.values[j]?.some((x) => x !== null)).length : 0), 0);
     barCount = bars.length;
@@ -704,25 +718,22 @@
     showLegend();
   }
 
-  function drawFlow(f: Flow, h: Hist) {
-    const cvd = insts.find((k) => k.def.flow === 'cvd' && !k.study.hidden)?.plots[0][0];
-    const oid = insts.find((k) => k.def.flow === 'oid' && !k.study.hidden)?.plots[0][0];
+  function drawFlow() {
+    const [cvd, oid] = ['cvd', 'oid'].map((key) => insts.find((k) => k.def.flow === key && !k.study.hidden));
     if (!cvd && !oid) {
       cvdBars = oidBars = 0;
       return;
     }
     el.dataset.flowDraws = String(Number(el.dataset.flowDraws ?? 0) + 1);
-    merged = withHistory(f, h);
-    // History starts a bar or two before the candles, and points there would shift the bar indices drawings are placed by.
+    merged = withHistory(flow.now, flow.hist);
     const from = bars[0]?.time ?? Infinity;
-    cvd?.setData(merged.cvd.filter((p) => p.time >= from).map((p) => ({ time: time(p), value: p.value })));
-    oid?.setData(merged.oid.filter((p) => p.time >= from).map((p) => ({ time: time(p), value: p.value, color: p.value < 0 ? sell : buy })));
+    if (cvd) drawFlowStudy(cvd, merged.cvd, from);
+    if (oid) drawFlowStudy(oid, merged.oid, from, (v) => (v < 0 ? sell : buy));
     cvdBars = cvd ? merged.cvd.length : 0;
     oidBars = oid ? merged.oid.length : 0;
     readRanges();
     showLegend();
   }
-
 
   function addBar(b: Bar) {
     const last = bars.at(-1);
@@ -732,13 +743,13 @@
 
   // Live candle frames coalesce to one study update a frame, and none while the tab is hidden.
   let frame = 0;
-  const drawSoon = () => (frame ||= requestAnimationFrame(() => ((frame = 0), draw(false))));
+  const drawSoon = () => (frame ||= requestAnimationFrame(() => ((frame = 0), draw())));
   let flowFrame = 0;
   const drawFlowSoon = () => {
     if (flowFrame || document.hidden || !chart || !insts.some((k) => k.def.flow && !k.study.hidden)) return;
     flowFrame = requestAnimationFrame(() => {
       flowFrame = 0;
-      if (chart && !document.hidden) drawFlow(flow.now, flow.hist);
+      if (chart && !document.hidden) drawFlow();
     });
   };
 
@@ -758,14 +769,14 @@
     sell = css('--sell');
     const c = createChart(el, {
       autoSize: true,
-      layout: { background: { color: css('--panel') }, textColor: css('--chart-axis'), fontFamily: css('--mono'), fontSize: chartFont(), panes: { separatorColor: css('--gutter'), separatorHoverColor: css('--line') } },
-      grid: { vertLines: { color: css('--gutter') }, horzLines: { color: css('--gutter') } },
-      timeScale: { timeVisible: true, borderColor: css('--line'), rightOffset: rightGap(), minBarSpacing: 0.2 },
-      rightPriceScale: { borderColor: css('--line'), entireTextOnly: true },
+      layout: { fontSize: chartFont() },
+      timeScale: { timeVisible: true, rightOffset: rightGap(), minBarSpacing: 0.2 },
+      rightPriceScale: { entireTextOnly: true },
       crosshair: { mode: CrosshairMode.Normal }
     });
+    c.applyOptions(chartColours());
     crosshair = CrosshairMode[c.options().crosshair.mode];
-    candles = c.addSeries(CandlestickSeries, { upColor: css('--chart-up'), downColor: css('--chart-down'), borderVisible: false, wickUpColor: css('--chart-up'), wickDownColor: css('--chart-down') });
+    candles = c.addSeries(CandlestickSeries, { ...candleColours(), borderVisible: false });
     volume = c.addSeries(HistogramSeries, { priceScaleId: 'right', priceFormat: volumeAxis, lastValueVisible: true, priceLineVisible: false }, 1);
     volume.getPane().setStretchFactor(0.5);
     volume.priceScale().applyOptions({ visible: true, entireTextOnly: true, scaleMargins: { top: 0.2, bottom: 0 } });
@@ -799,10 +810,10 @@
       c.priceScale('right').setVisibleRange({ from: mid - half, to: mid + half });
       readRanges();
     }, { capture: true, passive: false });
-    const tools = chartTools(c, candles, el, () => bars, () => MS[settings.chart.interval], () => legendH + 4);
+    const tools = chartTools(c, candles, el, () => bars, barTimes, () => MS[settings.chart.interval], () => legendH + 4);
     const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4);
     const offCompare = compareLines(c, candles, () => bars, () => canCompare, el, readRanges);
-    const offAi = aiMarks(candles, el, () => market.coin, () => leftWidth(c), (t) => c.timeScale().logicalToCoordinate(timeToLogical(bars.map((b) => b.time), t, MS[settings.chart.interval]) as Logical), () => c.timeScale().options().barSpacing / 2, () => legendH + 4);
+    const offAi = aiMarks(candles, el, () => market.coin, () => leftWidth(c), (t) => c.timeScale().logicalToCoordinate(timeToLogical(barTimes(), t, MS[settings.chart.interval]) as Logical), () => c.timeScale().options().barSpacing / 2, () => legendH + 4);
     const offDemo = demoLevels(candles, () => market.coin, readRanges);
     const offFills = fillMarkers(c, candles, el);
     kickLines = lines.kick;
@@ -860,10 +871,9 @@
     void document.fonts.ready.then(() => { pinned = ''; readRanges(); });
     const resized = new ResizeObserver(readRanges);
     resized.observe(el);
-    const wakeFlow = () => { if (!document.hidden) drawFlowSoon(); };
-    document.addEventListener('visibilitychange', wakeFlow);
+    document.addEventListener('visibilitychange', drawFlowSoon);
     return () => {
-      document.removeEventListener('visibilitychange', wakeFlow);
+      document.removeEventListener('visibilitychange', drawFlowSoon);
       cancelAnimationFrame(flowFrame);
       flowFrame = 0;
       resized.disconnect();
@@ -897,37 +907,29 @@
     if (!c) return;
     untrack(() => {
       const color = shown && p?.szi && gain ? css(gain > 0 ? '--buy' : '--sell') : '';
+      if (el.dataset.currentPriceColor === color) return;
       candles.applyOptions({ priceLineColor: color });
       el.dataset.currentPriceColor = color;
     });
   });
 
   $effect(() => {
-    settings.display.theme;
     const c = chart;
     if (!c) return;
-    let cancelled = false;
-    void tick().then(() => {
-      if (cancelled || chart !== c) return;
+    onTheme(() => {
       buy = css('--buy');
       sell = css('--sell');
       [volUp, volDown] = volColours();
       const range = c.timeScale().getVisibleLogicalRange();
-      c.applyOptions({
-        layout: { background: { color: css('--panel') }, textColor: css('--chart-axis'), fontFamily: css('--mono'), panes: { separatorColor: css('--gutter'), separatorHoverColor: css('--line') } },
-        grid: { vertLines: { color: css('--gutter') }, horzLines: { color: css('--gutter') } },
-        timeScale: { borderColor: css('--line') },
-        rightPriceScale: { borderColor: css('--line') }
-      });
-      candles.applyOptions({ upColor: css('--chart-up'), downColor: css('--chart-down'), wickUpColor: css('--chart-up'), wickDownColor: css('--chart-down') });
+      c.applyOptions(chartColours());
+      candles.applyOptions(candleColours());
       volume.setData(bars.map(toVol));
       insts.forEach((k) => styleStudy(k, theme()));
-      draw(true);
-      drawFlow(flow.now, flow.hist);
+      draw();
+      drawFlow();
       if (range) c.timeScale().setVisibleLogicalRange(range);
       readRanges();
     });
-    return () => { cancelled = true; };
   });
 
   $effect(() => {
@@ -967,8 +969,8 @@
         trackPriceRanges(c);
       } else insts.forEach((k, i) => ((k.study = want[i]), styleStudy(k, theme())));
       paneCount = c.panes().length;
-      draw(true);
-      drawFlow(flow.now, flow.hist);
+      draw();
+      drawFlow();
     });
   });
 
@@ -1004,7 +1006,7 @@
       rateCoin = '';
       rateStatus = '';
       empty = false;
-      draw(true);
+      draw();
       c.priceScale('right').setAutoScale(true);
       let live = true;
       let tries = 0;
@@ -1036,7 +1038,7 @@
         candles.setData(snap.map(toCandle));
         volume.setData(snap.map(toVol));
         bars = snap;
-        draw(true);
+        draw();
         drawFlowSoon();
         reveal();
       };
@@ -1069,7 +1071,7 @@
           candles.setData(bars.map(toCandle));
           volume.setData(bars.map(toVol));
           if (view) c.timeScale().setVisibleLogicalRange({ from: view.from + add.length, to: view.to + add.length });
-          draw(true);
+          draw();
           reveal();
         }, (e) => {
           console.warn('older candles not loaded', e);
@@ -1092,10 +1094,9 @@
         if (goal && (empty || goal.coin !== coin)) goal = null;
         if (!goal || loadingOlder || !bars.length) return;
         if (bars[0].time > goal.from && !exhausted) return more(Math.max(0, goal.from - 40 * MS[interval]));
-        const times = bars.map((b) => b.time);
-        const beginning = timeToLogical(times, goal.from, MS[interval]);
+        const beginning = timeToLogical(barTimes(), goal.from, MS[interval]);
         const from = Math.max(0, beginning);
-        const end = timeToLogical(times, goal.to, MS[interval]);
+        const end = timeToLogical(barTimes(), goal.to, MS[interval]);
         const span = interval === '1M' ? end - beginning : (goal.to - goal.from) / MS[interval];
         const to = Math.max(from + span, end);
         goal = null;
@@ -1135,7 +1136,7 @@
         if (!live) return;
         const oldest = oldestChunk(Date.now());
         [rateHist, rateCoin, rateStatus] = [hist, coin, !hist.rows.length ? 'No funding history' : from < oldest ? `from ${new Date(oldest).toISOString().slice(0, 10)}` : ''];
-        draw(true);
+        draw();
       }, (e) => {
         if (live) rateStatus = 'History unavailable; retried next hour';
         console.warn('funding history not loaded', coin, e);
@@ -1242,8 +1243,7 @@
     {#if railFit > 0 && railFit < railItems.length}{@render moreTools()}{/if}
   </div>{/if}
   <div class="chart" bind:this={el} bind:clientWidth={chartWidth} style:--cw={dock.w ? `${dock.w}px` : null} style:--ch={dock.h ? `${dock.h}px` : null} onwheelcapture={() => (resetShown = true)}>
-    <div class="chart-refresh" class:shown={resetShown || away} style:top="{priceH - 28}px" style:left="{axisL + (chartWidth - axisL - axisW) / 2}px">      <button data-testid="chart-reset" title="Reset chart: auto-scale, default zoom, one-third blank space ({keys('chartReset')})" aria-label="Reset chart" onclick={(e) => (e.currentTarget.blur(), command('reset'))}>⟲</button>
-</div>
+    <div class="chart-refresh" class:shown={resetShown || away} style:top="{priceH - 28}px" style:left="{axisL + (chartWidth - axisL - axisW) / 2}px"><button data-testid="chart-reset" title="Reset chart: auto-scale, default zoom, one-third blank space ({keys('chartReset')})" aria-label="Reset chart" onclick={(e) => (e.currentTarget.blur(), command('reset'))}>⟲</button></div>
     {#if retrying}<div class="retrying" data-testid="chart-retrying">retrying…</div>
     {:else if empty || !barCount}<div class="retrying" data-testid="chart-status">{empty ? `No candles for ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)} yet` : `Loading ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)}…`}</div>{/if}
     {#if fillHover.at}
@@ -1259,7 +1259,7 @@
     {#if legend}
       {@const b = legend.bar}
       {@const sp = legendOpen ? ' ' : ''}
-      {@const hidden = priceRows.length + compareView.rows.length + (aiView.bias.length ? 1 : 0)}
+      {@const hidden = priceRows.length + compareView.rows.length + (biases.length ? 1 : 0)}
       <div class="legends" class:all={legendAll} bind:this={legendBox} bind:clientHeight={legendH} style:max-height={legendAll ? `${legendRoom}px` : null} style:left="{axisL + 8}px" style:right="{axisW + 8}px">
         <div class="ohlc" class:down={b.close < b.open} class:short={!legendOpen} class:idle={!legendOpen && !legend.focused} bind:clientHeight={ohlcH} data-testid="chart-legend" data-time={b.time}>
           <button class="fold" data-testid="legend-toggle" aria-expanded={legendOpen} title={legendOpen ? 'Collapse legend' : 'Expand legend'} onclick={(e) => (e.currentTarget.blur(), legendOpen && cut && !legendAll ? (legendAll = true) : ((legendOpen = !legendOpen), (legendAll = false)))}>{legendOpen ? `▾${cut ? ` +${cut}` : ''}` : `▸${hidden ? ` +${hidden}` : ''}`}</button>
@@ -1273,9 +1273,9 @@
           {#if legendOpen && !narrow.current}<span class="timestamp" data-testid="chart-timestamp">{barTime(b.time)}</span>{/if}
         </div>
         {#each legendOpen ? priceRows : [] as r (r.s.id)}{@render studyRow(r)}{/each}
-        {#if legendOpen && aiView.bias.length}
+        {#if legendOpen && biases.length}
           <div class="ind" data-testid="legend-ai">
-            {#each aiView.marks.filter((mark) => mark.type === 'bias') as mark (mark.id)}<button class="bias" data-key={mark.id} data-tone={mark.tone ?? 'neutral'} data-testid="ai-bias" title="Discuss this annotation" aria-label="Discuss annotation: {mark.label}" onclick={() => annotationChat.markId = mark.id}>AI {mark.label}</button>{/each}
+            {#each biases as mark (mark.id)}<button class="bias" data-key={mark.id} data-tone={mark.tone ?? 'neutral'} data-testid="ai-bias" title="Discuss this annotation" aria-label="Discuss annotation: {mark.label}" onclick={() => annotationChat.markId = mark.id}>AI {mark.label}</button>{/each}
           </div>
         {/if}
         {#each legendOpen ? compareView.rows : [] as r (r.coin)}
@@ -1357,7 +1357,7 @@
       <optgroup label="All regions">{#each otherZones as zone}<option value={zone}>{zoneLabel(zone)}</option>{/each}</optgroup>
     </select></label>
     <span class="scales" onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) scaleMenu = false; }}>
-      {#each [SCALES[2], SCALES[1], SCALES[0]] as [cmd, id, text, action]}
+      {#each SCALES as [cmd, id, text, action]}
         {@const on = cmd === 'invert' ? scale.invert : scale.mode === MODES[cmd]}
         <button class="mode" class:on aria-pressed={on} data-testid="scale-{id}" title="{text} ({keys(action)})" onclick={(e) => (e.currentTarget.blur(), command(cmd))}>{id === 'pct' ? '%' : id}</button>
       {/each}
@@ -1383,7 +1383,6 @@
         </div>
       {/if}
     </span>
-
   </div>
 </div>
 
@@ -1414,7 +1413,7 @@
   .scale-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
   .wrap { position: relative; display: grid; grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr); height: 100%; }
   .intervals, .chart-footer { grid-column: 1 / -1; }
-  .intervals { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  .intervals { display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
   .rail { grid-area: 2 / 1; position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 36px; padding: 4px 0; border-right: 1px solid var(--line); }
   .more { position: relative; }
   .rail-menu { position: absolute; top: 0; left: calc(100% + 6px); display: flex; gap: 2px; max-width: calc(100vw - 64px); overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -1554,7 +1553,6 @@
   .cumulative b span { white-space: nowrap; }
   .cumulative b.buy { color: color-mix(in srgb, var(--buy-text) 70%, transparent); }
   .cumulative b.sell { color: color-mix(in srgb, var(--sell-text) 70%, transparent); }
-
   .row > span { display: flex; align-items: center; justify-content: flex-end; padding: 0 0.45em; }
   .row > span + span { border-left: 1px solid var(--line); }
   .row > * { border-top: 1px solid color-mix(in srgb, var(--side) 12%, transparent); }
@@ -1563,7 +1561,6 @@
   .under .x, .row.under .x, .tag:not(:hover, .shown) > .close { visibility: hidden; }
   .x:disabled { opacity: 0.4; cursor: default; }
   .x:enabled:hover { color: var(--side); background: color-mix(in srgb, var(--side) 25%, transparent); }
-  .intervals { flex-wrap: nowrap; }
   .chart-full { display: grid; place-items: center; min-width: 32px; min-height: 32px; }
   .intervals .chart-full:hover { background: var(--surface); color: var(--bright); }
   .intervals > * { flex-shrink: 0; }

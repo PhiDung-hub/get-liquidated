@@ -28,7 +28,9 @@ export default defineConfig(({ mode }) => ({
   // Vite inlines files under 4 KiB as data: URLs, which the CSP (font-src falls back to 'self') blocks.
   build: {
     assetsInlineLimit: (file: string) => (file.endsWith('.woff2') ? false : undefined),
-    modulePreload: { resolveDependencies: (_, files) => files.slice().sort() }
+    modulePreload: { resolveDependencies: (_, files) => files.slice().sort() },
+    // Libraries in their own chunks, so a release does not make returning visitors download them again.
+    rollupOptions: { output: { manualChunks: (id) => /node_modules\/@?(lightweight-charts|noble|svelte|sveltejs)\//.exec(id)?.[1] } }
   },
   test: { include: ['tests/**/*.test.ts'], exclude: mode === 'testnet' ? [] : ['tests/testnet/**'], testTimeout: 30_000 }
 }));

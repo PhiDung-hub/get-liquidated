@@ -1,0 +1,39 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { HTMLAttributes } from 'svelte/elements';
+
+  /** An order dialog's card: scrim, ✕, `children`, then Cancel and Confirm. `blocked` says why Confirm is refused; `locked` keeps the card open while its send is out. */
+  let { id, sell, busy, locked = busy, blocked, close, confirm, children, ...rest }: {
+    id: string; sell: boolean; busy: boolean; locked?: boolean; blocked: string; close: () => void; confirm: () => void; children: Snippet;
+  } & HTMLAttributes<HTMLDivElement> = $props();
+</script>
+
+<div class="scrim" role="presentation" onclick={close}></div>
+<div class="modal" role="dialog" data-sheet="" data-testid="{id}-modal" {...rest}>
+  <button class="x" aria-label="Close" disabled={locked} onclick={close}>✕</button>
+  {@render children()}
+  <div class="actions">
+    <button data-testid="{id}-cancel" disabled={locked} onclick={close}>Cancel</button>
+    <button class="go" class:sell data-testid="{id}-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={blocked} disabled={!!blocked} onclick={(e) => (e.currentTarget.blur(), confirm())}>{busy ? 'Sending…' : 'Confirm'}</button>
+  </div>
+</div>
+
+<style>
+  .scrim { position: fixed; inset: 0; background: #0008; z-index: 20; }
+  .modal {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21;
+    width: min(440px, calc(100vw - 32px)); padding: 24px; display: flex; flex-direction: column; gap: 12px;
+    background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius);
+  }
+  .x { position: absolute; top: 14px; right: 14px; padding: 4px; background: none; color: var(--dim); font-size: var(--fs); line-height: 1; }
+  .x:hover { color: var(--bright); }
+  .modal > :global(h3) { margin: 0 24px 4px 0; font-size: calc(var(--fs) * 1.333); font-weight: 400; color: var(--bright); }
+  .modal :global(p) { margin: 0; }
+  .modal :global(.err) { color: var(--sell); }
+  .modal :global(.warn) { color: var(--warn); }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .actions button { height: var(--ctl); padding: 0 16px; border-radius: var(--radius); background: var(--surface); color: var(--bright); }
+  .actions .go { background: var(--buy); color: var(--bg); }
+  .actions .go.sell { background: var(--sell-action); }
+  .actions .go:disabled { opacity: 0.45; cursor: not-allowed; }
+</style>

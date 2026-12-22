@@ -6,6 +6,7 @@
   import { closeSweep, inSweepScope, runSweep, sweep } from '$lib/orders/sweep.svelte';
   import { fmtSz, fmtUsdShort } from '$lib/util/format';
   import Coin from './Coin.svelte';
+  import { dialogKeys } from './state.svelte';
 
   const flatten = $derived(sweep.kind === 'flatten');
   const rows = $derived(
@@ -20,20 +21,8 @@
   const tap = (f: () => unknown) => (e: MouseEvent) => ((e.currentTarget as HTMLElement).blur(), f());
 
   let dialog: HTMLElement;
-  // Capture phase, ahead of the hotkey dispatcher: Enter runs and Esc cancels whatever is focused, except a focused button keeps its own Enter.
-  function onKey(e: KeyboardEvent) {
-    const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
-    if (e.code !== 'Escape' && !(enter && !(e.target instanceof HTMLButtonElement))) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.code === 'Escape') closeSweep();
-    else void runSweep();
-  }
-  $effect(() => {
-    dialog.focus();
-    addEventListener('keydown', onKey, true);
-    return () => removeEventListener('keydown', onKey, true);
-  });
+  $effect(() => dialog.focus());
+  dialogKeys(runSweep, closeSweep, () => false);
 </script>
 
 <div class="scrim" role="presentation" onclick={closeSweep}></div>
@@ -87,7 +76,6 @@
   tr.off { opacity: 0.5; }
   input { margin: 0; accent-color: var(--accent); cursor: pointer; }
   p { margin: 0; }
-  .dim { color: var(--dim); }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   .actions button { height: var(--ctl); padding: 0 16px; border-radius: var(--radius); background: var(--surface); color: var(--bright); }
   .actions .go { background: var(--sell-action); color: var(--bg); }

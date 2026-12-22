@@ -1,13 +1,13 @@
 <script module lang="ts">
-  import { SvelteSet } from 'svelte/reactivity';
-  const expanded = new SvelteSet<string>();
+  import { cards, Folds, inFilter, Sorter, szDecimals as dec } from './tables.svelte';
+  const folds = new Folds<string>();
 </script>
 
 <script lang="ts">
   import { entryPxOf, entrySizeOf, fills, netPnl, type Fill } from '$lib/account/fills.svelte';
   import { fillProgress } from '$lib/account/orders.svelte';
   import { ledger } from '$lib/exchange/ledger.svelte';
-  import { isSpot, meta, quoteOf } from '$lib/market/meta.svelte';
+  import { isSpot, quoteOf } from '$lib/market/meta.svelte';
   import { fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtWhen } from '$lib/util/format';
   import { settings } from '$lib/settings/settings.svelte';
   import CardSort from './CardSort.svelte';
@@ -15,9 +15,7 @@
   import Pepe from './Pepe.svelte';
   import { play } from './Fx.svelte';
   import SortHead from './SortHead.svelte';
-  import { cardFold, cards, inFilter, Sorter } from './tables.svelte';
 
-  const dec = (coin: string) => meta.byName.get(coin)?.szDecimals;
   // As Hyperliquid: a liquidated fill shows the mark price that triggered it, with the execution price in its tip.
   const shownPx = (f: Fill) => (f.liquidation && f.liqMarkPx !== null ? f.liqMarkPx : f.px);
   const px = (f: Fill, p: number) => fmtPx(p, dec(f.coin), isSpot(f.coin));
@@ -43,14 +41,7 @@
   const net = $derived(shown.reduce((s, f) => s + netPnl(f), 0));
 
   const keyOf = (f: Fill) => `${f.coin}:${f.tid}:${f.oid}`;
-  const toggle = (k: string) => (expanded.has(k) ? expanded.delete(k) : expanded.add(k));
-  const allOpen = $derived(rows.every((f) => expanded.has(keyOf(f))));
-  const toggleAll = () => (allOpen ? expanded.clear() : rows.forEach((f) => expanded.add(keyOf(f))));
-  $effect(() => {
-    cardFold.open = allOpen;
-    cardFold.run = cards.current && rows.length > 1 ? toggleAll : null;
-    return () => void (cardFold.run = null);
-  });
+  folds.offer(() => rows.map(keyOf));
 
   const CARD_STEP = 50;
   let cardsShown = $state(CARD_STEP);
@@ -114,15 +105,15 @@
   <div class="cards trading-rows">
     {#each rows.slice(0, cardsShown) as f (keyOf(f))}
       {@const k = keyOf(f)}
-      {@const open = expanded.has(k)}
+      {@const open = folds.has(k)}
       {@const progress = entrySizeOf(f) > 0 ? fillProgress(f) : null}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="card fill" class:open data-testid="fill-row" onclick={(e) => !(e.target as Element).closest(settings.display.lol ? 'button, abbr, [data-testid=liq-marker]' : 'button, abbr') && toggle(k)} onpointerenter={(e) => f.liquidation && e.pointerType !== 'touch' && showLiq(f, e.currentTarget)} onpointerleave={(e) => e.pointerType !== 'touch' && liq?.f.tid === f.tid && (liq = null)} onpointerup={(e) => tapLiq(e, f)}>
+      <div class="card fill" class:open data-testid="fill-row" onclick={(e) => !(e.target as Element).closest(settings.display.lol ? 'button, abbr, [data-testid=liq-marker]' : 'button, abbr') && folds.toggle(k)} onpointerenter={(e) => f.liquidation && e.pointerType !== 'touch' && showLiq(f, e.currentTarget)} onpointerleave={(e) => e.pointerType !== 'touch' && liq?.f.tid === f.tid && (liq = null)} onpointerup={(e) => tapLiq(e, f)}>
         <div class="head">
           <span class="fill-identity"><Coin coin={f.coin} /> <b class:buy={f.side === 'B'} class:sell={f.side === 'A'}>{@render dir(f)}</b></span>
           <span class="net">
             <span class="num" title="Closed PnL, net of USDC fees" data-testid="fill-pnl" class:buy={netPnl(f) >= 0} class:sell={netPnl(f) < 0}>{fmtUsd(netPnl(f))}</span>
-            <button class="chevron" data-testid="fill-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} fill details" onclick={() => toggle(k)}>{open ? '▴' : '▾'}</button>
+            <button class="chevron" data-testid="fill-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} fill details" onclick={() => folds.toggle(k)}>{open ? '▴' : '▾'}</button>
           </span>
         </div>
         <div class="cols" data-testid="fill-summary">
@@ -162,7 +153,7 @@
     </colgroup>
     <thead><tr><SortHead {sorter} /><th>Type</th><th>Role</th></tr></thead>
     <tbody>
-      {#each rows as f (`${f.coin}:${f.tid}:${f.oid}`)}
+      {#each rows as f (keyOf(f))}
         <tr data-testid="fill-row" onpointerenter={(e) => f.liquidation && e.pointerType !== 'touch' && showLiq(f, e.currentTarget)} onpointerleave={(e) => e.pointerType !== 'touch' && liq?.f.tid === f.tid && (liq = null)} onpointerup={(e) => tapLiq(e, f)}>
           <td class="num dim">{fmtTime(f.time)}</td>
           <td class="fill-coin"><Coin coin={f.coin} /></td>

@@ -33,8 +33,8 @@ async function pollRate(user: string) {
 
 function resetAccount() {
   Object.assign(inventory, {
-    positions: [], balances: [], dexStates: [], broken: [], accountValue: 0, marginUsed: 0, totalNtl: 0, withdrawable: 0,
-    pmRatio: 0, borrowRatio: 0, abstraction: '', rate: null, loaded: false, spotLoaded: false, unnamedAgent: null
+    positions: [], balances: [], dexStates: [], broken: [], accountValue: 0, marginUsed: 0, pmRatio: 0,
+    borrowRatio: 0, abstraction: '', rate: null, loaded: false, spotLoaded: false, unnamedAgent: null
   });
   resetOrders();
   Object.assign(funding, { list: [], ready: false });
@@ -45,6 +45,7 @@ function resetAccount() {
 }
 
 const REFRESH_MS = 2000;
+const dexNames = () => ['', ...meta.dexes.map((d) => d.name)];
 
 // HL holds some fills and order changes for its ~5 s account tick. The trailing ask catches a snapshot taken just before the change landed.
 function refresher(subs: () => Sub[]) {
@@ -71,7 +72,7 @@ function userFeeds(user: string, pm: boolean) {
   const offRespot = onRespot(() => (offSpot(), (offSpot = socket.subscribe(spot, onSpot))));
   const fresh = refresher(() => [
     { type: 'allDexsClearinghouseState', user }, spot, { type: 'activeAssetData', user, coin: market.coin },
-    ...(orderFeed.perDex ? ['', ...meta.dexes.map((d) => d.name)] : ['ALL_DEXS']).map((dex) => ({ type: 'openOrders', user, dex }))
+    ...(orderFeed.perDex ? dexNames() : ['ALL_DEXS']).map((dex) => ({ type: 'openOrders', user, dex }))
   ]);
   const offs = [
     socket.subscribe({ type: 'allDexsClearinghouseState', user }, safe('clearinghouse', applyClearinghouse)),
@@ -109,15 +110,16 @@ const orderFeed = $state({ perDex: false });
 
 /** HL's own UI reads every dex's orders through the undocumented ALL_DEXS; if HL refuses it, one feed per listed dex takes over for the session. */
 function orderFeeds(user: string, perDex: boolean, dexes: string[]): () => void {
+  const onOrders = safe('openOrders', (d) => (applyOpenOrders(d), proved(prove())));
   if (!perDex) {
     resetOrders(1);
-    return socket.subscribe({ type: 'openOrders', user, dex: 'ALL_DEXS' }, safe('openOrders', (d) => (applyOpenOrders(d), proved(prove()))), undefined, () => {
+    return socket.subscribe({ type: 'openOrders', user, dex: 'ALL_DEXS' }, onOrders, undefined, () => {
       console.warn('openOrders ALL_DEXS refused, subscribing per dex');
       orderFeed.perDex = true;
     });
   }
   resetOrders(dexes.length);
-  const offs = dexes.map((dex) => socket.subscribe({ type: 'openOrders', user, dex }, safe('openOrders', (d) => (applyOpenOrders(d), proved(prove())))));
+  const offs = dexes.map((dex) => socket.subscribe({ type: 'openOrders', user, dex }, onOrders));
   return () => offs.forEach((off) => off());
 }
 
@@ -138,7 +140,7 @@ export function startAccountFeeds(): () => void {
     $effect(() => {
       const user = viewAddress();
       const perDex = orderFeed.perDex;
-      const dexes = perDex ? ['', ...meta.dexes.map((d) => d.name)] : [];
+      const dexes = perDex ? dexNames() : [];
       if (user) return untrack(() => orderFeeds(user, perDex, dexes));
     });
     $effect(() => {

@@ -5,16 +5,16 @@ export interface Position {
   coin: string; dex: string; szi: number; entryPx: number; positionValue: number; uPnl: number; roe: number;
   liqPx: number | null; marginUsed: number; leverage: { type: 'cross' | 'isolated'; value: number }; fundingSinceOpen: number;
 }
-export interface Balance { coin: string; total: number; hold: number; spotHold: number | null; supplied: number; entryNtl: number }
+export interface Balance { coin: string; total: number; hold: number; spotHold: number | null; supplied: number }
 export interface DexState {
-  dex: string; accountValue: number; marginUsed: number; totalNtl: number; withdrawable: number;
+  dex: string; accountValue: number; marginUsed: number; withdrawable: number;
   crossValue: number; crossMmu: number; isolatedMargin: number;
 }
 type Mode = 'portfolioMargin' | 'unifiedAccount' | 'standard';
 
 export const inventory = $state({
   positions: [] as Position[], balances: [] as Balance[], dexStates: [] as DexState[], broken: [] as string[],
-  accountValue: 0, marginUsed: 0, totalNtl: 0, withdrawable: 0, pmRatio: 0, borrowRatio: 0,
+  accountValue: 0, marginUsed: 0, pmRatio: 0, borrowRatio: 0,
   abstraction: '', rate: null as { used: number; cap: number } | null, loaded: false, spotLoaded: false,
   /** spotState pushes so far; what a feed showed before push n is in every push from n on. */
   spotPushes: 0,
@@ -34,8 +34,7 @@ function parseDex(dex: string, s: any) {
   const positions = arr<any>(s.assetPositions, 'assetPositions').map((ap) => position(dex, ap.position));
   const state: DexState = {
     dex, accountValue: num(s.marginSummary.accountValue, 'accountValue'), marginUsed: num(s.marginSummary.totalMarginUsed, 'totalMarginUsed'),
-    totalNtl: num(s.marginSummary.totalNtlPos, 'totalNtlPos'), withdrawable: num(s.withdrawable, 'withdrawable'),
-    crossValue: num(s.crossMarginSummary?.accountValue ?? 0, 'crossAccountValue'),
+    withdrawable: num(s.withdrawable, 'withdrawable'), crossValue: num(s.crossMarginSummary?.accountValue ?? 0, 'crossAccountValue'),
     crossMmu: num(s.crossMaintenanceMarginUsed ?? 0, 'crossMaintenanceMarginUsed'),
     isolatedMargin: positions.reduce((t, p) => (p.leverage.type === 'isolated' ? t + p.marginUsed : t), 0)
   };
@@ -73,8 +72,7 @@ export function applyClearinghouse(d: any) {
   }
   const sum = (f: (s: DexState) => number) => dexStates.reduce((t, s) => t + f(s), 0);
   Object.assign(inventory, {
-    positions, dexStates, broken, accountValue: sum((s) => s.accountValue), marginUsed: sum((s) => s.marginUsed),
-    totalNtl: sum((s) => s.totalNtl), withdrawable: sum((s) => s.withdrawable), loaded: true
+    positions, dexStates, broken, accountValue: sum((s) => s.accountValue), marginUsed: sum((s) => s.marginUsed), loaded: true
   });
   fed();
 }
@@ -83,7 +81,7 @@ export function applySpot(d: any) {
   const s = d.spotState;
   const balances = arr<any>(s?.balances, 'balances').map((b) => ({
     coin: str(b.coin, 'coin'), total: num(b.total, 'total'), hold: num(b.hold, 'hold'), spotHold: optNum(b.spotHold),
-    supplied: optNum(b.supplied) ?? 0, entryNtl: num(b.entryNtl ?? 0, 'entryNtl')
+    supplied: optNum(b.supplied) ?? 0
   }));
   const borrow = Array.isArray(s.tokenToPortfolioBorrowRatio) ? s.tokenToPortfolioBorrowRatio.find((r: any) => r?.[0] === 0)?.[1] : null;
   Object.assign(inventory, { balances, pmRatio: optNum(s.portfolioMarginRatio) ?? 0, borrowRatio: optNum(borrow) ?? 0, spotLoaded: true, spotPushes: inventory.spotPushes + 1 });
@@ -141,7 +139,7 @@ function unifiedRatio() {
   }
   let ratio = 0;
   for (const [name, g] of by) {
-    const free = (inventory.balances.find((b) => b.coin === name)?.total ?? 0) - g.iso;
+    const free = balanceOf(name) - g.iso;
     if (free > 0) ratio = Math.max(ratio, g.mm / free);
   }
   return Math.min(ratio, 1);
@@ -155,8 +153,7 @@ export function summary() {
   const perps = positionsReady ? scaled((s) => s.accountValue) : NaN;
   const equity = mode === null ? NaN : mode === 'standard' ? spot + perps : spot;
   const grossExposure = positionsReady ? inventory.positions.reduce((total, p) => total + (p.szi !== 0 ? Math.abs(p.positionValue) : 0), 0) : NaN;
-  const usdc = inventory.balances.find((b) => b.coin === 'USDC');
-  const free = !inventory.spotLoaded ? NaN : usdc ? usdc.total - (usdc.spotHold ?? usdc.hold) : 0;
+  const free = inventory.spotLoaded ? freeOf('USDC') : NaN;
   const base = { mode, spot, perps, equity, grossExposure, leverage: fractionOfEquity(grossExposure, equity), uPnl: inventory.positions.reduce((t, p) => t + p.uPnl, 0), mm: scaled((s) => s.crossMmu) };
   if (mode === null || mode === 'standard') {
     const cross = scaled((s) => s.crossValue) + 1e-8;

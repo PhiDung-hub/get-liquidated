@@ -242,6 +242,5 @@
   .open { align-self: flex-start; padding: 6px 12px; color: var(--bright); }
   .signin { height: var(--ctl); border-radius: var(--radius); background: var(--accent); color: var(--bg); }
   p { margin: 0; }
-  .dim { color: var(--dim); }
   .err { color: var(--sell); overflow-wrap: anywhere; }
 </style>

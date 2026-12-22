@@ -1,10 +1,9 @@
-import { info } from '$lib/transport/info';
-import { rateLimited } from '$lib/transport/ws.svelte';
 import { net } from '$lib/transport/network';
 import { arr, num } from '$lib/util/parse';
 import { idbDelete, idbGetWithin, idbPut, rememberKey } from '$lib/util/storage';
 import { barOffset, type Bar } from './candles';
 import type { Num } from './indicators';
+import { read } from './meta.svelte';
 
 export const HOUR = 36e5;
 /** 480 hourly rows, under HL's 500-row page, so a chunk is one request; a chunk fully in the past is fetched once. */
@@ -20,9 +19,6 @@ type Cache = { rows: FundingRow[]; done: number[]; hour: number; pending?: Promi
 const caches = new Map<string, Promise<Cache>>();
 const row = (r: any): FundingRow => ({ time: num(r.time, 'funding time'), funding: num(r.fundingRate, 'funding rate'), premium: num(r.premium, 'premium') });
 const keyOf = (coin: string) => `funding:${net.current}:${coin}`;
-
-const fundingInfo = (payload: object, retries = 3): Promise<any> =>
-  info(payload, 10_000).catch((e) => (rateLimited(e) && retries ? fundingInfo(payload, retries - 1) : Promise.reject(e)));
 
 async function readCache(key: string): Promise<Cache> {
   const none = { rows: [], done: [], hour: 0 };
@@ -41,7 +37,7 @@ const dropFunding = (k: string) => (caches.delete(k), idbDelete(k).catch((e) => 
 
 async function fetchChunk(c: Cache, coin: string, s: number) {
   const start = (c.rows.findLast((r) => r.time >= s && r.time < s + CHUNK)?.time ?? s - 1) + 1;
-  const page = arr<any>(await fundingInfo({ type: 'fundingHistory', coin, startTime: start, endTime: s + CHUNK - 1 }), 'funding history').map(row);
+  const page = arr<any>(await read({ type: 'fundingHistory', coin, startTime: start, endTime: s + CHUNK - 1 }, 3), 'funding history').map(row);
   if (page.some((r) => r.time < start || r.time >= s + CHUNK)) throw new Error('funding history outside requested range');
   c.rows = [...c.rows, ...page].sort((a, b) => a.time - b.time);
   return page.length;

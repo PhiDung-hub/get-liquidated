@@ -41,6 +41,7 @@ const cacheKey = (coin: string, interval: Interval) => `candles:${net.current}:$
 type Coverage = { from: number; first: number; sure: number };
 type Cached = Coverage & { at: number; bars: Bar[] };
 const saving = new Map<string, () => Cached | null>();
+const savedAt = new Map<string, number>();
 const cachedBar = (b: any) => bar({ t: b.time, o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume });
 
 function covering(bars: Bar[], interval: Interval, from: number, coverage: Coverage) {
@@ -73,17 +74,19 @@ async function cachedBars(key: string, interval: Interval, from: number): Promis
   }
 }
 
+/** Saves 3 s later the first time, and at most every 15 s after: each save writes every bar. */
 function saveLater(key: string, read: () => Cached | null) {
   const queued = saving.has(key);
   saving.set(key, read);
   if (queued) return;
   setTimeout(() => {
+    savedAt.set(key, performance.now());
     const entry = saving.get(key)!();
     saving.delete(key);
     if (!entry) return;
     idbPut(key, entry).catch((e) => console.warn('candle cache: could not save', e));
     rememberKey('trade-ui:candle-keys', key, KEPT, (k) => idbDelete(k).catch((e) => console.warn('candle cache: could not drop', k, e)));
-  }, 3000);
+  }, Math.max(3000, (savedAt.get(key) ?? -Infinity) + 15_000 - performance.now()));
 }
 
 /** The newest KEPT coin and interval pairs stay cached, so the store does not grow with every market ever opened. */

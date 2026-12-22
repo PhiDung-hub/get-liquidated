@@ -87,11 +87,9 @@
       const price = trigger(kind, kind === 'TP' ? tp : sl);
       if (!(price && price > 0 && entry)) return null;
       const rounded = roundPx(price, t, !long);
-      const order = orders[kind === 'TP' ? 0 : 1][0];
-      const qty = typedSize() ?? (order?.sz || quantity);
-      const rate = feeFor(coin).taker;
-      const fee = Math.min(qty, quantity) * rounded * rate;
-      const pnl = (rounded - entry) * (long ? 1 : -1) * Math.min(qty, quantity);
+      const qty = exitQuantity(kind);
+      const fee = qty * rounded * feeFor(coin).taker;
+      const pnl = (rounded - entry) * (long ? 1 : -1) * qty;
       return { price: rounded, fee, net: pnl - fee };
     } catch { return null; }
   }
@@ -228,7 +226,7 @@
   .modal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21; width: min(420px, calc(100vw - 32px)); padding: 20px; display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); max-height: 90dvh; overflow-y: auto; font-size: var(--fs); }
   header, .position, .unit, .changes > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   h3, h4, p { margin: 0; }
-  h3 { font-size: max(8px, calc(var(--fs) * 1.286)); font-weight: 600; color: var(--bright); }
+  h3 { margin-right: auto; font-size: max(8px, calc(var(--fs) * 1.286)); font-weight: 600; color: var(--bright); }
   h4 { font-size: inherit; font-weight: 500; }
   .x { background: none; color: var(--dim); padding: 4px; }
   .position { padding-bottom: 12px; border-bottom: 1px solid var(--line); font-weight: 500; }
@@ -237,7 +235,6 @@
   .estimate { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: max(8px, calc(var(--fs) * 0.917)); color: var(--dim); font-variant-numeric: tabular-nums; }
   .estimate > :nth-child(even) { text-align: right; }
   .dim, .how { color: var(--dim); }
-  h3 { margin-right: auto; }
   .how { font-size: max(8px, calc(var(--fs) * 0.917)); white-space: nowrap; }
   .changes { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: max(8px, calc(var(--fs) * 0.917)); }
   .err { color: var(--sell); }

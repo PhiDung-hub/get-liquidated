@@ -1,7 +1,6 @@
 <script module lang="ts">
-  import { SvelteSet } from 'svelte/reactivity';
-  /** Phone cards opened by a tap, kept across tab switches. */
-  const expanded = new SvelteSet<string>();
+  import { cards, Folds, inFilter, openMarket, Sorter, sweepOf, szDecimals as dec } from './tables.svelte';
+  const folds = new Folds<string>();
 </script>
 
 <script lang="ts">
@@ -11,14 +10,13 @@
   import { isTrailing, openOrders } from '$lib/account/orders.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
   import { listed, maintenance, meta } from '$lib/market/meta.svelte';
-  import { market, selectCoin } from '$lib/market/market.svelte';
+  import { market } from '$lib/market/market.svelte';
   import { socket } from '$lib/transport/ws.svelte';
   import { fmtCompact, fmtNum, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, fundingAmount } from '$lib/util/format';
   import { toast } from './toast.svelte';
   import Coin from './Coin.svelte';
   import { ui, type Modal } from './state.svelte';
   import SortHead from './SortHead.svelte';
-  import { cardFold, cards, inFilter, Sorter, sweepOf } from './tables.svelte';
 
   let { totalsOnly = false }: { totalsOnly?: boolean } = $props();
   const sorter = new Sorter<Position>([
@@ -73,7 +71,6 @@
   const totalPnl = $derived(totals?.pnl ?? NaN);
   const capitalBeforePnl = $derived(equity - totalPnl);
   const accountReturn = $derived(fractionOfEquity(totalPnl, capitalBeforePnl));
-  const dec = (coin: string) => meta.byName.get(coin)?.szDecimals;
   const priceTone = (p: Position) => {
     const move = (mark(p) - p.entryPx) * Math.sign(p.szi);
     return !Number.isFinite(move) || move === 0 ? '' : move > 0 ? 'buy' : 'sell';
@@ -81,15 +78,7 @@
   const triggers = (p: Position) => openOrders.list.filter((o) => o.coin === p.coin && o.isTrigger && !isTrailing(o) && o.reduceOnly && o.side === (p.szi > 0 ? 'A' : 'B'));
   const canTrade = $derived(!!session.agent && session.holdsSigner);
   const keyOf = (p: Position) => p.dex + p.coin;
-  const toggle = (k: string) => (expanded.has(k) ? expanded.delete(k) : expanded.add(k));
-  const allOpen = $derived(rows.every((p) => expanded.has(keyOf(p))));
-  const toggleAll = () => (allOpen ? expanded.clear() : rows.forEach((p) => expanded.add(keyOf(p))));
-  $effect(() => {
-    if (totalsOnly) return;
-    cardFold.open = allOpen;
-    cardFold.run = cards.current && rows.length > 1 ? toggleAll : null;
-    return () => void (cardFold.run = null);
-  });
+  folds.offer(() => (totalsOnly ? [] : rows.map(keyOf)));
 
   function maint(p: Position) {
     const a = meta.byName.get(p.coin);
@@ -121,7 +110,7 @@
   }
 </script>
 
-{#snippet coinCell(p: Position)}<span class="identity"><button class="link" class:buy={p.szi > 0} class:sell={p.szi < 0} onclick={() => selectCoin(p.coin)}><Coin coin={p.coin} /></button><span class="leverage" data-help title="Configured leverage" data-testid="position-leverage">{p.leverage.value}×</span></span>{/snippet}
+{#snippet coinCell(p: Position)}<span class="identity"><button class="link" class:buy={p.szi > 0} class:sell={p.szi < 0} onclick={() => openMarket(p.coin)}><Coin coin={p.coin} /></button>{#if canTrade}<button class="leverage" title="Adjust leverage" aria-label="Adjust {p.coin} leverage, now {p.leverage.value}×" data-testid="position-leverage" onclick={(e) => act(e, { kind: 'leverage', coin: p.coin })}>{p.leverage.value}×</button>{:else}<span class="leverage" data-help title="Configured leverage" data-testid="position-leverage">{p.leverage.value}×</span>{/if}</span>{/snippet}
 {#snippet usd(n: number, card = false)}<span title={Math.abs(n) >= (card ? 1000 : 1e5) ? fmtUsd(n) : undefined}>{card && Math.abs(n) >= 1000 ? `${n < 0 ? '-' : ''}$${fmtCompact(Math.abs(n))}` : fmtUsdShort(n)}</span>{/snippet}
 {#snippet positionValue(p: Position, card = false)}
   {@const leverage = p.leverage.type === 'isolated' && p.marginUsed > 0 ? Math.abs(p.positionValue) / p.marginUsed : NaN}
@@ -212,11 +201,11 @@
   <div class="cards trading-rows">
     {#each rows as p (keyOf(p))}
       {@const k = keyOf(p)}
-      {@const open = expanded.has(k)}
+      {@const open = folds.has(k)}
       {@const tone = priceTone(p)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="card" class:open data-testid="position-row" onclick={(e) => !open && !(e.target as Element).closest('button, [data-help], abbr') && toggle(k)}>
-        <button class="chevron" data-testid="position-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {p.coin} position details" onclick={(e) => { e.stopPropagation(); toggle(k); }}>{open ? '▴' : '▾'}</button>
+      <div class="card" class:open data-testid="position-row" onclick={(e) => !open && !(e.target as Element).closest('button, [data-help], abbr') && folds.toggle(k)}>
+        <button class="chevron" data-testid="position-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {p.coin} position details" onclick={(e) => { e.stopPropagation(); folds.toggle(k); }}>{open ? '▴' : '▾'}</button>
         <div class="position-content">
           <div class="position-heading">{@render coinCell(p)}<span class="head-pnl"><abbr class="label" title="excl. funding & fees">PnL</abbr><span class="value num" class:buy={p.uPnl >= 0} class:sell={p.uPnl < 0}>{@render pnl(p)}</span></span></div>
           <div class="grid summary">
@@ -242,7 +231,7 @@
   <table class="pin-last">
     <thead><tr><SortHead {sorter} /><th>TP / SL</th><th>{#if canTrade}{@render closeAll()}{/if}</th></tr></thead>
     <tbody>
-      {#each rows as p (p.dex + p.coin)}
+      {#each rows as p (keyOf(p))}
         {@const tone = priceTone(p)}
         <tr data-testid="position-row">
           <td>{@render coinCell(p)}</td>
@@ -311,6 +300,8 @@
   .head-pnl .value { font-weight: 500; }
   .summary, .position-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(max-content, 1.3fr); gap: 4px 8px; align-items: start; }
   .card [data-testid='position-liq'] .value { gap: 4px; }
+  /* A field that reacts to a press keeps its own tap: the browser otherwise hands a near miss to the closest button, such as Market. */
+  .summary > .field:active { opacity: 0.6; }
   .liq-warn { color: var(--warn-text); }
   .card [data-testid='position-liq-distance'] { font-size: max(10px, 0.857em); }
   .card .field { min-width: 0; }
@@ -334,6 +325,9 @@
   .identity { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
   .card .identity .link { display: inline-flex; align-items: center; min-height: 28px; min-width: 0; }
   .leverage { flex: none; color: var(--dim); white-space: nowrap; font-size: max(8px, calc(var(--fs) * 0.917)); }
+  button.leverage { min-height: 0; padding: 0; background: none; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
+  button.leverage:is(:hover, :focus-visible) { color: var(--accent); }
+  .card button.leverage { min-height: 28px; min-width: 24px; text-align: left; }
   .card .actions { flex: 0 1 auto; min-width: 0; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; gap: 0 8px; }
   .card .actions .link { flex: none; min-height: 32px; min-width: 24px; padding: 0; white-space: nowrap; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }

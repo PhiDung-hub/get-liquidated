@@ -1,15 +1,16 @@
 import { LineStyle, type IPriceLine, type IPrimitivePaneRenderer, type ISeriesApi, type ISeriesPrimitive, type Time } from 'lightweight-charts';
-import { tick, untrack } from 'svelte';
+import { untrack } from 'svelte';
 import { agent, noAi, type Mark } from '$lib/agent/agent.svelte';
 import { meta } from '$lib/market/meta.svelte';
 import { settings } from '$lib/settings/settings.svelte';
 import { fmtPx } from '$lib/util/format';
+import { css, onTheme } from './theme.svelte';
 import { legendBoxes, lineLabels, meets, type Box } from './positionLines.svelte';
 
 /** `placed` is false until the label was placed with its measured width; the chart hides it until then. */
 export interface AiLabel { key: string; text: string; tone: string; mine: boolean; y: number; left: number; w: number; max: number | null; placed: boolean }
-/** The chart coin's drawn AI marks; level and zone labels in chart pixels (y -1 off the price pane); bias chips for the legend. */
-export const aiView = $state({ marks: [] as Mark[], labels: [] as AiLabel[], bias: [] as string[], height: 28 });
+/** The chart coin's drawn AI marks; level and zone labels in chart pixels (y -1 off the price pane). */
+export const aiView = $state({ marks: [] as Mark[], labels: [] as AiLabel[], height: 28 });
 
 const PAD = 8;
 const GAP = 4;
@@ -40,8 +41,8 @@ function roomBefore(a: Box, lines: Box[]) {
 }
 
 /** Draws the chart coin's unexpired AI marks on `series`: a level as a dashed line, a zone as a band; their labels sit at the left of the pane, right of the legend text and the line labels. */
-export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getCoin: () => string, inset = () => 0, at: (t: number) => number | null = () => null, half = () => 0, legendBottom = () => Infinity): () => void {
-  const color = (mark: Mark) => getComputedStyle(document.documentElement).getPropertyValue(({ support: '--buy', resistance: '--warn', invalidation: '--sell', neutral: '--bright' } as const)[mark.tone ?? 'neutral']).trim();
+export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getCoin: () => string, inset: () => number, at: (t: number) => number | null, half: () => number, legendBottom: () => number): () => void {
+  const color = (mark: Mark) => css(({ support: '--buy', resistance: '--warn', invalidation: '--sell', neutral: '--bright' } as const)[mark.tone ?? 'neutral']);
   let lines: IPriceLine[] = [];
   let request = () => {};
   const span = (m: Mark, h: number): [number, number] | null => {
@@ -110,25 +111,19 @@ export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getC
   const sync = (shown: Mark[]) => {
     lines.forEach((l) => series.removePriceLine(l));
     lines = shown.filter((m) => m.type === 'level').map((m) => series.createPriceLine({ price: m.a!, title: '', color: color(m), lineWidth: 2, lineStyle: LineStyle.Dashed, axisLabelVisible: false }));
-    Object.assign(aiView, { marks: shown, bias: shown.filter((m) => m.type === 'bias').map((m) => `AI ${m.label}`) });
+    aiView.marks = shown;
     request();
   };
 
   const off = $effect.root(() => {
     $effect(() => {
-      void settings.display.theme;
       void settings.display.fs;
-      let cancelled = false;
-      void tick().then(() => {
-        if (cancelled) return;
-        untrack(() => {
-          measure();
-          const levels = aiView.marks.filter((m) => m.type === 'level');
-          lines.forEach((line, i) => line.applyOptions({ color: color(levels[i]) }));
-          request();
-        });
+      onTheme(() => {
+        measure();
+        const levels = aiView.marks.filter((m) => m.type === 'level');
+        lines.forEach((line, i) => line.applyOptions({ color: color(levels[i]) }));
+        request();
       });
-      return () => { cancelled = true; };
     });
     $effect(() => {
       const coin = getCoin();
@@ -138,7 +133,7 @@ export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getC
     // A label's measured width, a bias chip's legend row, or a position label or order tag moving re-places them.
     $effect(() => {
       if (!aiView.labels.length) return;
-      void [aiView.labels.map((l) => l.w), aiView.bias.length, lineLabels.list.map((t) => [t.y, t.left, t.w]), lineLabels.groups.map((g) => [g.y, g.left, g.w])];
+      void [aiView.labels.map((l) => l.w), aiView.marks, lineLabels.list.map((t) => [t.y, t.left, t.w]), lineLabels.groups.map((g) => [g.y, g.left, g.w])];
       request();
     });
   });
@@ -147,6 +142,6 @@ export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getC
     resized.disconnect();
     lines.forEach((l) => series.removePriceLine(l));
     series.detachPrimitive(primitive);
-    Object.assign(aiView, { marks: [], labels: [], bias: [] });
+    Object.assign(aiView, { marks: [], labels: [] });
   };
 }

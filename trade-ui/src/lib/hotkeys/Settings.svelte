@@ -357,7 +357,6 @@
   .u { position: relative; display: flex; }
   .u input { width: 100%; padding-right: 2.4em; }
   .u i { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); color: var(--dim); font-style: normal; pointer-events: none; }
-  .dim { color: var(--dim); }
   .hks { display: grid; grid-template-columns: auto auto minmax(0, 1fr) minmax(0, 1fr); gap: 5px 8px; align-items: center; }
   .hks .keys { justify-self: start; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: max(8px, 0.9em); }
   .hks h4 { grid-column: 1 / -1; }

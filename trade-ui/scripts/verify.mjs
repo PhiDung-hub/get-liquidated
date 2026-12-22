@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks that a deployed Get Liquidated site serves exactly the files of a build (see VERIFY.md).
+// Checks that a deployed Get Liquidated site serves exactly the files of a build (see public-repo/README.md).
 //   node scripts/verify.mjs manifest [build]             print the build's SHA-256 manifest as JSON (the build writes it to build/manifest.json)
 //   node scripts/verify.mjs <site-url> [build|manifest]  compare every file the site serves against it
 import { createHash } from 'node:crypto';

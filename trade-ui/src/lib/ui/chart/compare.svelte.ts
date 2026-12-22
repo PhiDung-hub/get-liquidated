@@ -7,6 +7,7 @@ import { socket } from '$lib/transport/ws.svelte';
 import { MAX_COMPARE, persist, settings } from '$lib/settings/settings.svelte';
 import { fmtNum, fmtPct, pxDecimals } from '$lib/util/format';
 import { toast } from '../toast.svelte';
+import { css } from './theme.svelte';
 
 const COLORS = ['#cfd2d7', '#83b236', '#cb64db', '#a88758', '#7d8a9c'];
 export interface CompareRow { coin: string; color: string; value: string; pct: string }
@@ -58,7 +59,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
   let stopped = false;
   const left = chart.priceScale('left');
   // Through the chart, so every pane's left scale follows: lightweight-charts lays out each pane's left axis once pane 0's is visible, and throws "Value is null" on a pane without one.
-  chart.applyOptions({ leftPriceScale: { visible: false, borderColor: getComputedStyle(document.documentElement).getPropertyValue('--line').trim(), scaleMargins: { top: 0.1, bottom: 0.25 } } });
+  chart.applyOptions({ leftPriceScale: { visible: false, borderColor: css('--line'), scaleMargins: { top: 0.1, bottom: 0.25 } } });
 
   const mainTimes = () => {
     const b = bars();

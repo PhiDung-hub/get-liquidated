@@ -8,8 +8,9 @@ import { ticket } from './ticket.svelte';
 import { settings, type Sizing } from '$lib/settings/settings.svelte';
 import { roundPx, roundSz } from '$lib/signing/wire';
 
+const markPx = (coin: string) => (coin === market.coin ? market.ctx : meta.ctxs.get(coin))?.markPx ?? 0;
 export function markOf(coin: string): number {
-  const mark = coin === market.coin ? market.ctx?.markPx : meta.ctxs.get(coin)?.markPx;
+  const mark = markPx(coin);
   if (!mark) throw new Error(`no mark for ${coin}`);
   return mark;
 }
@@ -64,7 +65,7 @@ export function maxSize(coin: string, isBuy: boolean, reduceOnly = ticket.reduce
     return (isBuy ? szi < 0 : szi > 0) ? Math.abs(szi) : 0;
   }
   if (assetData.coin !== coin) return 0;
-  const mark = (coin === market.coin ? market.ctx?.markPx : meta.ctxs.get(coin)?.markPx) ?? 0;
+  const mark = markPx(coin);
   const past = px && mark > 0 && px > mark ? mark / px : 1;
   return (assetData.maxTradeSzs[isBuy ? 0 : 1] * past) / (1 + (assetData.leverage?.value ?? 1) * feeFor(coin).taker);
 }

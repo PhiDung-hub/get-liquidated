@@ -2,7 +2,10 @@ import { emitter } from '$lib/util/emitter';
 import { num } from '$lib/util/parse';
 
 export interface Trade { px: number; sz: number; side: 'B' | 'A'; time: number; tid: number }
-export const trades = $state({ list: [] as Trade[] });
+class Trades {
+  list = $state.raw<Trade[]>([]);
+}
+export const trades = new Trades();
 /** The chart coin's new trades of each message, oldest first, every one of them (the list keeps only the newest 100). */
 export const tradeEvents = emitter<Trade[]>();
 

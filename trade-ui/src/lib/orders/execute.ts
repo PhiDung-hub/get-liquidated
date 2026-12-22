@@ -124,6 +124,10 @@ function failure(e: unknown): string {
   return e.possibleSigFault ? `${e.message} (possible signature or agent fault)` : e.message;
 }
 
+/** Nobody answered, so it may have run and is not called failed. */
+const silent = (e: unknown) => unproven(e) && (e as ExchangeError).kind !== 'limited';
+export const cancelFailure = (e: unknown) => (silent(e) ? `cancel not confirmed: ${failure(e)}. Check Open orders` : `cancel failed: ${failure(e)}`);
+
 /** A spot sell never goes past the free base, nor the quote buys hold (px × sz) past the free quote: under portfolio margin HL would borrow the rest. */
 export function spotFunds(coin: string, drafts: Pick<Draft, 'isBuy' | 'px' | 'sz'>[]) {
   const a = asset(coin);
@@ -197,10 +201,10 @@ export async function cancelCloids(coin: string, cloids: string[]) {
     const err = errors.find((e) => !BENIGN_CANCEL.test(e!));
     if (err) toast.error(`cancel failed: ${err}`);
     else if (errors.length === statuses.length) toast.error('nothing live to cancel: it filled or was already cancelled. Check Positions');
-    else if (errors.length) toast.error(`${errors.length} order(s) not cancelled: already filled or gone. Check Positions`);
+    else if (errors.length) toast.error(`${errors.length} order(s) already cancelled or filled. Check Positions`);
   } catch (e) {
     if (!unproven(e)) markOwnCancel(live, false);
-    toast.error(`cancel failed: ${failure(e)}`);
+    toast.error(cancelFailure(e));
   }
 }
 
@@ -232,12 +236,13 @@ export async function cancelOrders(all: { coin: string; oid: number }[], quiet =
     const errors = answers.filter((e) => !BENIGN_CANCEL.test(e));
     const gone = answers.length - errors.length, n = list.length - answers.length;
     if (errors.length) say(toast.error, `${errors.length} cancel(s) failed: ${errors[0]}`);
-    if (gone) say(toast.error, `${gone} order(s) not cancelled: already filled or gone. Check Positions`);
+    if (gone) say(toast.error, `${gone} order(s) already cancelled or filled. Check Positions`);
     const error = [errors.length ? `${errors.length} cancel(s) failed: ${errors[0]}` : '', missed].filter(Boolean).join(' · ');
     return { n, error };
   } catch (e) {
-    say(toast.error, `cancel failed: ${failure(e)}`);
-    return { n: 0, error: [`cancel failed: ${failure(e)}`, missed].filter(Boolean).join(' · ') };
+    const why = cancelFailure(e);
+    say(toast.error, why);
+    return { n: 0, error: [why, missed].filter(Boolean).join(' · ') };
   }
 }
 
@@ -399,7 +404,7 @@ export async function setLeverage(coin: string, isCross: boolean, leverage: numb
   try {
     await sendAction(signer(), updateLeverageAction(asset(coin).index, isCross, leverage));
   } catch (e) {
-    toast.error(`leverage update failed: ${failure(e)}`);
+    toast.error(silent(e) ? `leverage not confirmed: ${failure(e)}. Confirm again to be sure` : `leverage update failed: ${failure(e)}`);
     throw e;
   }
 }

@@ -1,5 +1,5 @@
 import { batchModifyAction, cancelByCloidAction, orderWire } from '$lib/exchange/actions';
-import { ExchangeError, sendAction, statusError, unproven, type Signer } from '$lib/exchange/send';
+import { ExchangeError, sendAction, statusError, unproven, type Signer, type Status } from '$lib/exchange/send';
 import { applyStatuses, entryOf, ledger, markOwnCancel, newCloid, unsettled, waitAck } from '$lib/exchange/ledger.svelte';
 import { signer, viewAddress } from '$lib/session/session.svelte';
 import { orderInfo } from '$lib/transport/info';
@@ -12,7 +12,7 @@ import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { MIN_NOTIONAL, roundPx, roundSz, tickSize } from '$lib/signing/wire';
 import { settings } from '$lib/settings/settings.svelte';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
-import { BENIGN_CANCEL, aggressorRef, cancelOrders, freshRef, minLabel, place, spotGrowth, validate } from './execute';
+import { BENIGN_CANCEL, aggressorRef, cancelFailure, cancelOrders, freshRef, minLabel, place, spotGrowth, validate } from './execute';
 import { grow, reprove, unshown } from '$lib/account/spotPending';
 import { limitDraft } from './limit';
 import { marketDraft } from './market';
@@ -259,14 +259,15 @@ async function cancelOwn(c: Chase): Promise<boolean> {
   try {
     const [st] = await sendAction(signer(), cancelByCloidAction([{ asset: asset(c.coin).index, cloid: c.cloid }]));
     if (statusError(st)) markOwnCancel([c.cloid], false);
-    applyStatuses([c.cloid], [st]);
+    // An error answer proves nothing about an unconfirmed order: reconcile settles it.
+    applyStatuses([c.cloid], [statusError(st) ? undefined : st] as Status[]);
     if (st === 'success') c.cleared = true;
     const err = statusError(st);
     if (err && !BENIGN_CANCEL.test(err)) toast.error(`${named(c)} cancel: ${err}`, sideOf(c.isBuy));
     return st !== undefined;
   } catch (e) {
     if (!unproven(e)) markOwnCancel([c.cloid], false);
-    toast.error(`${named(c)} cancel failed: ${(e as Error).message}`, sideOf(c.isBuy));
+    toast.error(`${named(c)} ${cancelFailure(e)}`, sideOf(c.isBuy));
     return false;
   }
 }

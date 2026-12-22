@@ -14,6 +14,10 @@ export class TransportError extends Error {
   }
 }
 
+/** The socket went away under a post: nothing says whether Hyperliquid ran it. */
+export const DROPPED = 'connection dropped before Hyperliquid answered';
+const noAnswer = (ms: number) => `no answer from Hyperliquid in ${ms / 1000} s`;
+
 const MAX_IN_FLIGHT = 90;
 const RECONNECT_MIN_MS = 2000;
 const STABLE_MS = 10_000;
@@ -71,6 +75,10 @@ export class Socket {
   private retry: ReturnType<typeof setTimeout> | null = null;
   private attemptAt = 0;
   private pongAt = 0;
+  private wakeAt = 0;
+  private pingsOut = 0;
+  /** Action posts this socket never answered. */
+  private unanswered = new Set<number>();
   private queued: (() => void)[] = [];
   private wanted = false;
   private everOpened = false;
@@ -146,7 +154,7 @@ export class Socket {
     }
     if (!ws) return this.again(Math.max(0, RECONNECT_MIN_MS - (performance.now() - this.attemptAt)));
     this.ping();
-    const at = this.pingAt;
+    const at = (this.wakeAt = this.pingAt);
     const verdict = () => {
       if (this.ws !== ws || !this.up || this.pongAt >= at) return;
       const quiet = performance.now() - this.lastMsgAt;
@@ -169,6 +177,11 @@ export class Socket {
     return this.state === 'open' && this.ws?.readyState === WebSocket.OPEN;
   }
 
+  /** Until a pong after sleep, or 2 s into an unanswered ping, the socket may be dead and what is sent into it lost. */
+  private get doubtful() {
+    return this.wakeAt > this.pongAt || (this.pingAt > this.lastMsgAt && performance.now() - this.pingAt > WAKE_MS);
+  }
+
   /** Ms left of the 429 hold. */
   holdLeft = () => Math.max(0, this.holdUntil - Date.now());
 
@@ -179,15 +192,16 @@ export class Socket {
   post(type: 'info' | 'action', payload: object, timeoutMs = 5000, wait = true): Promise<any> {
     if (type === 'info') {
       const held = wait ? this.holdLeft() : 0;
-      return held > 0 ? new Promise((r) => setTimeout(r, held)).then(() => this.read(payload, timeoutMs)) : this.read(payload, timeoutMs);
+      return held > 0 ? new Promise((r) => setTimeout(r, held)).then(() => this.read(payload, timeoutMs)) : this.read(payload, timeoutMs, wait);
     }
     const full = this.pending.size >= MAX_IN_FLIGHT;
-    const sent = !this.up ? this.rest(type, payload, timeoutMs) : full || this.queued.length ? this.enqueue(payload, timeoutMs) : this.wsPost(type, payload, timeoutMs);
+    // Behind an unanswered action it stays on the socket, so a cancel never overtakes its own order.
+    const sent = !this.up || (this.doubtful && !this.unanswered.size) ? this.rest(type, payload, timeoutMs) : full || this.queued.length ? this.enqueue(payload, timeoutMs) : this.wsPost(type, payload, timeoutMs);
     return sent.catch(this.limit);
   }
 
-  private read(payload: object, timeoutMs: number): Promise<any> {
-    const sent = this.up && this.pending.size < MAX_IN_FLIGHT ? this.wsPost('info', payload, timeoutMs).catch((e) => (e.kind === 'closed' ? this.rest('info', payload, timeoutMs) : Promise.reject(e))) : this.rest('info', payload, timeoutMs);
+  private read(payload: object, timeoutMs: number, wait = true): Promise<any> {
+    const sent = this.up && (wait || !this.doubtful) && this.pending.size < MAX_IN_FLIGHT ? this.wsPost('info', payload, timeoutMs).catch((e) => (e.kind === 'closed' ? this.rest('info', payload, timeoutMs) : Promise.reject(e))) : this.rest('info', payload, timeoutMs);
     return sent.then((v) => ((this.holdMs = 0), (this.limited = false), v), this.limit);
   }
 
@@ -210,14 +224,15 @@ export class Socket {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         this.drain();
-        reject(new TransportError('timeout', `${type} post ${id} timed out after ${timeoutMs}ms`));
+        reject(new TransportError('timeout', noAnswer(timeoutMs)));
       }, timeoutMs);
       this.pending.set(id, { type, resolve, reject, timer });
+      if (type === 'action') this.unanswered.add(id);
       this.send({ method: 'post', id, request: { type, payload } });
     });
   }
 
-  /** Actions never overflow to REST while the socket is up (spec §1, Fast path item 1): they wait FIFO for a free slot. */
+  /** Actions never overflow to REST while the socket answers (spec §1, Fast path item 1): they wait FIFO for a free slot. */
   private enqueue(payload: object, timeoutMs: number): Promise<any> {
     const until = Date.now() + timeoutMs;
     return new Promise((resolve, reject) => {
@@ -229,7 +244,7 @@ export class Socket {
       };
       const timer = setTimeout(() => {
         this.queued = this.queued.filter((q) => q !== go);
-        reject(new TransportError('timeout', `action waited ${timeoutMs}ms for a free post slot`));
+        reject(new TransportError('server', 'too many requests waiting: not sent'));
       }, timeoutMs);
       this.queued.push(go);
     });
@@ -254,12 +269,13 @@ export class Socket {
       text = await res.text();
       if (res.ok) return JSON.parse(text);
     } catch (e) {
-      const kind = (e as Error).name === 'TimeoutError' ? 'timeout' : 'closed';
-      throw new TransportError(kind, `${path}: ${(e as Error).message}`);
+      console.warn(`${path} failed`, e);
+      if ((e as Error).name === 'TimeoutError') throw new TransportError('timeout', noAnswer(timeoutMs));
+      throw new TransportError('closed', e instanceof SyntaxError ? 'Hyperliquid sent an unreadable answer' : 'could not reach Hyperliquid');
     }
     // A 429 or 5xx on /exchange doesn't prove the action was refused, so it stays unknown and reconciles; any other 4xx is refused before it runs.
     const kind = status === 429 ? 'limited' : type === 'action' && status >= 500 ? 'closed' : 'http';
-    throw new TransportError(kind, `${path} ${status}: ${text.slice(0, 200)}`, after > 0 ? Math.min(after, HOLD_MAX_MS) : undefined);
+    throw new TransportError(kind, status >= 500 ? `Hyperliquid server error (${status})` : `${path} ${status}: ${text.slice(0, 200)}`, after > 0 ? Math.min(after, HOLD_MAX_MS) : undefined);
   }
 
   private send(msg: object) {
@@ -269,6 +285,8 @@ export class Socket {
   private onOpen() {
     this.state = 'open';
     this.openedAt = performance.now();
+    this.wakeAt = this.pingsOut = 0;
+    this.unanswered.clear();
     if (this.everOpened) this.reconnects++;
     this.everOpened = true;
     for (const e of this.subs.values()) {
@@ -281,6 +299,7 @@ export class Socket {
 
   private ping() {
     this.pingAt = performance.now();
+    this.pingsOut++;
     this.send({ method: 'ping' });
   }
 
@@ -305,9 +324,9 @@ export class Socket {
     this.heartbeat = null;
     this.ws = null;
     this.state = 'closed';
-    for (const [id, p] of this.pending) {
+    for (const p of this.pending.values()) {
       clearTimeout(p.timer);
-      p.reject(new TransportError('closed', `socket closed with post ${id} in flight`));
+      p.reject(new TransportError('closed', DROPPED));
     }
     this.pending.clear();
     this.drain();
@@ -332,7 +351,14 @@ export class Socket {
     } catch {
       return void console.warn('dropped non-JSON socket frame', raw.slice(0, 200));
     }
-    if (msg.channel === 'pong') return void ((this.pongAt = performance.now()), (this.rtt = Math.round(this.pongAt - this.pingAt)));
+    if (msg.channel === 'pong') {
+      // A pong still owed from before sleep proves nothing about the socket now.
+      this.pingsOut = Math.max(0, this.pingsOut - 1);
+      if (this.pingsOut) return;
+      this.pongAt = performance.now();
+      this.rtt = Math.round(this.pongAt - this.pingAt);
+      return;
+    }
     if (msg.channel === 'post') return this.onPost(msg.data);
     if (msg.channel === 'error') return this.onChannelError(msg.data);
     if (msg.channel === 'subscriptionResponse') return this.onAck(msg.data);
@@ -392,13 +418,15 @@ export class Socket {
     for (const i of ids) {
       const p = this.pending.get(i)!;
       this.pending.delete(i);
+      this.unanswered.delete(i);
       clearTimeout(p.timer);
-      p.reject(new TransportError(busy ? 'limited' : 'server', raw));
+      p.reject(busy ? new TransportError('limited', 'too many requests waiting at Hyperliquid') : new TransportError('server', raw.split('{')[0].replace(/[:\s]+$/, '') || 'Hyperliquid refused the request'));
     }
     this.drain();
   }
 
   private onPost(data: { id: number; response: { type: string; payload: any } }) {
+    this.unanswered.delete(data.id);
     const p = this.pending.get(data.id);
     if (!p) return;
     this.pending.delete(data.id);

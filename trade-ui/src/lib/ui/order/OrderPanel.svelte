@@ -155,16 +155,14 @@
 
   // A % of balance must fit at the order's own price: a spot buy's held quote, a limit's price.
   const orderPx = $derived(kind === 'market' ? (spot ? tryOr(() => marketBuyPx(coin), undefined) : undefined) : (kind === 'limit' && Number(ticket.px)) || undefined);
-  const sz = $derived(tryOr(() => resolveSize(coin, ticket.isBuy, ticketSizing(), undefined, orderPx), 0));
+  const sized = $derived(tryOr<number | null>(() => resolveSize(coin, ticket.isBuy, ticketSizing(), undefined, orderPx), null));
+  const sz = $derived(sized ?? 0);
   const maxSz = $derived(tryOr(() => maxSize(coin, ticket.isBuy, ticket.reduceOnly, undefined, orderPx), 0));
-  function quantityHint(isBuy: boolean) {
-    try {
-      const quantity = resolveSize(coin, isBuy, ticketSizing(), undefined, orderPx);
-      if (!(quantity > 0)) return 'Enter a size to preview asset quantity';
-      return `${isBuy ? 'Buy' : 'Sell'} ${fmtSz(quantity, szDec)} ${symOf(coin)} · estimated order quantity`;
-    } catch { return 'Asset quantity unavailable — check size and market data'; }
-  }
-  const hint = $derived(quantityHint(ticket.isBuy));
+  const hint = $derived(
+    sized === null ? 'Asset quantity unavailable — check size and market data'
+    : sized > 0 ? `${ticket.isBuy ? 'Buy' : 'Sell'} ${fmtSz(sized, szDec)} ${symOf(coin)} · estimated order quantity`
+    : 'Enter a size to preview asset quantity'
+  );
   const pct = $derived(
     ticket.unit === 'pct' && ticket.basis === 'balance'
       ? Math.min(100, ticket.size)
@@ -277,22 +275,17 @@
     ticket.tpsl = v;
     if (v) ticket.reduceOnly = false;
   }
-  function mid(e: MouseEvent) {
+  const setPx = (price: (isBuy: boolean) => number) => (e: MouseEvent) => {
     blur(e);
     try {
-      ticket.px = String(midPx(ticket.isBuy));
+      ticket.px = String(price(ticket.isBuy));
     } catch (err) {
       placing.error = (err as Error).message;
     }
-  }
-  function best(e: MouseEvent) {
-    blur(e);
-    try {
-      if (own.coin !== coin) throw new Error(`no ${coin} book yet`);
-      ticket.px = String(bestPx(ticket.isBuy));
-    } catch (err) {
-      placing.error = (err as Error).message;
-    }
+  };
+  function best(isBuy: boolean) {
+    if (own.coin !== coin) throw new Error(`no ${coin} book yet`);
+    return bestPx(isBuy);
   }
 
   /** TP gain or SL loss as % return on margin at the current leverage, or as $ on the current size. */
@@ -324,10 +317,8 @@
   }
 
   const typedSize = () => (ticket.unit === 'coin' || ticket.unit === 'usd') && ticket.size > 0;
-  const draftsFor = async (c: string, isBuy: boolean, k: Exclude<TicketKind, 'chase'>, size: number): Promise<[Draft[], Grouping]> =>
-    k === 'scale' ? [scaleOf(size), 'na'] : ticketDrafts(c, isBuy, k, size);
 
-  /** Coin, side and kind are read once: a market switch during the price lookup must not carry this order onto another coin. */
+  /** Coin, side and kind are read once: a market switch during the price lookup must not carry this order onto another coin. Reduce Only and the exits are read after it, so an edit meanwhile sends nothing. */
   async function build(): Promise<() => Promise<void>> {
     const [c, isBuy, k] = [coin, ticket.isBuy, ticket.kind];
     const size = resolveSize(c, isBuy, ticketSizing(), undefined, orderPx);
@@ -347,8 +338,10 @@
       precheck(c, [first]);
       return async () => void (await startChase(p));
     }
-    const [drafts, grouping] = await draftsFor(c, isBuy, k, size);
+    const exits = () => JSON.stringify([ticket.reduceOnly, ticket.tpsl, ticket.tp, ticket.sl]), was = exits();
+    const [drafts, grouping]: [Draft[], Grouping] = k === 'scale' ? [scaleOf(size), 'na'] : await ticketDrafts(c, isBuy, k, size);
     if (market.coin !== c) throw new Error(`market switched from ${c}, nothing sent`);
+    if (exits() !== was) throw new Error('ticket changed, nothing sent');
     precheck(c, drafts);
     return async () => {
       const entries = await place(k, c, drafts, grouping);
@@ -410,8 +403,8 @@
 
 {#snippet leg(k: Leg, label: string, short: string, aria: string, gainLabel: string, gainAria: string, placeholder: string)}
   <div class="two leg">
-    <Field {label} {short} bind:value={() => ticket[k], (v) => (ticket[k] = v)} cut={typePx} ariaLabel={aria} {placeholder} inputmode="decimal" />
-    <Field label={gainLabel} bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} ariaLabel={gainAria} placeholder={gainLabel} inputmode="decimal">
+    <Field {label} {short} bind:value={() => ticket[k], (v) => (ticket[k] = v)} cut={typePx} ariaLabel={aria} {placeholder} />
+    <Field label={gainLabel} bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} ariaLabel={gainAria} placeholder={gainLabel}>
       {#snippet suffix()}
         <Menu
           testid="panel-{k}-unit" ariaLabel="{gainLabel} unit" align="right" value={legs[k].unit} onpick={(v) => pickGainUnit(k, v)}
@@ -454,14 +447,14 @@
       </div>
     {/if}
     {#if isTrigger(kind)}
-      <Field label="Trigger Price ({quote})" bind:value={ticket.trigger} cut={typePx} testid="panel-trigger" inputmode="decimal" />
+      <Field label="Trigger Price ({quote})" bind:value={ticket.trigger} cut={typePx} testid="panel-trigger" />
     {/if}
     {#if priced}
-      <Field label="Price ({quote})" short="Price" bind:value={ticket.px} cut={typePx} testid="panel-px" inputmode="decimal">
-        {#snippet suffix()}<button class="mid" data-testid="panel-mid" onclick={mid}>Mid</button>{#if kind === 'limit' && ticket.tif === 'Alo'}<button class="mid" data-testid="panel-best" title="Best maker price: the {ticket.isBuy ? 'bid' : 'ask'}" onclick={best}>Best</button>{/if}{/snippet}
+      <Field label="Price ({quote})" short="Price" bind:value={ticket.px} cut={typePx} testid="panel-px">
+        {#snippet suffix()}<button class="mid" data-testid="panel-mid" onclick={setPx(midPx)}>Mid</button>{#if kind === 'limit' && ticket.tif === 'Alo'}<button class="mid" data-testid="panel-best" title="Best maker price: the {ticket.isBuy ? 'bid' : 'ask'}" onclick={setPx(best)}>Best</button>{/if}{/snippet}
       </Field>
     {/if}
-    <div class="size-field"><Field label={kind !== 'scale' ? 'Size' : 'Total size'} short={kind === 'scale' ? 'Total' : undefined} bind:value={() => sizeShown, typeSize} cut={typeSz} testid="panel-size" inputmode="decimal">
+    <div class="size-field"><Field label={kind !== 'scale' ? 'Size' : 'Total size'} short={kind === 'scale' ? 'Total' : undefined} bind:value={() => sizeShown, typeSize} cut={typeSz} testid="panel-size">
       {#snippet suffix()}
         <Menu
           testid="panel-unit" ariaLabel="size unit" align="right" value={unit} onpick={pickUnit} dropdown
@@ -473,12 +466,12 @@
     {#if !ticket.reduceOnly && maxSz > 0 && sz > maxSz * 1.0001}<p class="warn" data-testid="panel-max">Max {fmtSz(maxSz, szDecimals)} {spot ? base : symOf(coin)}{spot ? '' : ` at ${levX}x`}</p>{/if}
 
     {#if kind === 'scale'}
-      <Field label="Start ({quote})" short="Start" bind:value={scaleFrom} cut={typePx} placeholder={defRange.from > 0 ? fmtPx(defRange.from, szDec, spot) : undefined} testid="panel-scale-start" inputmode="decimal" />
-      <Field label="End ({quote})" short="End" bind:value={scaleTo} cut={typePx} placeholder={defRange.to > 0 ? fmtPx(defRange.to, szDec, spot) : undefined} testid="panel-scale-end" inputmode="decimal" />
+      <Field label="Start ({quote})" short="Start" bind:value={scaleFrom} cut={typePx} placeholder={defRange.from > 0 ? fmtPx(defRange.from, szDec, spot) : undefined} testid="panel-scale-start" />
+      <Field label="End ({quote})" short="End" bind:value={scaleTo} cut={typePx} placeholder={defRange.to > 0 ? fmtPx(defRange.to, szDec, spot) : undefined} testid="panel-scale-end" />
       <div class="form">
         <div class="two scale-options">
           <Field label="Total Orders" short="Orders" bind:value={ticket.scaleCount} cut={typeCount} ariaLabel="Total orders" inputmode="numeric" />
-          <Field label="Size Skew" short="Skew" bind:value={ticket.scaleSkew} cut={typeAmt} ariaLabel="Size skew" inputmode="decimal" />
+          <Field label="Size Skew" short="Skew" bind:value={ticket.scaleSkew} cut={typeAmt} ariaLabel="Size skew" />
         </div>
         {#if perOrder}
           <p class="dim" data-testid="scale-each">{perOrder.n} orders · ≈ {fmtNum(perOrder.sz, szDec)} {symOf(coin)} ({quoteIn(coin) === 'USDC' ? '$' : ''}{fmtNum(perOrder.usd, perOrder.usd < 100 ? 2 : 0)}{quoteIn(coin) === 'USDC' ? '' : ` ${quoteIn(coin)}`}) each</p>
@@ -513,7 +506,7 @@
     {/if}
     {#if kind === 'chase'}
       <div class="opt">{@render check('Max Chase Distance', capOn, (v) => (capOn = v), 'panel-chase-cap')}</div>
-      {#if capOn}<Field label="Distance (%)" bind:value={capText} cut={typeAmt} testid="panel-chase-distance" inputmode="decimal" />{/if}
+      {#if capOn}<Field label="Distance (%)" bind:value={capText} cut={typeAmt} testid="panel-chase-distance" />{/if}
       <p class="dim" data-testid="panel-chase-note">
         Cap {capShown}% · timeout {settings.chase.timeoutSec ? `${settings.chase.timeoutSec}s` : 'off'} · on stop {settings.chase.onStop === 'rest' ? 'leave resting' : 'market'}
       </p>
@@ -543,9 +536,7 @@
 </div>
 
 <style>
-  .submit { position: relative; }
   .place { display: contents; }
-
   .panel {
     --ctl: max(32px, calc(var(--fs) * 2.4));
     container: order-ticket / inline-size;
@@ -594,7 +585,6 @@
   .tif-tip { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 6; width: min(260px, calc(100vw - 32px)); display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: 0 6px 20px #0005; color: var(--text); font-size: max(12px, var(--fs)); line-height: 1.5; white-space: normal; }
   .tif-tip strong { color: var(--accent); }
   .tif-tip strong span { color: var(--dim); font-weight: 400; }
-  .dim { color: var(--dim); }
   p { margin: 0; }
   .ladder { width: 100%; border-collapse: collapse; font-size: max(8px, calc(var(--fs) * 0.917)); }
   .ladder td { padding: 1px 0; text-align: right; }
@@ -603,7 +593,7 @@
   .more:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
   .bottom { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 8px; }
   .submit {
-    height: var(--ctl); border: 1px solid transparent; border-radius: var(--radius); font-size: var(--fs);
+    position: relative; height: var(--ctl); border: 1px solid transparent; border-radius: var(--radius); font-size: var(--fs);
     transition: background-color 0.2s ease-in-out, color 0.2s ease-in-out;
   }
   .submit.connect, .submit.enable { background: var(--accent); color: var(--bg); }

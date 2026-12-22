@@ -483,6 +483,7 @@
   {#if ui.overlay === 'settings'}{#await lazy.settings() then Settings}<Settings />{:catch}{/await}{/if}
   {#if ui.overlay === 'leverage' && listed(market.coin) && !isSpot(market.coin)}<LeverageModal />{/if}
   {#if ui.overlay === 'margin' && listed(market.coin) && !isSpot(market.coin)}<MarginModal />{/if}
+  {#if m?.kind === 'leverage' && listed(m.coin)}<LeverageModal coin={m.coin} />{/if}
   {#if m?.kind === 'isoMargin' && listed(m.coin)}<AdjustMarginModal coin={m.coin} />{/if}
   {#if m?.kind === 'positionTpsl' && listed(m.coin)}<PositionTpslModal coin={m.coin} focus={m.focus} />{/if}
   {#if m?.kind === 'close' && listed(m.coin)}<CloseModal coin={m.coin} limit={m.limit} />{/if}

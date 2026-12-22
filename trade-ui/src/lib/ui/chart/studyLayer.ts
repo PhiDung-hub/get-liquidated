@@ -187,39 +187,41 @@ export function styleStudy(k: Inst, t: Theme) {
   if (!k.def.flow && !k.def.digits && k.def.key !== 'obv') k.plots.flat().forEach((s) => s.applyOptions({ priceFormat: format }));
 }
 
-const point = (bars: { time: number }[], j: number, v: Num, color?: string) => (v === null ? { time: time(bars[j].time) } : { time: time(bars[j].time), value: v, ...(color && { color }) });
+type Point = { time: UTCTimestamp; value: number; color?: string };
+/** Shows exactly these points with the least work, as lightweight-charts lays out every pane again on each call: none when nothing changed, one when only the newest moved. */
+function setPoints(s: Series, points: Point[]) {
+  const had = s.data() as Point[];
+  if (points.length === had.length) {
+    const from = points.findIndex((p, i) => p.time !== had[i].time || p.value !== had[i].value || p.color !== had[i].color);
+    if (from < 0) return;
+    if (from === had.length - 1 && points[from].time === had[from].time) return s.update(points[from]);
+  }
+  s.setData(points);
+}
 
-/** Recomputes a study over all bars; full sets every point, otherwise only the newest points move. A hidden study waits for the full redraw that shows it,
- * holding no points meanwhile: lightweight-charts keeps every series' times on the time scale, so another interval's would space out these candles. */
-export function drawStudy(k: Inst, c: Ctx, full: boolean, t: Theme) {
-  if (k.study.hidden) return void (full && k.plots.flat().forEach((s) => s.setData([])));
+/** Recomputes a study over all bars. A hidden one holds no points: lightweight-charts keeps every series' times on the time scale, so another interval's would space out these candles. */
+export function drawStudy(k: Inst, c: Ctx, t: Theme) {
+  if (k.study.hidden) return k.plots.flat().forEach((s) => setPoints(s, []));
   if (k.def.flow) return;
-  const had = k.out.times?.length;
   k.out = { times: c.bars.map((b) => b.time), ...k.def.calc(c, k.study.inputs) };
-  const points = k.out.times!.map((time) => ({ time }));
-  const last = points.length - 1;
-  // Animation frames pause in a background tab, so several bars can have closed since the last draw.
-  full ||= had !== points.length;
-  if (last < 0) return void k.plots.flat().forEach((s) => s.setData([]));
+  const times = k.out.times!;
   k.def.plots.forEach((p, n) => {
     const v = k.out.values[n];
     const pal = k.out.colors?.[n];
     const st = plotStyle(k.study, n, t);
     // lightweight-charts joins a line across missing points and colours a segment by its left point, so a line breaks (as Hyperliquid's does at a gap or a colour change) by a transparent last point before the break.
-    const breaks = (i: number) => (!p.kind || p.kind === 'line') && i < last && v[i] !== null && (v[i + 1] === null || (pal?.[i + 1] ?? null) !== (pal?.[i] ?? null));
-    const at = (i: number) => point(points, i, v[i], breaks(i) ? 'transparent' : pal && pal[i] !== null ? st.palette![pal[i]!] : undefined);
-    // Before the last bar when the plot is shifted back.
-    const tip = v.findLastIndex((x) => x !== null);
-    for (const s of k.plots[n]) {
-      if (full || breaks(last - 1)) s.setData((p.kind === 'points' ? points.map((_, i) => at(i)) : v.flatMap((x, i) => (x === null ? [] : [at(i)]))) as never);
-      else if (p.kind === 'points') s.update(at(last) as never);
-      // The point before the tip too: a break that has gone leaves it transparent.
-      else for (const i of [tip - 1, tip]) if (v[i] != null) s.update(at(i) as never, i < last);
-    }
+    const breaks = (i: number) => (!p.kind || p.kind === 'line') && i < times.length - 1 && (v[i + 1] === null || (pal?.[i + 1] ?? null) !== (pal?.[i] ?? null));
+    const points = v.flatMap((x, i) => (x === null ? [] : [{ time: time(times[i]), value: x, color: breaks(i) ? 'transparent' : pal && pal[i] !== null ? st.palette![pal[i]!] : undefined }]));
+    k.plots[n].forEach((s) => setPoints(s, points));
   });
   if (k.marks) k.marks.setMarkers(arrows(k, c));
   k.fill?.update();
   k.cross?.update();
+}
+
+/** Draws a flow study's points from the first candle on: history starts a bar or two before it, and points there would shift the bar indices drawings are placed by. */
+export function drawFlowStudy(k: Inst, points: { time: number; value: number }[], from: number, color?: (v: number) => string) {
+  setPoints(k.plots[0][0], points.filter((p) => p.time >= from).map((p) => ({ time: time(p.time), value: p.value, color: color?.(p.value) })));
 }
 
 function arrows(k: Inst, c: Ctx): SeriesMarker<Time>[] {

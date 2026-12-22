@@ -95,7 +95,6 @@
   time, .glyph { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   time { color: var(--dim); font-size: max(8px, 0.917em); }
   .glyph { text-align: center; color: var(--bright); cursor: default; }
-  .num { font-variant-numeric: tabular-nums; }
   .hit { color: var(--accent); }
   [data-kind='assistant'] > .glyph { color: var(--accent); }
   [data-kind='term'] > .glyph { color: var(--ai-term); }

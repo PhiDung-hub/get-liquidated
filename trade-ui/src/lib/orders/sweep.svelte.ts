@@ -11,7 +11,7 @@ import { clearQueued } from '$lib/hotkeys/armed.svelte';
 const onSide = (isBuy: boolean | undefined, buy: boolean) => isBuy === undefined || isBuy === buy;
 
 /** Marks every chase in scope (on one side when `isBuy` is given) stopped, also one already stopping, and vetoes its market leg, without waiting on its in-flight op. */
-export const stopChases = (inScope: (coin: string) => boolean, isBuy?: boolean) =>
+const stopChases = (inScope: (coin: string) => boolean, isBuy?: boolean) =>
   chases.list.filter((c) => c.state !== 'stopped' && inScope(c.coin) && onSide(isBuy, c.isBuy)).map((c) => stopChase(c.id, 'cancelled', true));
 
 /** Orders acked as resting in the last 2 s that the open-order feed does not list yet; triggers and a running chase's order (its stop cancels it) are left out. */
@@ -50,23 +50,21 @@ export function openSweep(kind: SweepKind, scope: SweepScope | null = null) {
   clearQueued();
   if (kind === 'flatten' && !inventory.loaded) throw new Error('positions not loaded yet');
   assertOrdersLoaded();
+  let coins: string[] = [];
   // With a scope there is no checklist: exactly what the filter shows is cancelled, and only its chases stop.
   if (scope) {
     const any = openOrders.list.some((o) => inSweepScope(scope, o.coin, o.side === 'B')) || chases.list.some((c) => c.state !== 'stopped' && inSweepScope(scope, c.coin, c.isBuy));
     if (!any) return void toast.error('nothing to cancel');
-    const stops = stopChases((c) => inSweepScope(scope, c), scope.isBuy);
-    stopping = [...stopping, ...stops];
-    Object.assign(sweep, { kind, coins: [], ticked: [], scope, stopped: stops.length, busy: false });
-    return void (ui.overlay = 'sweep');
+  } else {
+    const held = kind === 'flatten' ? inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin) : [];
+    const running = chases.list.filter((c) => c.state !== 'stopped' && (kind === 'cancel' || !spotName(c.coin))).map((c) => c.coin);
+    const ordered = openOrders.list.map((o) => o.coin).filter((c) => !spotName(c) || (kind === 'cancel' && listed(c)));
+    coins = [...new Set([...held, ...ordered, ...running])];
+    if (!coins.length) return void toast.error(`nothing to ${kind}`);
   }
-  const held = kind === 'flatten' ? inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin) : [];
-  const running = chases.list.filter((c) => c.state !== 'stopped' && (kind === 'cancel' || !spotName(c.coin))).map((c) => c.coin);
-  const ordered = openOrders.list.map((o) => o.coin).filter((c) => !spotName(c) || (kind === 'cancel' && listed(c)));
-  const coins = [...new Set([...held, ...ordered, ...running])];
-  if (!coins.length) return void toast.error(`nothing to ${kind === 'flatten' ? 'flatten' : 'cancel'}`);
-  const stops = stopChases(() => true);
+  const stops = stopChases((c) => !scope || inSweepScope(scope, c), scope?.isBuy);
   stopping = [...stopping, ...stops];
-  Object.assign(sweep, { kind, coins, ticked: coins, scope: null, stopped: stops.length, busy: false });
+  Object.assign(sweep, { kind, coins, ticked: coins, scope, stopped: stops.length, busy: false });
   ui.overlay = 'sweep';
 }
 

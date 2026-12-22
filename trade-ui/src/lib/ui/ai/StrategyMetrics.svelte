@@ -44,7 +44,6 @@
 <style>
   section { display: grid; gap: 10px; min-width: 0; }
   p { margin: 0; line-height: 1.4; }
-  .dim { color: var(--dim); }
   .horizon { display: flex; justify-content: space-between; gap: 8px; }
   .scroll { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: max(8px, calc(var(--fs) * 0.85)); font-variant-numeric: tabular-nums; }

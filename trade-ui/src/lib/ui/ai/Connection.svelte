@@ -100,7 +100,7 @@
   summary { cursor: pointer; color: var(--bright); }
   ol { padding-left: 18px; max-height: 240px; overflow-y: auto; }
   li { margin-top: 6px; }
-  .dim, time { color: var(--dim); }
+  time { color: var(--dim); }
   .failed { color: var(--sell); }
   a { color: var(--accent); }
 </style>

@@ -1,7 +1,5 @@
 <script lang="ts">
   let { isBuy = $bindable(), spot = false }: { isBuy: boolean; spot?: boolean } = $props();
-  const buy = $derived(spot ? 'Buy' : 'Buy / Long');
-  const sell = $derived(spot ? 'Sell' : 'Sell / Short');
 
   function pick(e: MouseEvent, buy: boolean) {
     if (e.detail) (e.currentTarget as HTMLElement).blur();
@@ -11,8 +9,8 @@
 
 <div class="side" class:sell={!isBuy}>
   <span class="pill" aria-hidden="true"></span>
-  <button type="button" class:on={isBuy} aria-pressed={isBuy} data-testid="panel-side-buy" onclick={(e) => pick(e, true)}>{buy}</button>
-  <button type="button" class:on={!isBuy} aria-pressed={!isBuy} data-testid="panel-side-sell" onclick={(e) => pick(e, false)}>{sell}</button>
+  <button type="button" class:on={isBuy} aria-pressed={isBuy} data-testid="panel-side-buy" onclick={(e) => pick(e, true)}>{spot ? 'Buy' : 'Buy / Long'}</button>
+  <button type="button" class:on={!isBuy} aria-pressed={!isBuy} data-testid="panel-side-sell" onclick={(e) => pick(e, false)}>{spot ? 'Sell' : 'Sell / Short'}</button>
 </div>
 
 <style>

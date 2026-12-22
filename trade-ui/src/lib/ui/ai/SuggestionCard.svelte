@@ -103,5 +103,4 @@
   .actions button { height: calc(var(--fs) * 2.5); border-radius: var(--radius); color: var(--bright); }
   .actions .use { background: var(--accent); color: var(--bg); }
   .actions .use:disabled { background: var(--surface); color: var(--dim); }
-  .dim { color: var(--dim); }
 </style>

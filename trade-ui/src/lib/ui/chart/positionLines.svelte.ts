@@ -1,5 +1,5 @@
 import { LineStyle, type IPriceLine, type ISeriesApi, type ISeriesPrimitive, type Time } from 'lightweight-charts';
-import { tick, untrack } from 'svelte';
+import { untrack } from 'svelte';
 import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 import { liqDist, positionOf, type Position } from '$lib/account/inventory.svelte';
 import { filledSizeOf } from '$lib/account/fills.svelte';
@@ -19,6 +19,8 @@ import { socket } from '$lib/transport/ws.svelte';
 import { toast } from '$lib/ui/toast.svelte';
 import { fmtIn, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, pxDecimals } from '$lib/util/format';
 import { extremes, type Pt } from './extremes.svelte';
+import { narrow } from './measure.svelte';
+import { css, onTheme } from './theme.svelte';
 
 type Kind = 'position' | 'liq' | 'order' | 'exit' | 'mfe' | 'mae';
 interface Line { key: string; kind: Kind; price: number; parts: string[]; buy: boolean; o?: OpenOrder; sz?: number; tag?: boolean; est?: string; pnl?: number; gain?: number; why?: string; hint?: string }
@@ -34,8 +36,6 @@ const SETTLE = 400;
 const GRAB = 4;
 const DEAD = 4;
 const HOLD = 3000;
-// Phones and touch screens keep the ✕ only, so a scroll or a tap never moves an order.
-const narrow = new MediaQuery('(max-width: 900px), (pointer: coarse)');
 const phone = new MediaQuery('max-width: 900px');
 const chased = (o?: OpenOrder) => !!o?.cloid && !!chaseOwning(o.coin, o.side === 'B', o.cloid);
 const quiet = (l: Line) => l.kind === 'mfe' || l.kind === 'mae';
@@ -221,8 +221,7 @@ function slot(y: number, w: number, h: number, home: number, bs: Box[]) {
 }
 
 /** Draws the chart coin's position, liquidation and resting-order lines on `series` and keeps each one's label on its line, packed from the left so candles stay clear, left of x `newest()` (the newest bars) when that leaves over half the pane; kick() makes them follow a price scale change. Mirrors them into el's data-lines, and the position's MFE and MAE lines into data-extremes. */
-export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset = () => 0, legendBottom = () => Infinity) {
-  const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number) {
   const orderBadge = (side: string, panel: string) => {
     const channels = [1, 3, 5].map((i) => {
       const background = parseInt(panel.slice(i, i + 2), 16);
@@ -279,7 +278,6 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const y = series.priceToCoordinate(price);
     return y === null || y < 0 || y > series.getPane().getHeight() ? -1 : Math.round(y);
   };
-  const legend = () => legendBoxes(el);
   const listBox = (g: Group | undefined, h: number): Box | undefined => {
     const r = g && el.querySelector('[data-testid=group-list]')?.getBoundingClientRect();
     if (!g || !r) return;
@@ -319,7 +317,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     // Legend text sits only above the price pane's first labels and under its bottom edge (the volume legend), so it is measured only when a label is there.
     const single = lineLabels.list.filter((t) => !t.group);
     banded = [...single, ...lineLabels.groups].some((t) => t.y >= 0 && (t.y - h / 2 < legendBottom() || t.y + h / 2 > paneH));
-    const text = banded ? legend() : [];
+    const text = banded ? legendBoxes(el) : [];
     const home = PAD + lw;
     const docked = place([...single.filter((t) => t.kind === 'position'), ...lineLabels.groups], [...text], h, home, (x, t) => x + t.w <= room).filter((b) => b.t);
     // Liquidation and trigger labels take their slots before resting limits; a crowded line may step past room (the newest bars), never onto the price axis.
@@ -395,6 +393,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   series.subscribeDataChanged(kick);
 
   const trade = () => !!session.agent && session.holdsSigner;
+  // Phones and touch screens keep the ✕ only, so a scroll or a tap never moves an order.
   const movable = () => trade() && !narrow.current;
   const relabel = () => {
     const w = new Map(untrack(() => lineLabels.list.map((t) => [t.key, t])));
@@ -445,7 +444,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const t = lineLabels.list.find((l) => l.key === h.key);
     if (!t || h.why || Math.abs(h.px - h.from) < tickSize(h.from, tickOf()) / 2) return release();
     if (yOf(h.px) < 0) return toast.error('released off the chart: order not moved'), release();
-    if (socket.state !== 'open') return toast.error('socket down: order not moved'), release();
+    if (socket.state !== 'open') return toast.error('reconnecting to Hyperliquid: order not moved'), release();
     let o = t.o;
     if (h.positionContext !== undefined) {
       try {
@@ -508,37 +507,24 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     // A click on a resting limit's tag, with no drag, opens it for editing, unless the tag is still settling, like its ✕.
     const onTag = !!(e.target as Element).closest('.tag') && performance.now() - (clear.get(t.key)?.at ?? -SETTLE) >= SETTLE;
     const up = (m: MouseEvent) => (m.button ? cancel() : (end(), held ? drop() : onTag && t.o && edit(t.o)));
-    const end = () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
-      window.removeEventListener('keydown', key, true);
-      window.removeEventListener('blur', cancel);
-    };
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
-    window.addEventListener('keydown', key, true);
+    const over = new AbortController();
+    const { signal } = over;
+    const end = () => over.abort();
+    window.addEventListener('mousemove', move, { signal });
+    window.addEventListener('mouseup', up, { signal });
+    window.addEventListener('keydown', key, { capture: true, signal });
     // A release outside the window is never seen, so a later click there must not send.
-    window.addEventListener('blur', cancel);
+    window.addEventListener('blur', cancel, { signal });
     return true;
   };
 
   const off = $effect.root(() => {
-    $effect(() => {
-      void settings.display.theme;
-      let cancelled = false;
-      void tick().then(() => {
-        if (cancelled) return;
-        untrack(() => {
-          color = palette();
-          restyle();
-          el.dataset.entryPriceColor = drawn.get('position')?.line.options().color ?? '';
-          if (held) {
-            const line = lineLabels.list.find((l) => l.key === held!.key);
-            if (line) held.ghost.applyOptions({ color: ghostColor(line, held.why) });
-          }
-        });
-      });
-      return () => { cancelled = true; };
+    onTheme(() => {
+      color = palette();
+      restyle();
+      el.dataset.entryPriceColor = drawn.get('position')?.line.options().color ?? '';
+      const line = held && lineLabels.list.find((l) => l.key === held!.key);
+      if (line) held!.ghost.applyOptions({ color: ghostColor(line, held!.why) });
     });
     $effect(() => {
       const want = settings.chart.indicators.positions.on ? linesFor(market.coin) : [];
@@ -570,11 +556,13 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       const close = () => (lineLabels.open = '');
       const key = (k: KeyboardEvent) => k.code === 'Escape' && !ui.overlay && (k.preventDefault(), k.stopPropagation(), close());
       const press = (e: PointerEvent) => (e.target as Element).closest?.(`[data-testid=line-group][data-key="${at}"], [data-testid=group-list][data-key="${at}"], [data-testid=group-scrim]`) || close();
-      window.addEventListener('keydown', key, true);
-      window.addEventListener('pointerdown', press, true);
-      window.addEventListener('resize', kick);
-      window.addEventListener('scroll', kick, true);
-      return () => (window.removeEventListener('keydown', key, true), window.removeEventListener('pointerdown', press, true), window.removeEventListener('resize', kick), window.removeEventListener('scroll', kick, true));
+      const closed = new AbortController();
+      const { signal } = closed;
+      window.addEventListener('keydown', key, { capture: true, signal });
+      window.addEventListener('pointerdown', press, { capture: true, signal });
+      window.addEventListener('resize', kick, { signal });
+      window.addEventListener('scroll', kick, { capture: true, signal });
+      return () => closed.abort();
     });
   });
   return {

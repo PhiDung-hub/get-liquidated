@@ -9,8 +9,13 @@ import { refPx } from './size';
 import { optPx, ticketExits } from './tpsl';
 import { isTrigger, triggerDraft } from './trigger';
 
-export const marketEntry = async (c: string, isBuy: boolean, sz: number) =>
-  marketDraft(c, isBuy, sz, freshRef(c, isBuy) ?? (await aggressorRef(c, isBuy)), { slippage: settings.market.slippage, reduceOnly: ticket.reduceOnly });
+/** A form change during the price read can drop TP/SL; the entry must not go out without the exits it was pressed with. */
+export async function marketEntry(c: string, isBuy: boolean, sz: number): Promise<Draft> {
+  const { tpsl } = ticket;
+  const ref = freshRef(c, isBuy) ?? (await aggressorRef(c, isBuy));
+  if (ticket.tpsl !== tpsl) throw new Error('TP/SL changed while the price was read, nothing sent');
+  return marketDraft(c, isBuy, sz, ref, { slippage: settings.market.slippage, reduceOnly: ticket.reduceOnly });
+}
 
 export function withExits(c: string, isBuy: boolean, kind: 'market' | 'limit', d: Draft): [Draft[], Grouping] {
   const exits = isSpot(c) ? [] : ticketExits(c, isBuy, kind === 'market' ? refPx(c) : d.px, d.sz);

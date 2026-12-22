@@ -176,7 +176,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
   /** Unknown once its market list has loaded fresh. */
   const gone = (c: string) => !meta.byName.has(c) && listState(kindOf(c)) !== 'loading';
 
-  /** Lines for another main coin or interval go; snapshots wait for the socket (REST info weight is per IP); a coin waits for its meta (HL drops the socket on an unknown HIP-3 dex), and one that failed stays off until the coin or interval changes. */
+  /** Lines for another main coin or interval, or from before a reconnect, go; snapshots wait for the socket (REST info weight is per IP); a coin waits for its meta (HL drops the socket on an unknown HIP-3 dex), and one that failed stays off until one of those changes. */
   function sync(next: string, interval: Interval, want: string[]) {
     if (next !== ctx) {
       [...lines.keys()].forEach(remove);
@@ -205,7 +205,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
       const interval = settings.chart.interval;
       const want = enabled() ? compared(coin).filter((c) => c !== coin) : [];
       void [meta.byName, meta.loaded, meta.hip3, socket.state];
-      const generation = dailySource(interval) ? socket.reconnects : 0;
+      const generation = socket.reconnects;
       untrack(() => sync(`${coin}|${interval}|${generation}`, interval, want));
     });
   });

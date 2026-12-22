@@ -6,6 +6,7 @@
   import { cutPx, roundSz } from '$lib/signing/wire';
   import { persist, settings } from '$lib/settings/settings.svelte';
   import { ticket } from '$lib/orders/ticket.svelte';
+  import { inZen } from '$lib/ui/zen';
   import { fmtSz } from '$lib/util/format';
   import { detail, refers } from './AiMessage.svelte';
 
@@ -31,9 +32,11 @@
     const tpsl = s.tp !== null || s.sl !== null;
     const a = meta.byName.get(s.coin), px = (n: number | null) => cutPx(text(n), a);
     const size = s.unit === 'coin' ? roundSz(s.size, a?.szDecimals ?? 8) : Math.floor(s.size * 100) / 100;
-    Object.assign(ticket, { kind: s.kind, isBuy: s.side === 'buy', px: px(s.px), size, unit: s.unit, reduceOnly: false, tpsl, tp: px(s.tp), sl: px(s.sl) });
+    Object.assign(ticket, { kind: s.kind, isBuy: s.side === 'buy', ...(s.px !== null && { px: px(s.px) }), size, unit: s.unit, reduceOnly: false, tpsl, tp: px(s.tp), sl: px(s.sl) });
     if (s.kind === 'limit') ticket.tif = 'Gtc';
     settings.panel.sizeUnit = s.unit;
+    settings.display.minimized.trade = false;
+    if (inZen()) settings.display.zenOpen.order = true;
     persist();
     await act(s.id, 'used');
   }

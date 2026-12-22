@@ -208,6 +208,13 @@
     return () => { generation++; active?.abort(); secret = ''; };
   });
 
+  $effect(() => {
+    const timer = setInterval(() => {
+      if (order?.status === 'pending' && order.expiresAt <= Date.now()) order.status = 'expired';
+    }, 15_000);
+    return () => clearInterval(timer);
+  });
+
   onMount(() => {
     try { const saved = storedAccessKey(); if (saved && KEY.test(saved)) { existing = saved; remember = true; } } catch { notice = 'This browser could not read a saved key. Paste your key to validate it.'; }
   });
@@ -283,7 +290,7 @@
   h4, p { margin: 0; }
   h4 { color: var(--bright); font-weight: 600; }
   p, .badge, .receipt { color: var(--dim); line-height: 1.5; }
-  .badge { font: 0.9em var(--mono); }
+  .badge { font: max(8px, 0.9em) var(--mono); }
   code { font-family: var(--mono); overflow-wrap: anywhere; word-break: break-all; }
   .address { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .receipt, .secret { display: grid; gap: 6px; min-width: 0; padding: 8px; border: 1px solid var(--line); }

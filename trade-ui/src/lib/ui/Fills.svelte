@@ -1,8 +1,12 @@
-<script lang="ts">
+<script module lang="ts">
   import { SvelteSet } from 'svelte/reactivity';
+  const expanded = new SvelteSet<string>();
+</script>
+
+<script lang="ts">
   import { entryPxOf, entrySizeOf, fills, netPnl, type Fill } from '$lib/account/fills.svelte';
   import { fillProgress } from '$lib/account/orders.svelte';
-  import { entryOf } from '$lib/exchange/ledger.svelte';
+  import { ledger } from '$lib/exchange/ledger.svelte';
   import { isSpot, meta, quoteOf } from '$lib/market/meta.svelte';
   import { fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtWhen } from '$lib/util/format';
   import { settings } from '$lib/settings/settings.svelte';
@@ -33,14 +37,12 @@
     { key: 'fee', label: 'Fee', value: (f) => f.fee },
     { key: 'pnl', label: 'PnL (net of fee)', value: (f) => netPnl(f), title: 'net of USDC fees; fees in other tokens are shown in Fee only' }
   ], 'time', (a, b) => b.time - a.time);
-  const rows = $derived.by(() => {
-    const shown = fills.list.filter((f) => inFilter(f.coin, f.side === 'B'));
-    return sorter.sort(shown).slice(0, 500);
-  });
-  const net = $derived(rows.reduce((s, f) => s + netPnl(f), 0));
+  const shown = $derived(fills.list.filter((f) => inFilter(f.coin, f.side === 'B')));
+  const rows = $derived(sorter.sort(shown).slice(0, 500));
+  const kinds = $derived(new Map(ledger.entries.map((e) => [e.cloid, e.kind])));
+  const net = $derived(shown.reduce((s, f) => s + netPnl(f), 0));
 
   const keyOf = (f: Fill) => `${f.coin}:${f.tid}:${f.oid}`;
-  const expanded = new SvelteSet<string>();
   const toggle = (k: string) => (expanded.has(k) ? expanded.delete(k) : expanded.add(k));
   const allOpen = $derived(rows.every((f) => expanded.has(keyOf(f))));
   const toggleAll = () => (allOpen ? expanded.clear() : rows.forEach((f) => expanded.add(keyOf(f))));
@@ -89,14 +91,14 @@
 
 {#if cards.current}
   <div class="bar">
-    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? '~77 days kept by Hyperliquid. ' : ''}TWAP slice fills are not listed. Net of USDC fees.">{fills.seeded ? `${fills.list.length} fills` : 'loading history…'}</abbr>
+    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? '~77 days kept by Hyperliquid. ' : ''}TWAP slice fills are not listed. Net of USDC fees.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
     <CardSort {sorter} name="fills" />
     <span class="num" class:buy={net >= 0} class:sell={net < 0}>{fmtUsd(net)}</span>
   </div>
 {:else}
   <div class="bar">
-    <span class="dim">{fills.seeded ? `${fills.list.length} fills · ~77 days kept by Hyperliquid` : 'loading history…'}</span>
-    <span class="num" class:buy={net >= 0} class:sell={net < 0}>shown: {fmtUsd(net)} net of fee</span>
+    <span class="dim">{fills.seeded ? `${shown.length} fills · ~77 days kept by Hyperliquid` : 'loading history…'}</span>
+    <span class="num" class:buy={net >= 0} class:sell={net < 0}>total: {fmtUsd(net)} net of fee</span>
     <span class="dim">TWAP slice fills are not listed.</span>
   </div>
 {/if}
@@ -107,7 +109,7 @@
 {#snippet fee(f: Fill)}{f.feeToken === 'USDC' ? fmtNum(f.fee, 4) : fmtSz(f.fee)} {f.feeToken}{/snippet}
 
 {#if !rows.length}
-  <p class="dim" data-testid="account-empty">{fills.seeded ? 'No fills.' : 'Loading fills…'}</p>
+  <p class="dim" data-testid="account-empty">{!fills.seeded ? 'Loading fills…' : fills.list.length ? 'No fills match the filter.' : 'No fills.'}</p>
 {:else if cards.current}
   <div class="cards trading-rows">
     {#each rows.slice(0, cardsShown) as f (keyOf(f))}
@@ -171,7 +173,7 @@
           <td class="num quote">{@render value(f)}</td>
           <td class="num dim quote">{@render fee(f)}</td>
           <td class="num" class:buy={netPnl(f) >= 0} class:sell={netPnl(f) < 0}>{fmtUsd(netPnl(f))}</td>
-          <td class="dim fill-type">{entryOf(f.cloid ?? '')?.kind ?? '—'}</td>
+          <td class="dim fill-type">{kinds.get(f.cloid ?? '') ?? '—'}</td>
           <td class="dim">{f.crossed ? 'taker' : 'maker'}</td>
         </tr>
       {/each}

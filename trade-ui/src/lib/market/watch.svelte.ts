@@ -65,9 +65,10 @@ export function startMarketFeeds(): () => void {
       if (!on || !start) return void (flow.hist = NO_HIST);
       if (spotName(coin)) return void (flow.hist = { status: 'none', bars: [], note: 'no spot history' });
       const ctl = new AbortController();
+      let live = true;
       flow.hist = { status: 'loading', bars: [], note: '' };
-      loadHistory(coin, interval, start, ctl).then((h) => !ctl.signal.aborted && (flow.hist = h));
-      return () => ctl.abort();
+      loadHistory(coin, interval, start, ctl).then((h) => live && (flow.hist = h));
+      return () => ((live = false), ctl.abort());
     });
     $effect(() => {
       const coin = market.coin;

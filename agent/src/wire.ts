@@ -148,7 +148,7 @@ export const suggestInput = z.object({
 });
 
 export const markInput = z.object({
-  coin,
+  coin: coin.describe('HL coin name, including HIP-3 and spot names such as xyz:NVDA, @107 or PURR/USDC'),
   type: z.enum(['level', 'zone', 'bias']).describe('level: a line at a; zone: a band from a to b; bias: a label only'),
   a: price.optional(),
   b: price.optional(),

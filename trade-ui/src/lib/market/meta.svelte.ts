@@ -199,11 +199,9 @@ function hip3Assets(dexes: unknown[], metas: any[]) {
   return { listed, assets, collateral };
 }
 
-// A read cut off by a socket drop is asked once more (over REST while the socket is down); a 429 up to 4 more times, each after the socket's hold.
-const read = (type: string, limits = 4, drops = 1): Promise<any> =>
-  info({ type }, 10_000).catch((e) =>
-    rateLimited(e) && limits ? read(type, limits - 1, drops) : e?.kind === 'closed' && drops ? read(type, limits, 0) : Promise.reject(e)
-  );
+// A 429 is asked up to 4 more times, each after the socket's hold.
+const read = (type: string, limits = 4): Promise<any> =>
+  info({ type }, 10_000).catch((e) => (rateLimited(e) && limits ? read(type, limits - 1) : Promise.reject(e)));
 
 /** HIP-3 dexes load beside the main list; any failure leaves the main markets as they are and HIP-3 off. */
 export async function loadHip3() {
@@ -264,16 +262,14 @@ export function watchPickerPrices() {
       try {
         if (!data?.mids || typeof data.mids !== 'object' || Array.isArray(data.mids)) throw new Error('allMids: expected a price record');
         const next = new Map(meta.ctxs);
-        const spotPx = new Map(meta.spotPx);
         for (const [coin, value] of Object.entries(data.mids)) {
           if (!meta.byName.get(coin)?.spot) continue;
           const ctx = next.get(coin);
           const px = num(value, `${coin} midPx`);
           if (!(px > 0)) throw new Error(`${coin}: expected a positive price`);
           if (ctx) next.set(coin, { ...ctx, markPx: px, midPx: px });
-          spotPx.set(coin, px);
         }
-        [meta.ctxs, meta.spotPx] = [next, spotPx];
+        meta.ctxs = next;
       } catch (e) {
         console.warn('dropped spot allMids message', e);
       }

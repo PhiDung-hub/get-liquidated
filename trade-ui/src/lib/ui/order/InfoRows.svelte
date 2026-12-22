@@ -8,7 +8,7 @@
   import { settings } from '$lib/settings/settings.svelte';
   import { estFill } from '$lib/orders/size';
   import type { Draft } from '$lib/orders/market';
-  import type { TicketKind } from '$lib/orders/ticket.svelte';
+  import { ticket, type TicketKind } from '$lib/orders/ticket.svelte';
   import { fmtNum, fmtPx } from '$lib/util/format';
 
   let { kind, isBuy, sz, px, ladder }: { kind: TicketKind; isBuy: boolean; sz: number; px: number; ladder: Draft[] } = $props();
@@ -38,9 +38,9 @@
           { label: 'Start', value: na(ladder.length > 0, () => fmtPx(ladder[0].px, szDec, spot)) },
           { label: 'End', value: na(ladder.length > 0, () => fmtPx(ladder[ladder.length - 1].px, szDec, spot)) }
         ]
-      : spot ? [] : [{ label: 'Liquidation Price', value: na(!!(pos?.szi && pos.liqPx), () => fmtPx(pos!.liqPx!, szDec)) }]),
+      : spot ? [] : [{ label: 'Current Liq. Price', value: na(!!(pos?.szi && pos.liqPx), () => fmtPx(pos!.liqPx!, szDec)) }]),
     { label: 'Order Value', value: na(value > 0, () => usdc(value)), testid: 'panel-value' },
-    ...(spot ? [] : [{ label: 'Margin Required', value: na(value > 0 && !!lev, () => usdc(value / lev!.value)) }]),
+    ...(spot ? [] : [{ label: 'Margin Required', value: na(value > 0 && !!lev, () => usdc(ticket.reduceOnly ? 0 : value / lev!.value)) }]),
     ...(kind === 'market' ? [{ label: 'Slippage', value: `Est: ${slippage[0]} / Max: ${slippage[1]}`, short: `${slippage[0]} / ${slippage[1]}` }] : []),
     // HL discounts some non-USDC spot quotes, and its pair discounts are not in userFees.
     { label: 'Fees', value: rates(fee), testid: 'panel-fees', ...(fee.scaled ? { struck: rates(fees), note: 'est.' } : spot && quoteOf(coin) !== 'USDC' ? { note: 'est.' } : {}) }

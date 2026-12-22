@@ -3,7 +3,7 @@
   import type { TicketKind } from '$lib/orders/ticket.svelte';
   import Menu from './Menu.svelte';
 
-  let { kind = $bindable(), onchange, spot = false }: { kind: TicketKind; onchange?: (k: TicketKind) => void; spot?: boolean } = $props();
+  let { kind = $bindable(), spot = false }: { kind: TicketKind; spot?: boolean } = $props();
 
   const ALL = (
     [['chase', 'Chase'], ['scale', 'Scale'], ['stopLimit', 'Stop Limit'], ['stopMarket', 'Stop Market'], ['takeLimit', 'Take Limit'], ['takeMarket', 'Take Market']] as const
@@ -17,7 +17,6 @@
     kind = k;
     settings.panel.kind = k;
     persist();
-    onchange?.(k);
   }
 
   function tab(e: MouseEvent, k: TicketKind) {

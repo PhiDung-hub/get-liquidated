@@ -24,6 +24,14 @@ abstract class Layer implements ISeriesPrimitive<Time> {
   detached() { this.p = undefined; }
   paneViews() { return this.views; }
   update() { this.p?.requestUpdate(); }
+  /** Which bars are on screen, plus one either side so an edge segment still reaches the border. */
+  protected inView(p: SeriesAttachedParameter<Time>, times: number[]) {
+    const r = p.chart.timeScale().getVisibleRange();
+    if (!r) return () => false;
+    const lo = times.findIndex((t) => t >= (r.from as number) * 1000) - 1;
+    const hi = times.findLastIndex((t) => t <= (r.to as number) * 1000) + 1;
+    return (i: number) => i >= lo && i <= hi;
+  }
   protected abstract draw(p: SeriesAttachedParameter<Time>, target: Target): void;
 }
 
@@ -35,11 +43,13 @@ class Crosses extends Layer {
     const { times, v } = this.get();
     const ts = p.chart.timeScale();
     const r = this.width + 2;
+    const shown = this.inView(p, times);
     target.useMediaCoordinateSpace(({ context: ctx }) => {
       ctx.strokeStyle = this.color;
       ctx.lineWidth = Math.max(1, this.width / 2);
       ctx.beginPath();
       v.forEach((x, i) => {
+        if (!shown(i)) return;
         const [cx, cy] = x === null ? [null, null] : [ts.timeToCoordinate(time(times[i])), p.series.priceToCoordinate(x)];
         if (cx === null || cy === null) return;
         ctx.moveTo(cx - r, cy);
@@ -77,7 +87,9 @@ class Fill extends Layer {
         run = [];
       };
       const ts = p.chart.timeScale();
+      const shown = this.inView(p, times);
       times.forEach((t, i) => {
+        if (!shown(i)) return;
         const x = a[i] === null || b[i] === null ? null : ts.timeToCoordinate(time(t));
         const [ya, yb] = x === null ? [null, null] : [y(a[i]!), y(b[i]!)];
         if (x === null || ya === null || yb === null) return flush();
@@ -177,14 +189,17 @@ export function styleStudy(k: Inst, t: Theme) {
 
 const point = (bars: { time: number }[], j: number, v: Num, color?: string) => (v === null ? { time: time(bars[j].time) } : { time: time(bars[j].time), value: v, ...(color && { color }) });
 
-/** Recomputes a study over all bars; full sets every point, otherwise only the last bar's point moves. A hidden study waits for the full redraw that shows it,
+/** Recomputes a study over all bars; full sets every point, otherwise only the newest points move. A hidden study waits for the full redraw that shows it,
  * holding no points meanwhile: lightweight-charts keeps every series' times on the time scale, so another interval's would space out these candles. */
 export function drawStudy(k: Inst, c: Ctx, full: boolean, t: Theme) {
-  if (k.def.flow) return;
   if (k.study.hidden) return void (full && k.plots.flat().forEach((s) => s.setData([])));
+  if (k.def.flow) return;
+  const had = k.out.times?.length;
   k.out = { times: c.bars.map((b) => b.time), ...k.def.calc(c, k.study.inputs) };
   const points = k.out.times!.map((time) => ({ time }));
   const last = points.length - 1;
+  // Animation frames pause in a background tab, so several bars can have closed since the last draw.
+  full ||= had !== points.length;
   if (last < 0) return void k.plots.flat().forEach((s) => s.setData([]));
   k.def.plots.forEach((p, n) => {
     const v = k.out.values[n];
@@ -193,9 +208,13 @@ export function drawStudy(k: Inst, c: Ctx, full: boolean, t: Theme) {
     // lightweight-charts joins a line across missing points and colours a segment by its left point, so a line breaks (as Hyperliquid's does at a gap or a colour change) by a transparent last point before the break.
     const breaks = (i: number) => (!p.kind || p.kind === 'line') && i < last && v[i] !== null && (v[i + 1] === null || (pal?.[i + 1] ?? null) !== (pal?.[i] ?? null));
     const at = (i: number) => point(points, i, v[i], breaks(i) ? 'transparent' : pal && pal[i] !== null ? st.palette![pal[i]!] : undefined);
+    // Before the last bar when the plot is shifted back.
+    const tip = v.findLastIndex((x) => x !== null);
     for (const s of k.plots[n]) {
-      if (full || k.def.displaced || breaks(last - 1)) s.setData((p.kind === 'points' ? points.map((_, i) => at(i)) : v.flatMap((x, i) => (x === null ? [] : [at(i)]))) as never);
-      else if (v[last] !== null || p.kind === 'points') s.update(at(last) as never);
+      if (full || breaks(last - 1)) s.setData((p.kind === 'points' ? points.map((_, i) => at(i)) : v.flatMap((x, i) => (x === null ? [] : [at(i)]))) as never);
+      else if (p.kind === 'points') s.update(at(last) as never);
+      // The point before the tip too: a break that has gone leaves it transparent.
+      else for (const i of [tip - 1, tip]) if (v[i] != null) s.update(at(i) as never, i < last);
     }
   });
   if (k.marks) k.marks.setMarkers(arrows(k, c));

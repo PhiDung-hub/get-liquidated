@@ -1,8 +1,10 @@
+import { ticketText } from '$lib/ui/order/OrderPanel.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { dexOf, isSpot, meta } from '$lib/market/meta.svelte';
 import { ledger } from '$lib/exchange/ledger.svelte';
 import { balanceOf, nextFeed, positionOf } from '$lib/account/inventory.svelte';
+import { fills } from '$lib/account/fills.svelte';
 import { openOrders } from '$lib/account/orders.svelte';
 import { balanceOn, positionsOn } from '$lib/orders/execute';
 import { viewAddress } from '$lib/session/session.svelte';
@@ -21,6 +23,8 @@ const SWITCH_GUARD_MS = 500;
 const STALE_BBO_MS = 3000;
 const QUEUE_CAP = 8;
 const CATCH_UP_MS = 2000;
+// HL's ~5 s hold on a fill, the feeds' 2 s refresh cap, and slack.
+const FILL_MS = 10_000;
 let searchPrefixAt = 0;
 
 const help = ACTIONS.find((a) => a.id === 'help')!;
@@ -118,13 +122,16 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function caughtUp(coin: string, read: boolean): Promise<number | undefined> {
   const from = since.get(coin) ?? 0, recent = Date.now() - CATCH_UP_MS;
   const done = ledger.entries.filter((e) => e.coin === coin && (e.t >= from || (e.movedAt ?? e.t) >= recent));
-  const filled = done.some((e) => e.state === 'filled' || (e.filledSz ?? 0) > 0);
+  // A modified order stays canceled in the ledger even once it fills, so the fill feed counts too.
+  const own = done.some((e) => e.state === 'filled' || (e.filledSz ?? 0) > 0);
+  const filled = own || (fills.list.find((f) => f.coin === coin)?.time ?? 0) >= Date.now() - FILL_MS;
   // On spot the size is the base token's balance.
   const base = meta.byName.get(coin)?.spot ? meta.byName.get(coin)!.base : '';
   const szi = () => (base ? balanceOf(base) : (positionOf(coin)?.szi ?? 0)), was = szi();
-  // A refused read (a 429) leaves only the feed: wait, up to the cap, for it to move.
+  // A refused read (a 429) leaves only the feed: wait, up to the cap, for it to move. When only the fill feed asked, the feed may already show it, so a slow or refused read never holds the key.
   const reported = () => (base ? balanceOn(base) : positionsOn([dexOf(coin)]).then((m) => m.get(coin) ?? 0));
-  const want = filled ? await reported().then((n) => n, () => undefined) : null;
+  const asked = filled ? reported().then((n) => n, () => undefined) : null;
+  const want = own ? await asked : asked && ((await Promise.race([asked, sleep(CATCH_UP_MS)])) as number | undefined ?? null);
   if (read && typeof want === 'number') return want;
   const sized = () => want === null || (want === undefined ? szi() !== was : Math.abs(szi() - want) < 1e-9);
   const listed = () => done.every((e) => e.state !== 'resting' || !e.oid || openOrders.list.some((o) => o.oid === e.oid));
@@ -144,7 +151,7 @@ function pump(coin: string) {
 /** What an order key reads: a sized key reads its own size and the ticket's exit and reduce-only fields. */
 function uses(a: ActionDef): string {
   const t = SIZED[a.id];
-  if (!t || (t === 'scale' && scaleFromTicket(a.id === 'scaleBuy'))) return JSON.stringify(ticket);
+  if (!t || (t === 'scale' && scaleFromTicket(a.id === 'scaleBuy'))) return JSON.stringify([ticket, ticketText()]);
   const { reduceOnly, tpsl, tp, sl } = ticket;
   return JSON.stringify({ size: settings.hotkeySizes[t], reduceOnly, tpsl, tp, sl });
 }

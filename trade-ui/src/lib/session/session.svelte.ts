@@ -285,6 +285,9 @@ export async function refreshAgentExpiry() {
   if (!Array.isArray(agents)) throw new Error('Could not check the trading key: Hyperliquid sent no agent list — it is kept');
   const mine = agents.find((a) => String(a?.address).toLowerCase() === agent.address);
   if (mine) return void (agent.validUntil = mine.validUntil);
+  // Another page may have stored the key that replaced this one: move to it, never clear it.
+  adoptStored();
+  if (session.agent?.address !== agent.address) return;
   save(storeKey(master), null);
   agentKey = null;
   session.agent = null;
@@ -293,12 +296,19 @@ export async function refreshAgentExpiry() {
 
 /**
  * Follows the page into and out of view for the signer, and a phone back in view checks its key at once, so a revoke
- * from the desktop shows before its next order is refused.
+ * from the desktop shows before its next order is refused. It also follows the account list other pages save, as every
+ * save writes this page's whole list back.
  */
 export function startRecheck() {
   const seen = () => (visible = document.visibilityState === 'visible');
   const check = () => seen() && session.linked && refreshAgentExpiry().catch((e) => toast.error(e.message));
+  const follow = (e: StorageEvent) => {
+    if (e.key !== (session.linked ? linkedKey(net.current) : accountsKey)) return;
+    const next = session.linked ? linkedAccounts() : load<SavedAccounts | null>(accountsKey, null);
+    if (next) accounts.list = parseList(next);
+  };
   seen();
+  addEventListener('storage', follow);
   document.addEventListener('visibilitychange', check);
   addEventListener('pagehide', seen);
   addEventListener('pageshow', seen);
@@ -307,6 +317,7 @@ export function startRecheck() {
   });
   return () => {
     stop();
+    removeEventListener('storage', follow);
     document.removeEventListener('visibilitychange', check);
     removeEventListener('pagehide', seen);
     removeEventListener('pageshow', seen);

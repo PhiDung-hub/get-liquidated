@@ -6,7 +6,7 @@
 <script lang="ts">
   import { FUNDING_DAY_MS, FUNDING_LIMIT, funding, type Funding } from '$lib/account/funding.svelte';
   import { meta } from '$lib/market/meta.svelte';
-  import { fmtCompact, fmtNum, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fmtWhen } from '$lib/util/format';
+  import { fmtCompact, fmtNum, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fmtWhen, fundingAmount } from '$lib/util/format';
   import CardSort from './CardSort.svelte';
   import SortHead from './SortHead.svelte';
   import Coin from './Coin.svelte';
@@ -42,6 +42,9 @@
     cardFold.run = cards.current && rows.length > 1 ? toggleAll : null;
     return () => void (cardFold.run = null);
   });
+
+  const CARD_STEP = 50;
+  let cardsShown = $state(CARD_STEP);
 </script>
 
 <div class="bar">
@@ -55,11 +58,11 @@
 </div>
 
 {#if !rows.length}
-  <p class="dim" data-testid="account-empty">{funding.list.length ? 'No funding payments match the filter.' : 'No funding payments yet.'}</p>
+  <p class="dim" data-testid="account-empty">{funding.list.length ? 'No funding payments match the filter.' : funding.ready ? 'No funding payments yet.' : 'Loading funding…'}</p>
 {:else}
   {#if cards.current}
     <div class="cards trading-rows funding">
-      {#each rows as f (keyOf(f))}
+      {#each rows.slice(0, cardsShown) as f (keyOf(f))}
         {@const k = keyOf(f)}
         {@const open = expanded.has(k)}
         {@const size = Math.abs(f.szi) >= 1000 ? fmtCompact(f.szi) : fmtSz(f.szi, dec(f.coin))}
@@ -67,7 +70,7 @@
         <div class="card" class:open data-testid="funding-row" onclick={(e) => !(e.target as Element).closest('button, abbr') && toggle(k)}>
           <div class="head">
             <Coin coin={f.coin} />
-            <span class="net"><span class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0} title={fmtUsd(f.usdc)} data-testid="funding-payment">{open ? fmtUsd(f.usdc) : fmtUsdShort(f.usdc)}</span><button class="chevron" data-testid="funding-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} funding details" onclick={(e) => (e.stopPropagation(), toggle(k), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
+            <span class="net"><span class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0} title={fundingAmount(f.usdc)} data-testid="funding-payment">{open || Math.abs(f.usdc) < 1e5 ? fundingAmount(f.usdc) : fmtUsdShort(f.usdc)}</span><button class="chevron" data-testid="funding-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} funding details" onclick={(e) => (e.stopPropagation(), toggle(k), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
           </div>
           <div class="cols" data-testid="funding-summary">
             <div class="field"><span class="label" class:on={sorter.key === 'size'}>Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{open ? fmtSz(f.szi, dec(f.coin)) : size}</span></div>
@@ -76,6 +79,7 @@
           </div>
         </div>
       {/each}
+      {#if rows.length > cardsShown}<button class="more" data-testid="funding-more" onclick={() => (cardsShown += CARD_STEP)}>Show more</button>{/if}
     </div>
   {:else}
     <table>
@@ -87,7 +91,7 @@
             <td><Coin coin={f.coin} /></td>
             <td class="num" class:buy={f.szi > 0} class:sell={f.szi < 0}>{fmtSz(f.szi, dec(f.coin))}</td>
             <td class="num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</td>
-            <td class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0}>{fmtUsd(f.usdc)}</td>
+            <td class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0}>{fundingAmount(f.usdc)}</td>
           </tr>
         {/each}
       </tbody>
@@ -106,6 +110,7 @@
   .head { align-items: center; min-height: 24px; }
   .net { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
   .chevron { min-width: 24px; min-height: 24px; padding: 0; background: none; color: var(--dim); }
+  .more { align-self: center; padding: 4px 10px; background: none; color: var(--dim); }
   .cols { padding-bottom: 2px; }
   .cols .field:last-child { align-items: flex-end; text-align: right; }
 </style>

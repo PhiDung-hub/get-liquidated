@@ -13,9 +13,11 @@
 <script lang="ts">
   import { isTouch } from '$lib/ui/touch';
   import { untrack } from 'svelte';
+  import { filledSizeOf } from '$lib/account/fills.svelte';
   import { positionOf } from '$lib/account/inventory.svelte';
   import { asset, symOf } from '$lib/market/meta.svelte';
-  import { watchBbo } from '$lib/market/book.svelte';
+  import { bbo, watchBbo } from '$lib/market/book.svelte';
+  import { market } from '$lib/market/market.svelte';
   import { minLabel, moveOrder, quoteIn, spotGrowth } from '$lib/orders/execute';
   import { MIN_NOTIONAL, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
   import { fmtIn, fmtPx, fmtSz } from '$lib/util/format';
@@ -32,7 +34,7 @@
   const order = $derived(openOrders.list.find((o) => o.oid === first.oid));
   let pxText = $state(String(first.limitPx));
   let sizeText = $state(String(first.sz));
-  let top = $state({ bid: 0, ask: 0 });
+  let top = $state(untrack(() => (coin === market.coin ? { bid: bbo.bid, ask: bbo.ask } : { bid: 0, ask: 0 })));
   let busy = $state(false);
 
   const close = () => (ui.overlay = null);
@@ -45,8 +47,11 @@
   const sz = $derived(roundSz(Number(sizeText) || 0, d));
   const held = $derived(Math.abs(positionOf(coin)?.szi ?? 0));
   const short = $derived(order ? spotGrowth(order, px, sz) : '');
+  // The order row can trail the fill feed by a couple of seconds.
+  const left = $derived(!order ? 0 : order.origSzKnown ? Math.min(order.sz, roundSz(order.origSz - filledSizeOf(order), d)) : order.sz);
   const error = $derived(
     !order ? 'The order has left the book.'
+    : left < first.sz - 1e-9 || order.sz !== first.sz ? `Its size is now ${fmtSz(left, d)}: close and reopen to edit it.`
     : !(px > 0) ? 'Enter a price.'
     : !(Number(sizeText) > 0) ? 'Enter a size.'
     : !(sz > 0) ? `Size rounds to 0 at ${d} decimals.`

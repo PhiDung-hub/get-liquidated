@@ -212,5 +212,5 @@ export function applyMigration(text: string, selected: string[], expected: Migra
   }
   if (!Object.keys(patch).length) throw new Error('Select at least one supported setting');
   if (patch.book) patch.book.bins = { ...settings.book.bins, ...patch.book.bins };
-  return importJson(JSON.stringify(patch));
+  return importJson(JSON.stringify({ ...patch, barSplit: true }));
 }

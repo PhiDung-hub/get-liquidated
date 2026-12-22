@@ -47,8 +47,8 @@ export default {
   kit: {
     adapter: stableStatic,
     paths: { relative: false },
-    inlineStyleThreshold: 140_000,
-    version: { name: version },
+    inlineStyleThreshold: 1_000_000,
+    version: { name: version, pollInterval: 600_000 },
     csp: {
       mode: 'hash',
       directives: {

@@ -6,7 +6,8 @@ import { orderInfo } from '$lib/transport/info';
 import { asset, nameOf } from '$lib/market/meta.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo, watchBbo } from '$lib/market/book.svelte';
-import { fillEvents, fills } from '$lib/account/fills.svelte';
+import { filledSizeOf, fillEvents, fills } from '$lib/account/fills.svelte';
+import { nextFeed } from '$lib/account/inventory.svelte';
 import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { MIN_NOTIONAL, roundPx, roundSz, tickSize } from '$lib/signing/wire';
 import { settings } from '$lib/settings/settings.svelte';
@@ -284,8 +285,12 @@ async function marketRest(c: Chase) {
   const sz = o.status === 'filled' ? 0 : Math.min(remaining(c), o.sz);
   if (!(sz > 0)) return;
   const ref = await (early ?? aggressorRef(c.coin, c.isBuy));
+  const d = marketDraft(c.coin, c.isBuy, sz, ref, { slippage: settings.market.slippage, reduceOnly: c.reduceOnly });
+  // On spot the balance still shows the cancelled order's hold until the next push.
+  const held = () => spotGrowth({ coin: c.coin, side: c.isBuy ? 'B' : 'A', limitPx: 0, sz: 0 }, d.px, sz);
+  for (const end = Date.now() + 3000; !c.abort && Date.now() < end && held(); ) await Promise.race([nextFeed(), new Promise((r) => setTimeout(r, 100))]);
   if (c.abort) return;
-  await place('market', c.coin, [marketDraft(c.coin, c.isBuy, sz, ref, { slippage: settings.market.slippage, reduceOnly: c.reduceOnly })]);
+  await place('market', c.coin, [d]);
 }
 
 /** Marks the chase stopping and tears it down at once; the promise settles after its cleanup. `abort` vetoes a market leg still to come, also on a chase already stopping. */
@@ -308,8 +313,10 @@ async function cleanup(c: Chase, rt: Runtime | undefined, reason: string) {
   // Let an in-flight placement or modify land first, so c.cloid names the order that is actually live.
   await rt?.op?.catch(() => {});
   if (reason !== 'filled' && reason !== 'cancelled') toast.error(`${named(c)} stopped: ${reason}`, sideOf(c.isBuy));
+  // A reprice sized before a partial fill showed can leave the excess resting after the chase has filled.
+  const left = reason === 'filled' && openOrders.list.find((o) => o.cloid === c.cloid);
   try {
-    if (CANCELS.has(reason)) await cancelOwn(c);
+    if (CANCELS.has(reason) || (left && filledSizeOf(left) < left.origSz - 1e-9)) await cancelOwn(c);
     else if (marketsOnStop(c, reason) && cancelledElsewhere(c)) toast.error(`${named(c)}: cancelled elsewhere, market leg skipped`, sideOf(c.isBuy));
     else if (marketsOnStop(c, reason)) await marketRest(c);
   } catch (e) {

@@ -317,7 +317,7 @@
 
 <style>
   .scrim { position: fixed; inset: 0; background: #000c; z-index: 20; }
-  .settings { position: fixed; inset: 4vh 50% auto auto; transform: translateX(50%); width: min(1000px, calc(100vw - 32px)); max-height: 92vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px); padding: clamp(12px, 2vw, 18px); z-index: 21; font-size: var(--fs); }
+  .settings { position: fixed; inset: 4dvh 50% auto auto; transform: translateX(50%); width: min(1000px, calc(100vw - 32px)); max-height: 92dvh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px); padding: clamp(12px, 2vw, 18px); z-index: 21; font-size: var(--fs); }
   header { display: flex; gap: 10px; align-items: center; }
   h3 { margin: 0 4px 0 0; color: var(--bright); font-size: 1.2em; }
   h4 { margin: 0 0 8px; color: var(--bright); font-weight: 650; }
@@ -380,6 +380,6 @@
     .io textarea { font-size: max(16px, 1em); }
     .hks .keys { display: none; }
     .hks { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(72px, auto); }
-    [data-testid='settings'] { inset: auto 0 0; transform: none; width: 100%; height: 92vh; border-width: 1px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+    [data-testid='settings'] { inset: auto 0 0; transform: none; width: 100%; height: 92dvh; border-width: 1px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   }
 </style>

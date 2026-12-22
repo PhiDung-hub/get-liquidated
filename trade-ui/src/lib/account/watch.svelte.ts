@@ -5,6 +5,7 @@ import { net } from '$lib/transport/network';
 import { fresh, keep } from '$lib/util/storage';
 import { viewAddress } from '$lib/session/session.svelte';
 import { market } from '$lib/market/market.svelte';
+import { safe } from '$lib/market/watch.svelte';
 import { applySpotCtx, meta, spotName } from '$lib/market/meta.svelte';
 import { ledger, reconcileAll, seen } from '$lib/exchange/ledger.svelte';
 import { chases } from '$lib/orders/chase.svelte';
@@ -15,14 +16,6 @@ import { applyFundings, funding } from './funding.svelte';
 import { applyAssetData, assetData } from './assetData.svelte';
 import { loadFees } from './fees.svelte';
 import { onRespot, prove, proved } from './spotPending';
-
-const safe = (name: string, f: (d: any) => void) => (d: any) => {
-  try {
-    f(d);
-  } catch (e) {
-    console.warn(`dropped ${name} message`, e);
-  }
-};
 
 /** Every 30 s, shared by this browser's tabs and reloads: an answer another one read in the last 25 s is shown instead. */
 async function pollRate(user: string) {

@@ -13,7 +13,7 @@
   import { listed, maintenance, meta } from '$lib/market/meta.svelte';
   import { market, selectCoin } from '$lib/market/market.svelte';
   import { socket } from '$lib/transport/ws.svelte';
-  import { fmtCompact, fmtNum, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort } from '$lib/util/format';
+  import { fmtCompact, fmtNum, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, fundingAmount } from '$lib/util/format';
   import { toast } from './toast.svelte';
   import Coin from './Coin.svelte';
   import { ui, type Modal } from './state.svelte';
@@ -69,7 +69,6 @@
     }
     return { pnl, margin, since, today, hourly };
   });
-  const fundingAmount = (n: number | null) => n === null ? '—' : Math.abs(n) > 0 && Math.abs(n) < 0.01 ? `${n < 0 ? '-' : '+'}$${fmtNum(Math.abs(n), 4)}` : `${n > 0 ? '+' : ''}${fmtUsd(n)}`;
   const { equity, grossExposure, leverage: accountLeverage } = $derived(summary());
   const totalPnl = $derived(totals?.pnl ?? NaN);
   const capitalBeforePnl = $derived(equity - totalPnl);
@@ -338,7 +337,7 @@
   .card .actions { flex: 0 1 auto; min-width: 0; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; gap: 0 8px; }
   .card .actions .link { flex: none; min-height: 32px; min-width: 24px; padding: 0; white-space: nowrap; }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
-  table :global(:is(th, td)) { padding-inline: 4px; }
+  table :global(:is(th, td)) { padding-inline: 3px; }
   table :global(:is(th, td):first-child) { padding-left: 8px; }
   .actions .link { color: var(--accent); font-size: max(8px, calc(var(--fs) * 0.917)); font-weight: 500; }
   .actions .link:hover { text-decoration: underline; }

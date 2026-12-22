@@ -26,7 +26,7 @@ const filledByOrder = $derived.by(() => {
   }
   return totals;
 });
-export const filledSizeOf = (f: Fill) => filledByOrder.get(`${f.coin}:${f.oid}`) ?? 0;
+export const filledSizeOf = (f: Pick<Fill, 'coin' | 'oid'>) => filledByOrder.get(`${f.coin}:${f.oid}`) ?? 0;
 export const entrySizeOf = (f: Fill) => f.liquidation ? 0
   : f.dir === 'Open Long' || f.dir === 'Open Short' ? f.sz
     : (f.dir === 'Long > Short' || f.dir === 'Short > Long') && f.startPosition !== null

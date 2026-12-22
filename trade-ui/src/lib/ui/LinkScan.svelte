@@ -75,7 +75,7 @@
   .scrim { position: fixed; inset: 0; background: #000b; z-index: 20; }
   .modal {
     position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21;
-    width: min(400px, calc(100vw - 32px)); padding: 24px; display: flex; flex-direction: column; gap: 12px;
+    width: min(400px, calc(100vw - 32px)); max-height: 90dvh; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 12px;
     background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius);
   }
   .x { position: absolute; top: 14px; right: 14px; padding: 4px; background: none; color: var(--dim); line-height: 1; }

@@ -1,6 +1,6 @@
 // toLocaleString builds a formatter on every call, which was most of the book's render cost, so each is built once.
 const fixed = new Map<number, Intl.NumberFormat>();
-const SZ = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 });
+const SZ = new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 });
 const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 export function fmtNum(n: number, d: number) {
   if (!Number.isFinite(n)) return '—';
@@ -13,7 +13,9 @@ export function fmtUsd(n: number) {
   const abs = fmtNum(Math.abs(n), 2);
   return `${n < 0 && abs !== '0.00' ? '-' : ''}$${abs}`;
 }
-/** Unknown szDecimals (HIP-3 dex coins, meta not loaded) shows up to 6 places rather than truncating. */
+/** A funding amount: signed, with 4 decimals under a cent. */
+export const fundingAmount = (n: number | null) => n === null ? '—' : Math.abs(n) > 0 && Math.abs(n) < 0.01 ? `${n < 0 ? '-' : '+'}$${fmtNum(Math.abs(n), 4)}` : `${n > 0 ? '+' : ''}${fmtUsd(n)}`;
+/** Unknown szDecimals (HIP-3 dex coins, meta not loaded) shows up to 8 places rather than truncating. */
 export const fmtSz = (n: number, szDecimals?: number) =>
   szDecimals !== undefined ? fmtNum(n, szDecimals) : Number.isFinite(n) ? SZ.format(n) : '—';
 /** An amount in a spot pair's quote token: $ for USDC. */

@@ -105,7 +105,7 @@
     editing = '';
     renameAccount(address, text);
   }
-  /** Removing forgets the account's agent and sizes, so it takes a second press. */
+  /** Removing forgets the account's sizes, and on a linked phone its key, so it takes a second press. */
   async function remove(e: MouseEvent, address: string) {
     clearTimeout(confirmTimer);
     if (confirming !== address) {
@@ -159,7 +159,7 @@
               <button class="enable" data-testid="account-enable" title="Needs your wallet on this address" onclick={enable(a.address)}>Enable trading</button>
             {/if}
           </span>
-          {#if on}<span class="rm"></span>{:else}<button class="rm" class:sure={confirming === a.address} data-testid="account-remove" aria-label={confirming === a.address ? 'Confirm remove from list' : 'Remove from list'} title="Remove from list (forgets its trading key and sizes)" onclick={(e) => remove(e, a.address)}>{confirming === a.address ? 'Remove?' : '✕'}</button>{/if}
+          {#if on}<span class="rm"></span>{:else}<button class="rm" class:sure={confirming === a.address} data-testid="account-remove" aria-label={confirming === a.address ? 'Confirm remove from list' : 'Remove from list'} title={session.linked ? 'Remove from list (forgets its trading key and sizes)' : 'Remove from list (forgets its sizes; its trading key stays in this browser)'} onclick={(e) => remove(e, a.address)}>{confirming === a.address ? 'Remove?' : '✕'}</button>{/if}
         </div>
       {/each}
       {#if session.linked}

@@ -15,7 +15,7 @@ export type Def = {
   bands?: Band[]; fill?: { a: number; b: number; color: string; alpha: number; downColor?: string; bands?: true }; range?: [number, number]; digits?: number;
   /** A flow pane (ours, not Hyperliquid's), drawn from the trade and OI feeds. */
   flow?: 'cvd' | 'oid';
-  data?: 'funding' | 'premium'; displaced?: boolean; percent?: boolean;
+  data?: 'funding' | 'premium'; percent?: boolean;
   name?: (inp: Inputs, i: number) => string;
   calc: (c: Ctx, inp: Inputs) => Out;
 };
@@ -79,8 +79,17 @@ function cross(type: string, key: string, f: typeof sma, short: string, long: st
 }
 
 function extrema(c: Ctx, n: number) {
-  const high = c.bars.map((_, i) => i < n - 1 ? null : Math.max(...c.bars.slice(i - n + 1, i + 1).map((b) => b.high)));
-  const low = c.bars.map((_, i) => i < n - 1 ? null : Math.min(...c.bars.slice(i - n + 1, i + 1).map((b) => b.low)));
+  const high: Num[] = [];
+  const low: Num[] = [];
+  c.bars.forEach((_, i) => {
+    let hh = -Infinity, ll = Infinity;
+    for (let j = i - n + 1; j >= 0 && j <= i; j++) {
+      hh = Math.max(hh, c.bars[j].high);
+      ll = Math.min(ll, c.bars[j].low);
+    }
+    high.push(i < n - 1 ? null : hh);
+    low.push(i < n - 1 ? null : ll);
+  });
   return { high, low, mid: high.map((h, i) => h === null ? null : (h + low[i]!) / 2) };
 }
 
@@ -177,7 +186,7 @@ const LIST: Def[] = [
     calc: (c, inp) => ({ values: [atr(c.bars, num(inp.length))] })
   },
   {
-    type: 'Ichimoku Cloud', short: 'Ichimoku', key: 'ichi', pane: 'price', displaced: true,
+    type: 'Ichimoku Cloud', short: 'Ichimoku', key: 'ichi', pane: 'price',
     inputs: [int('conversion', 'Conversion Line Length', 9), int('base', 'Base Line Length', 26), int('span', 'Leading Span B Length', 52), int('displacement', 'Lagging Span', 26, 1, 500)],
     plots: [{ title: 'Conversion Line', color: '#2962FF' }, { title: 'Base Line', color: '#B71C1C' }, { title: 'Lagging Span', color: '#43A047' }, { title: 'Leading Span A', color: '#A5D6A7' }, { title: 'Leading Span B', color: '#EF9A9A' }],
     fill: { a: 3, b: 4, color: '#43A047', downColor: '#F44336', alpha: 0x1a },

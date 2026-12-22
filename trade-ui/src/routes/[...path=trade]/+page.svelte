@@ -1,5 +1,6 @@
 <script lang="ts">
   import { browser } from '$app/environment';
+  import { updated } from '$app/state';
   import { onMount, untrack, type Component } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
@@ -55,7 +56,7 @@
   import { inZen, setZen } from '$lib/ui/zen';
   import { notePress, tabStops } from '$lib/ui/touch';
   import { startExtremes } from '$lib/ui/chart/extremes.svelte';
-  import { startAgent } from '$lib/agent/agent.svelte';
+  import { noAi, startAgent } from '$lib/agent/agent.svelte';
 
   // Rarely opened, so they load on first use; warmed once the page settles, since a deploy removes the old chunks a long-open tab would ask for.
   function later(load: () => Promise<{ default: Component<any> }>) {
@@ -165,6 +166,7 @@
         if (name === 'linkScan' && !phone.current && !session.linked) continue;
         load(true).catch(() => {});
       }
+      if (!noAi()) import('$lib/ui/ai/ChartCoach.svelte').catch(() => {});
     }, 3000);
     const noPinch = (e: Event) => { if (cards.current) e.preventDefault(); };
     document.addEventListener('gesturestart', noPinch);
@@ -185,6 +187,9 @@
   });
 
   $effect(() => applyDisplay());
+  $effect(() => {
+    if (updated.current) return untrack(() => toast.sticky('A new version is out.', { label: 'Reload', run: () => location.reload() }));
+  });
 
   function fitSummary(el: HTMLElement) {
     void [settings.display.fs, settings.display.theme, tall];

@@ -12,13 +12,15 @@
   let capOn = $state(false);
   let capText = $state('');
   let capFor = '';
+  /** What Enter would send beyond `ticket`: the scale range and the chase distance. */
+  export const ticketText = () => [scaleFrom, scaleTo, capOn, capText];
   const legs = $state({ tp: { unit: '%' as '%' | '$', text: '', from: '', basis: '' }, sl: { unit: '%' as '%' | '$', text: '', from: '', basis: '' } });
 </script>
 
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { market } from '$lib/market/market.svelte';
-  import { isolatedOnly, isSpot, meta, quoteOf, symOf } from '$lib/market/meta.svelte';
+  import { isolatedOnly, isSpot, listed, meta, quoteOf, symOf } from '$lib/market/meta.svelte';
   import { bbo, watchBbo } from '$lib/market/book.svelte';
   import { assetData } from '$lib/account/assetData.svelte';
   import { balanceOf, freeOf, inventory, modeOf, positionOf } from '$lib/account/inventory.svelte';
@@ -136,9 +138,9 @@
   $effect(() => {
     if (ticket.reduceOnly) untrack(() => (ticket.tpsl = false));
   });
-  // Stop Limit offers no TP/SL (HL acceptance unverified), so a tick carried over from Limit must not make its send refuse.
+  // A perp form without the TP/SL box must not leave it on: the b/s keys would attach exits nobody can see, and a Stop Limit send would refuse.
   $effect(() => {
-    if (kind === 'stopLimit') untrack(() => (ticket.tpsl = false));
+    if (!spot && !showTpsl) untrack(() => (ticket.tpsl = false));
   });
   $effect(() => {
     void [coin, ticket.kind, ticket.isBuy, ticket.size, ticket.px, ticket.trigger, ticket.tp, ticket.sl, ticket.scaleCount, ticket.scaleSkew];
@@ -420,14 +422,16 @@
   </div>
 {/snippet}
 
+<svelte:window onpointerdown={(e) => { if (tifHelpOpen && !(e.target as Element).closest?.('.help')) tifHelpOpen = false; }} />
+
 <div class="panel" data-testid="panel">
   <div class="form">
     <div class="acct" class:spot>
       {#if !spot}
-      <button data-testid="margin-button" disabled={!meta.loaded} onclick={(e) => (blur(e), (ui.overlay = 'margin'))}>
+      <button data-testid="margin-button" disabled={!listed(coin)} onclick={(e) => (blur(e), (ui.overlay = 'margin'))}>
         {asset?.marginMode === 'strictIsolated' ? 'Isolated (locked)' : lev?.type === 'isolated' || isolatedOnly(asset) ? 'Isolated' : lev || asset ? 'Cross' : 'Margin'}
       </button>
-      <button data-testid="leverage-button" disabled={!meta.loaded} onclick={(e) => (blur(e), (ui.overlay = 'leverage'))}>{lev ? `${lev.value}x` : asset?.maxLeverage ? `${asset.maxLeverage}x` : 'Leverage'}</button>
+      <button data-testid="leverage-button" disabled={!listed(coin)} onclick={(e) => (blur(e), (ui.overlay = 'leverage'))}>{lev ? `${lev.value}x` : asset?.maxLeverage ? `${asset.maxLeverage}x` : 'Leverage'}</button>
       {/if}
       <button class="gear" data-testid="panel-settings" aria-label="execution settings" title="Execution settings" onclick={(e) => (blur(e), openSettings('execution'))}>⚙</button>
     </div>
@@ -642,7 +646,7 @@
     hr { margin-top: auto; }
     .place {
       order: 1; position: sticky; bottom: max(0px, calc(var(--kb, 0px) - var(--below, 0px))); z-index: 1;
-      display: flex; flex-direction: column-reverse; gap: 4px; padding: 4px 0; background: var(--panel);
+      display: flex; flex-direction: column-reverse; gap: 2px; padding: 4px 0; background: var(--panel);
     }
     .submit { min-height: 44px; }
   }

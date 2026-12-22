@@ -160,7 +160,7 @@ async function reach(ms: number, secret: string, status: number) {
 /** update: one click installs the pinned revision; manual: the companion predates that, so the setup command does it; restart: installed, but this hub still runs the one before. */
 export function connectorUpdate(): '' | 'update' | 'manual' | 'restart' {
   const { revision, installed } = companion;
-  if (!revision || revision === connector.revision) return '';
+  if (!revision || revision === connector.revision || companion.version.localeCompare(connector.version, undefined, { numeric: true }) > 0) return '';
   if (revision === 'old') return 'manual';
   return installed === connector.revision ? 'restart' : 'update';
 }
@@ -301,7 +301,7 @@ const isSession = (s: NonNullable<Answerer['session']>) => !!s && finiteOrNull(s
   && (s.model === undefined || s.model === null || validModel(s.model))
   && Array.isArray(s.sources) && s.sources.length <= 8 && s.sources.every(short(32))
   && Array.isArray(s.notes) && s.notes.length <= 20 && s.notes.every((n) => n && short(40)(n.id) && Number.isFinite(n.at) && short(20)(n.kind) && short(200)(n.text));
-const isAnswerer = (a: Answerer) => a?.on === true && Array.isArray(a.answering) && a.answering.length <= 6 && a.answering.every((id) => typeof id === 'string')
+const isAnswerer = (a: Answerer) => a?.on === true && Array.isArray(a.answering) && a.answering.length <= 7 && a.answering.every((id) => typeof id === 'string')
   && (a.error === undefined || (typeof a.error === 'string' && a.error.length <= 300)) && (a.session === undefined || isSession(a.session));
 const isSuggestion = (s: Suggestion) => s && typeof s.id === 'string' && typeof s.coin === 'string' && ['buy', 'sell'].includes(s.side)
   && ['market', 'limit'].includes(s.kind) && ['coin', 'usd'].includes(s.unit) && Number.isFinite(s.size) && typeof s.reason === 'string'
@@ -429,7 +429,8 @@ async function live() {
     if (ws !== s) return;
     agent.status = 'live';
     void connectionRead();
-    void shareContext();
+    void (unshared ? publishContext(null) : shareContext());
+    unshared = false;
   };
   s.onmessage = (e) => ws === s && ((backoff = RETRY_MIN_MS), onMessage(e.data), nudgeConnection());
   s.onclose = () => dropped(s);
@@ -505,6 +506,8 @@ export function startAgent(): () => void {
 }
 
 let contextWrite = Promise.resolve();
+/** Sharing was turned off while the companion was unreachable: the next connection clears its snapshot. */
+let unshared = false;
 function publishContext(context: object | null) {
   const address = agent.address;
   contextWrite = contextWrite.then(async () => {
@@ -537,6 +540,7 @@ export async function shareContext() {
 export async function setChartSharing(enabled: boolean) {
   mentoring.shareChart = enabled;
   save(SHARE_KEY, enabled);
+  unshared = !enabled && agent.status !== 'live';
   if (enabled) await shareContext();
   else if (agent.address) await publishContext(null);
 }

@@ -2,6 +2,7 @@ import { LineStyle, type IPriceLine, type ISeriesApi, type ISeriesPrimitive, typ
 import { tick, untrack } from 'svelte';
 import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 import { liqDist, positionOf, type Position } from '$lib/account/inventory.svelte';
+import { filledSizeOf } from '$lib/account/fills.svelte';
 import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { market } from '$lib/market/market.svelte';
 import { meta, quoteOf } from '$lib/market/meta.svelte';
@@ -12,7 +13,7 @@ import { editable, editOrder } from '$lib/ui/order/EditOrderModal.svelte';
 import { session, viewAddress } from '$lib/session/session.svelte';
 import { ui } from '$lib/ui/state.svelte';
 import { settings } from '$lib/settings/settings.svelte';
-import { priceDecimals, tickSize } from '$lib/signing/wire';
+import { priceDecimals, roundSz, tickSize } from '$lib/signing/wire';
 import { net } from '$lib/transport/network';
 import { socket } from '$lib/transport/ws.svelte';
 import { toast } from '$lib/ui/toast.svelte';
@@ -443,6 +444,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const h = held!;
     const t = lineLabels.list.find((l) => l.key === h.key);
     if (!t || h.why || Math.abs(h.px - h.from) < tickSize(h.from, tickOf()) / 2) return release();
+    if (yOf(h.px) < 0) return toast.error('released off the chart: order not moved'), release();
     if (socket.state !== 'open') return toast.error('socket down: order not moved'), release();
     let o = t.o;
     if (h.positionContext !== undefined) {
@@ -457,6 +459,9 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
         return release();
       }
     }
+    // The row can trail the fill feed, and a modify at its old size would trade the filled part again.
+    if (o?.origSzKnown && !o.isTrigger) o = { ...o, sz: Math.min(o.sz, roundSz(o.origSz - filledSizeOf(o), tickOf().szDecimals)) };
+    if (o && !o.isTrigger && !(o.sz > 0)) return toast.error('order already filled: not moved'), release();
     h.sent = true;
     show();
     (o ? moveOrder(o, h.px) : addPositionExit(h.coin, h.px))
@@ -502,7 +507,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const key = (k: KeyboardEvent) => k.code === 'Escape' && (k.preventDefault(), k.stopPropagation(), cancel());
     // A click on a resting limit's tag, with no drag, opens it for editing, unless the tag is still settling, like its ✕.
     const onTag = !!(e.target as Element).closest('.tag') && performance.now() - (clear.get(t.key)?.at ?? -SETTLE) >= SETTLE;
-    const up = () => (end(), held ? drop() : onTag && t.o && edit(t.o));
+    const up = (m: MouseEvent) => (m.button ? cancel() : (end(), held ? drop() : onTag && t.o && edit(t.o)));
     const end = () => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);

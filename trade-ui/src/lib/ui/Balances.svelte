@@ -50,4 +50,6 @@
   p { padding: 8px 12px; margin: 0; font-size: max(8px, calc(var(--fs) * 0.917)); }
   tr.on td:first-child, .card.on .head { color: var(--bright); }
   .pair { background: none; color: var(--accent); padding: 0; font-weight: 600; }
+  .grid { display: flex; flex-wrap: wrap; }
+  .field { flex: 1 1 45%; min-width: min-content; }
 </style>

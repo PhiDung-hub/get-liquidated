@@ -241,7 +241,7 @@
   .cmp .chip { padding: 2px 6px; }
   tr.picked td { background: var(--surface); color: var(--bright); }
   @media (max-width: 900px) {
-    .picker { top: env(safe-area-inset-top); left: 0; width: 100%; max-height: calc(92vh - env(safe-area-inset-top)); border-width: 0 0 1px; }
+    .picker { top: env(safe-area-inset-top); left: 0; width: 100%; max-height: calc(92dvh - env(safe-area-inset-top)); border-width: 0 0 1px; }
     .mobile-sort { display: flex; gap: 4px; }
     .mobile-sort button { padding: 5px 8px; }
     .wide { display: none; }

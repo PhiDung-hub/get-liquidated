@@ -1,4 +1,4 @@
-import { applyOrderUpdate, ledger, seen } from '$lib/exchange/ledger.svelte';
+import { applyOrderUpdate, ledger, seen, type Entry } from '$lib/exchange/ledger.svelte';
 import { viewAddress } from '$lib/session/session.svelte';
 import { filledSizeOf, type Fill } from './fills.svelte';
 import { fed } from './inventory.svelte';
@@ -10,10 +10,16 @@ export interface OpenOrder {
 }
 export const openOrders = $state({ list: [] as OpenOrder[], loaded: false });
 
+const openByOid = $derived(new Map(openOrders.list.map((o) => [o.oid, o])));
+const placed = $derived.by(() => {
+  const user = viewAddress();
+  return new Map<number | string, Entry>(ledger.entries.filter((e) => e.user === user).reverse().map((e) => [e.oid ?? e.cloid, e]));
+});
+
 export function fillProgress(f: Fill) {
-  const order = openOrders.list.find(o => o.oid === f.oid && o.coin === f.coin && o.side === f.side);
-  const entry = ledger.entries.find(e => e.user === viewAddress() && e.coin === f.coin && e.isBuy === (f.side === 'B')
-    && (e.oid === f.oid || (e.oid === undefined && f.cloid && e.cloid === f.cloid)));
+  const o = openByOid.get(f.oid), e = placed.get(f.oid) ?? placed.get(f.cloid ?? '');
+  const order = o && o.coin === f.coin && o.side === f.side ? o : undefined;
+  const entry = e && e.coin === f.coin && e.isBuy === (f.side === 'B') ? e : undefined;
   const total = (order?.origSzKnown && order.origSz > 0 && order.origSz >= order.sz ? order.origSz : undefined) ?? entry?.sz;
   if (!(total !== undefined && total > 0)) return null;
   const filled = Math.min(total, Math.max(filledSizeOf(f), entry?.filledSz ?? 0, order ? total - order.sz : 0));

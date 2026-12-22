@@ -134,7 +134,7 @@ export class Socket {
 
   /**
    * Back in view: a socket that slept can be half-open, stuck connecting or waiting out a retry, and the heartbeat alone takes up to 15 s to find out.
-   * Only a pong clears an open one, as frames buffered through the sleep prove nothing; it goes after WAKE_MS of silence with no pong. HL refused nothing, so its unacked subs don't fail.
+   * Only a pong clears an open one, as frames buffered through the sleep prove nothing; it goes after WAKE_MS of silence with no pong.
    */
   wake(): void {
     if (!this.wanted) return;
@@ -151,7 +151,6 @@ export class Socket {
       if (this.ws !== ws || !this.up || this.pongAt >= at) return;
       const quiet = performance.now() - this.lastMsgAt;
       if (quiet < WAKE_MS) return void setTimeout(verdict, WAKE_MS - quiet);
-      for (const e of this.subs.values()) e.unacked = false;
       this.drop();
       this.wake();
     };
@@ -188,7 +187,7 @@ export class Socket {
   }
 
   private read(payload: object, timeoutMs: number): Promise<any> {
-    const sent = this.up && this.pending.size < MAX_IN_FLIGHT ? this.wsPost('info', payload, timeoutMs) : this.rest('info', payload, timeoutMs);
+    const sent = this.up && this.pending.size < MAX_IN_FLIGHT ? this.wsPost('info', payload, timeoutMs).catch((e) => (e.kind === 'closed' ? this.rest('info', payload, timeoutMs) : Promise.reject(e))) : this.rest('info', payload, timeoutMs);
     return sent.then((v) => ((this.holdMs = 0), (this.limited = false), v), this.limit);
   }
 
@@ -291,9 +290,11 @@ export class Socket {
     if (performance.now() - this.pingAt >= DEAD_MS) this.drop();
   }
 
+  /** This app gives up on a silent socket: HL refused nothing, so its unacked subs don't fail. */
   private drop() {
     const ws = this.ws;
     if (!ws) return;
+    for (const e of this.subs.values()) e.unacked = false;
     ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
     this.onClose();
     ws.close();

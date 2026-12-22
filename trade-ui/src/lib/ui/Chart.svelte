@@ -443,6 +443,10 @@
   const openStudy = (id: string) => (ui.overlay = { kind: 'study', id });
   const toggleIndicators = () => (ui.overlay = ui.overlay === 'indicators' ? null : 'indicators');
   const studyId = $derived.by(() => { const m = modal(); return m?.kind === 'study' ? m.id : null; });
+  // The page's other dialogs sit outside this element, so native fullscreen would hide one that still takes Enter.
+  $effect(() => {
+    if (nativeFullscreen && ui.overlay && studyId === null && !['picker', 'compare', 'indicators', 'goto', 'marketFunding'].includes(ui.overlay as string)) document.exitFullscreen().catch(() => {});
+  });
   const hhmm = (t: number) => zoneFormats.clock.format(t);
   const stamp = (t: number) => {
     const parts = Object.fromEntries(zoneFormats.parts.formatToParts(t).map((part) => [part.type, part.value]));
@@ -709,8 +713,10 @@
     }
     el.dataset.flowDraws = String(Number(el.dataset.flowDraws ?? 0) + 1);
     merged = withHistory(f, h);
-    cvd?.setData(merged.cvd.map((p) => ({ time: time(p), value: p.value })));
-    oid?.setData(merged.oid.map((p) => ({ time: time(p), value: p.value, color: p.value < 0 ? sell : buy })));
+    // History starts a bar or two before the candles, and points there would shift the bar indices drawings are placed by.
+    const from = bars[0]?.time ?? Infinity;
+    cvd?.setData(merged.cvd.filter((p) => p.time >= from).map((p) => ({ time: time(p), value: p.value })));
+    oid?.setData(merged.oid.filter((p) => p.time >= from).map((p) => ({ time: time(p), value: p.value, color: p.value < 0 ? sell : buy })));
     cvdBars = cvd ? merged.cvd.length : 0;
     oidBars = oid ? merged.oid.length : 0;
     readRanges();
@@ -803,7 +809,7 @@
     // lightweight-charts drops its crosshair while the pointer is over a label, so it is set from the pointer there; set this way it fires no crosshair move.
     // A tap also fires a mousemove, with no mouseout after it to clear the crosshair.
     let finger = false;
-    for (const type of ['pointerdown', 'pointermove'] as const) el.addEventListener(type, (e) => void (finger = e.pointerType === 'touch'), true);
+    for (const type of ['pointerdown', 'pointermove'] as const) el.addEventListener(type, (e) => void (finger = e.pointerType !== 'mouse'), true);
     el.addEventListener('mousemove', (e) => {
       const on = e.target as Element;
       if (finger || !on.closest('.tag') || on.closest('.rows') || e.buttons || !bars.length) return;
@@ -1002,7 +1008,6 @@
       c.priceScale('right').setAutoScale(true);
       let live = true;
       let tries = 0;
-      let start = 0;
       let loadingOlder = false;
       let exhausted = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1016,8 +1021,8 @@
       const wake = () => (document.hidden ? document.addEventListener('visibilitychange', wake, { once: true }) : load());
       const feed = candleFeed(coin, interval);
       const load = () => {
-        start = loadedFrom = snapshotFrom(interval, Date.now());
-        feed.load(start, true).then(show, retry);
+        loadedFrom = snapshotFrom(interval, Date.now());
+        feed.load(loadedFrom, true).then(show, retry);
       };
       const show = (snap: Bar[]) => {
         if (!live) return;
@@ -1032,15 +1037,21 @@
         volume.setData(snap.map(toVol));
         bars = snap;
         draw(true);
+        drawFlowSoon();
         reveal();
       };
       load();
       // Bars the live feed missed while the socket was down, asked again from the newest bar a snapshot answered; live bars since stay.
       heal = () => {
         if (!bars.length) return;
-        feed.load(start, true, true).then((snap) => {
+        feed.load(Math.min(snapshotFrom(interval, Date.now()), bars.at(-1)!.time), true, true).then((snap) => {
           if (live && snap.length) show([...bars.filter((b) => b.time < snap[0].time), ...snap, ...bars.filter((b) => b.time > snap.at(-1)!.time)]);
-        }, (e) => console.warn('candles after a reconnect not loaded', e));
+        }, (e) => {
+          console.warn('candles after a reconnect not loaded', e);
+          if (!live) return;
+          clearTimeout(timer);
+          timer = setTimeout(heal, RETRY_MS[2]);
+        });
       };
       const more = (from: number) => {
         loadingOlder = true;
@@ -1176,7 +1187,7 @@
   {@const flowKey = r.def.flow}
   {@const expanded = studyActions === r.s.id}
   {#snippet name()}
-    <span class:name={!flowKey} data-testid={flowKey ? `legend-${flowKey}` : undefined}>{r.def.short}{#if flowKey} {since(merged.first[flowKey])}{/if}</span>
+    <span class:name={!flowKey} data-testid={flowKey ? `legend-${flowKey}` : undefined}>{r.def.short}{#if flowKey}{' '}{since(merged.first[flowKey])}{/if}</span>
   {/snippet}
   <div class="ind study" class:off={r.s.hidden} class:rates={!!r.def.data} data-testid="legend-study" data-id={r.s.id} data-type={r.s.type} role="group" aria-label={r.s.type} ondblclick={() => !mobileIv.current && !flowKey && openStudy(r.s.id)}>
     {#if mobileIv.current}
@@ -1214,7 +1225,7 @@
     <span class="iv-menu" class:more={!compact && !mobileIv.current} class:on={!compact && !mobileIv.current && !inlineIv}><Menu value={settings.chart.interval} text={inlineIv ? '' : ivLabel(settings.chart.interval)} triggerLabel={`Interval: ${ivLabel(settings.chart.interval)}`} options={ALL_INTERVALS.map((i) => ({ value: i, label: ivName(i), group: ivGroup(i), testid: `interval-${i}`, pinned: pinnedIntervals.includes(i), pinDisabled: mobileIv.current && pinnedIntervals.length >= 9 && !pinnedIntervals.includes(i) }))} onpick={(i) => chooseInterval(i as Interval)} onpin={(i) => pinInterval(i as Interval)} pinHint={mobileIv.current ? `Pin up to 9 timeframes (${pinnedIntervals.length}/9)` : 'Pinned timeframes appear as space allows'} testid="interval-menu" align="left" ariaLabel="Interval" dropdown /></span>
     <span class="tools">
       {#if canCompare}<button data-testid="compare-button" title="Compare markets on the left axis (up to 5)" aria-label={shortCompare ? 'Compare' : null} onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'compare'))}>{shortCompare ? '⇄' : 'Compare'}{compared().length ? ` ${compared().length}` : ''}</button>{/if}
-      <button data-testid="chart-indicators" aria-haspopup="dialog" aria-expanded={ui.overlay === 'indicators'} aria-label="Indicators" title="Indicators ({keys('indicators')})" onclick={(e) => (e.currentTarget.blur(), toggleIndicators())}>ƒx</button>
+      <button data-testid="chart-indicators" aria-haspopup="dialog" aria-expanded={ui.overlay === 'indicators'} aria-label="Indicators" title="Indicators ({keys('indicators')})" onclick={(e) => (e.currentTarget.blur(), toggleIndicators())}><span style="font-family: system-ui, sans-serif">ƒ</span>x</button>
       {#if narrow.current}<button data-testid="chart-tools-toggle" class:on={!railShut} aria-label="Drawing tools" aria-pressed={!railShut} title={railShut ? 'Show drawing tools' : 'Hide drawing tools'} onclick={(e) => { e.currentTarget.blur(); settings.display.minimized.tools = !railShut; persist(); }}>{@render icon('M3 15l1-4 8-8 3 3-8 8zM10.5 4.5l3 3')}</button>{/if}
       {#if !narrow.current}<button data-testid="chart-funding-toggle" class:on={fundingOn} aria-label="Funding history" aria-pressed={fundingOn} disabled={spot} title={spot ? 'Funding is available on perpetual markets only' : 'Show hourly funding history and live rates'} onclick={(e) => (e.currentTarget.blur(), toggleFunding())}>{compact ? 'FR' : 'Funding'}</button>{/if}
       {#if !noAi()}<button class="copilot-launch" bind:offsetWidth={copilotButtonWidth} data-testid="chart-copilot" title="AI co-pilot: your own Claude Code, Codex or other MCP client coaches you on this chart" aria-expanded={ui.panelTab === 'ai'} onclick={(e) => { if (e.detail) e.currentTarget.blur(); ui.panelTab = ui.panelTab === 'ai' ? 'trade' : 'ai'; }}>Co-pilot{#if agent.suggestions.length}<span>{agent.suggestions.length}</span>{/if}{#if ui.panelTab === 'ai'}<span aria-hidden="true">✕</span>{/if}</button>{/if}
@@ -1582,7 +1593,7 @@
     .tools { margin-inline-start: 4px; }
     .chart-coin { max-width: 6ch; overflow: hidden; text-overflow: ellipsis; }
     .tag .x { position: relative; }
-    .tag .x::after { content: ''; position: absolute; inset: -12px -8px; }
+    .tag .x::after { content: ''; position: absolute; inset: 0 0 0 -8px; }
     .wrap { overflow: hidden; }
     .chart { margin-right: calc(-1 * var(--axis-trim, 10px)); }
     /* A collapsed phone legend shows a candle's OHLC only while one is under the crosshair. */

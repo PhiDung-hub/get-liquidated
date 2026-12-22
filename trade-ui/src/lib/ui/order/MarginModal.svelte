@@ -78,7 +78,7 @@
   .x:hover { color: var(--bright); }
   h3 { margin: 0 28px 12px; overflow-wrap: anywhere; font-size: calc(var(--fs) * 1.667); font-weight: 400; color: var(--bright); text-align: center; }
   p { margin: 0; text-align: center; }
-  .card { display: flex; flex-direction: column; gap: 8px; padding: 12px; text-align: left; background: none; border: 1px solid var(--surface); border-radius: var(--radius); line-height: 1.25; }
+  .card { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; text-align: left; background: none; border: 1px solid var(--surface); border-radius: var(--radius); line-height: 1.25; }
   .label { display: flex; align-items: center; gap: 8px; font-size: calc(var(--fs) * 1.167); color: var(--bright); }
   .check { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--faint); border-radius: var(--radius); }
   .check.on { border-color: var(--accent); }

@@ -206,6 +206,13 @@ export async function cancelCloids(coin: string, cloids: string[]) {
 
 export const BENIGN_CANCEL = /already canceled|never placed/i;
 
+// A modify rests the order under a new oid, while the feed can list the old one for seconds.
+const movedTo = new Map<number, number>();
+function liveOid(oid: number): number {
+  while (movedTo.has(oid)) oid = movedTo.get(oid)!;
+  return oid;
+}
+
 /** Toasts the outcome unless `quiet`; either way returns how many the exchange confirmed cancelled and the first real failure. */
 export async function cancelOrders(all: { coin: string; oid: number }[], quiet = false): Promise<{ n: number; error: string }> {
   const say = (f: (t: string) => void, t: string) => void (quiet || f(t));
@@ -220,7 +227,7 @@ export async function cancelOrders(all: { coin: string; oid: number }[], quiet =
   if (missed) say(toast.error, missed);
   if (!list.length) return spot || hip3 || say(toast.error, 'no orders to cancel'), { n: 0, error: missed };
   try {
-    const statuses = await sendAction(signer(), cancelAction(list.map((o) => ({ a: asset(o.coin).index, o: o.oid }))));
+    const statuses = await sendAction(signer(), cancelAction(list.map((o) => ({ a: asset(o.coin).index, o: liveOid(o.oid) }))));
     const answers = statuses.map(statusError).filter(Boolean) as string[];
     const errors = answers.filter((e) => !BENIGN_CANCEL.test(e));
     const gone = answers.length - errors.length, n = list.length - answers.length;
@@ -233,9 +240,6 @@ export async function cancelOrders(all: { coin: string; oid: number }[], quiet =
     return { n: 0, error: [`cancel failed: ${failure(e)}`, missed].filter(Boolean).join(' · ') };
   }
 }
-
-export const cancelMarket = (coin: string, includeTriggers: boolean) =>
-  cancelOrders(openOrders.list.filter((o) => o.coin === coin && (includeTriggers || (!o.isTrigger && !isTrailing(o)))));
 
 export const cancelEverything = () => cancelOrders(openOrders.list);
 
@@ -373,17 +377,22 @@ export async function closeAll(mode: 'market' | 'limit') {
   if (!inventory.loaded) throw new Error('positions not loaded yet');
   const coins = inventory.positions.filter((p) => p.szi !== 0 && !isSpot(p.coin)).map((p) => p.coin);
   if (!coins.length) return void toast.error('no positions to close');
-  const held = await positionsOn(dexesOf(coins));
-  const open = coins.filter((c) => held.has(c));
-  if (!open.length) return void toast.error('no positions to close');
-  const results = await Promise.allSettled(open.map(async (c) => {
-    const szi = held.get(c)!;
-    return closePart(c, Math.abs(szi), mode === 'limit' ? await passivePx(c, szi < 0) : undefined, undefined, szi, 'Alo');
-  }));
-  const failed = open.map((c, i) => [c, results[i].status === 'rejected' ? (results[i].reason as Error)?.message || 'failed' : ''] as const).filter(([, why]) => why);
-  const sent = open.length - failed.length;
-  const head = `Close all ${mode === 'market' ? 'at market' : 'with ALO'}: ${sent} of ${open.length} sent`;
-  if (failed.length) toast.error(`${head} · failed ${failed.map(([c, why]) => `${nameOf(c)} (${readable(c, why)})`).join(', ')}`);
+  closing.n++;
+  try {
+    const held = await positionsOn(dexesOf(coins));
+    const open = coins.filter((c) => held.has(c));
+    if (!open.length) return void toast.error('no positions to close');
+    const results = await Promise.allSettled(open.map(async (c) => {
+      const szi = held.get(c)!;
+      return closePart(c, Math.abs(szi), mode === 'limit' ? await passivePx(c, szi < 0) : undefined, undefined, szi, 'Alo');
+    }));
+    const failed = open.map((c, i) => [c, results[i].status === 'rejected' ? (results[i].reason as Error)?.message || 'failed' : ''] as const).filter(([, why]) => why);
+    const sent = open.length - failed.length;
+    const head = `Close all ${mode === 'market' ? 'at market' : 'with ALO'}: ${sent} of ${open.length} sent`;
+    if (failed.length) toast.error(`${head} · failed ${failed.map(([c, why]) => `${nameOf(c)} (${readable(c, why)})`).join(', ')}`);
+  } finally {
+    closing.n--;
+  }
 }
 
 export async function setLeverage(coin: string, isCross: boolean, leverage: number) {
@@ -459,13 +468,17 @@ export function moveRefusal(o: OpenOrder, px: number): string {
 export async function moveOrder(o: OpenOrder, px: number, sz = o.sz, book?: { bid: number; ask: number }): Promise<boolean> {
   const d = movedDraft(o, px, sz, book);
   const done = grow(o.coin, d.isBuy, { oid: o.oid, cloid: o.cloid, px: o.limitPx, sz: o.sz }, d.px, d.sz);
-  const at = 'trigger' in d.type ? d.type.trigger.triggerPx : d.px;
   const what = `${side(d.isBuy)} ${d.sz || 'position'} ${nameOf(o.coin)}`;
   try {
     const [st] = await sendAction(signer(), batchModifyAction([{ oid: o.oid, order: orderWire({ ...d, asset: asset(o.coin).index, cloid: o.cloid }) }]));
     const err = st === undefined ? 'no status' : statusError(st);
     if (err) return st !== undefined && done(false), toast.error(`${what} not moved: ${readable(o.coin, err)}`, sideOf(d.isBuy)), false;
     if (typeof st === 'object' && !('error' in st)) done('resting' in st ? st.resting.oid : st.filled.oid), reprove();
+    if (typeof st === 'object' && 'resting' in st && st.resting.oid !== o.oid) {
+      // Dropping the new oid's own entry keeps the chain free of cycles.
+      movedTo.delete(st.resting.oid);
+      movedTo.set(o.oid, st.resting.oid);
+    }
     return true;
   } catch (e) {
     const unsure = unproven(e);

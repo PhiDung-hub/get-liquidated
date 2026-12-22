@@ -12,5 +12,8 @@
 /trade/*
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 
+/boot.js
+  Cache-Control: public, max-age=86400
+
 /_app/immutable/*
   Cache-Control: public, max-age=31536000, immutable

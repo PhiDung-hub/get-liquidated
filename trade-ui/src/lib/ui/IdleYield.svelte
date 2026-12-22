@@ -148,6 +148,6 @@
     h4 { color: inherit; font-weight: inherit; }
     .note { font-weight: 400; }
     section > p { padding-inline: 8px; }
-    th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+    th, td { padding: 5px 8px; border-bottom: .5px solid var(--line); }
   }
 </style>

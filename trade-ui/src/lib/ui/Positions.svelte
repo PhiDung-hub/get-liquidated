@@ -350,7 +350,8 @@
   .account-summary > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   @media (max-width: 900px) {
     .account-summary { gap: 0; padding: 12px 0 0; }
-    .account-summary > div { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+    .account-summary > div { padding: 5px 8px; border-bottom: .5px solid var(--line); }
+    .account-summary > div:last-child { border: 0; }
     .account-summary .total-label { margin: 0; }
   }
   .total-label { display: block; margin-bottom: 2px; color: var(--dim); font-weight: 400; white-space: normal; }

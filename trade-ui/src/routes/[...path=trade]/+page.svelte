@@ -557,7 +557,7 @@
   .market .pane.trades { overflow-y: auto; }
   .market[hidden], .market .pane[hidden] { display: none; }
   .positions { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 220px; background: var(--panel); }
-  .me .positions { flex: none; border-top: 1px solid var(--line); }
+  .me .positions { flex: none; border-top: .5px solid var(--line); }
   .positions.minimized { min-height: 34px; }
   .positions :global(.tabs) { height: auto; }
   .positions :global(.body) { flex: none; }

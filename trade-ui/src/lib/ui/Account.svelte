@@ -181,15 +181,15 @@
   th:not(:first-child), td:not(:first-child) { text-align: right; }
   .balances th:not(:first-child), .balances td:not(:first-child) { padding-left: 5px; }
   @media (max-width: 900px) {
-    .account-block { padding: 0; }
+    .account-block { padding: 0; border-top-width: .5px; }
     .account-block > h4:first-child { display: none; }
     .account-block > p { padding: 8px; }
     .rows, .detail-groups { gap: 12px 16px; }
     .detail-groups { margin-top: 12px; }
     .group { gap: 0; }
-    .group > :not(h4) { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+    .group > :not(h4) { padding: 5px 8px; border-bottom: .5px solid var(--line); }
     summary { padding-block: 9px; }
-    th, td { padding-block: 5px; border-bottom: 1px solid var(--line); }
+    th, td { padding-block: 5px; border-bottom: .5px solid var(--line); }
     th:first-child, td:first-child { padding-left: 8px; }
     th:last-child, td:last-child { padding-right: 8px; }
   }

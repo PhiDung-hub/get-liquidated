@@ -265,7 +265,7 @@
 {/if}
 {#if openPositions.length && (totalsOnly || (!cards.current && !rows.length))}
   <div class="totals summary-grid" class:account-summary={totalsOnly} aria-label="All open perp positions" role="group" data-testid="positions-totals">
-    {#if totalsOnly}<h4>Open position totals</h4>{/if}
+    {#if totalsOnly}<h4 data-tone="result">Open position totals</h4>{/if}
     <div><span class="total-label">Total exposure</span>{@render exposureTotal()}</div>
     <div><span class="total-label">Unrealized PnL</span>{@render pnlTotal()}</div>
     <div><span class="total-label" title="Sum of margin used by open positions">Margin used</span>{@render marginTotal()}</div>
@@ -348,6 +348,11 @@
   .account-summary { grid-template-columns: 1fr; gap: 4px; padding: 6px 8px 12px; }
   .account-summary h4 { margin: 0 0 2px; font-size: inherit; font-weight: 500; color: var(--bright); }
   .account-summary > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  @media (max-width: 900px) {
+    .account-summary { gap: 0; padding: 12px 0 0; }
+    .account-summary > div { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+    .account-summary .total-label { margin: 0; }
+  }
   .total-label { display: block; margin-bottom: 2px; color: var(--dim); font-weight: 400; white-space: normal; }
   .funding-value { min-height: 0; min-width: 0; padding: 0; background: none; white-space: nowrap; }
   .totals .funding-value { font-weight: 700; }

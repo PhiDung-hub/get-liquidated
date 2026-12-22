@@ -16,11 +16,13 @@
   const pct = (n: number) => (loaded && Number.isFinite(n) ? `${fmtNum(n * 100, 2)}%` : '—');
   const usdOf = (n: number) => (loaded ? fmtUsd(n) : '—');
   type Row = { id: string; label: string; value: string; title?: string };
+  const upnl = $derived<Row>({ id: 'inv-upnl', label: 'Unrealized PnL', value: usdOf(s.uPnl), title: 'excl. funding & fees' });
   const rows = $derived.by((): Row[] => {
     if (s.mode === 'portfolioMargin' || s.mode === 'unifiedAccount') {
       const pm = s.mode === 'portfolioMargin';
       return [
         { id: 'inv-equity', label: 'Portfolio Value', value: usdOf(s.equity) },
+        upnl,
         { id: 'inv-available', label: 'Available', value: usdOf(s.available), title: 'free USDC: total − spot hold' },
         { id: 'inv-ratio', label: pm ? 'Portfolio Margin Ratio' : 'Unified Account Ratio', value: pct(s.ratio) },
         ...(pm ? [{ id: 'inv-borrow', label: 'Borrow Cap Used', value: pct(s.borrow) }] : []),
@@ -31,14 +33,15 @@
       { id: 'inv-equity', label: 'Account Equity', value: usdOf(s.equity), title: 'Spot + Perps' },
       { id: 'inv-spot', label: 'Spot', value: fmtUsd(s.spot) },
       { id: 'inv-perps', label: 'Perps', value: usdOf(s.perps) },
+      upnl,
       { id: 'inv-available', label: 'Available', value: usdOf(s.available), title: 'free USDC plus perp withdrawable' },
       { id: 'inv-ratio', label: 'Cross Margin Ratio', value: pct(s.ratio) },
       { id: 'inv-mm', label: 'Maintenance Margin', value: usdOf(s.mm) }
     ];
   });
   const groups = $derived([
-    { title: 'Balance', rows: rows.slice(0, rows.findIndex((r) => r.id === 'inv-ratio')) },
-    { title: 'Margin', rows: rows.slice(rows.findIndex((r) => r.id === 'inv-ratio')) }
+    { title: 'Balance', tone: 'funds', rows: rows.slice(0, rows.findIndex((r) => r.id === 'inv-ratio')) },
+    { title: 'Margin', tone: 'risk', rows: rows.slice(rows.findIndex((r) => r.id === 'inv-ratio')) }
   ]);
   const whole = (n: number) => `$${fmtNum(n, 0)}`;
   const rate = (r: number) => `${(r * 100).toFixed(4)}%`;
@@ -48,7 +51,7 @@
   );
   function tone(r: Row) {
     if (!loaded) return '';
-    if (r.id === 'inv-available' && Number.isFinite(s.available)) return s.available > 0 ? 'buy' : s.available < 0 ? 'sell' : 'warn';
+    if (r.id === 'inv-upnl') return s.uPnl > 0 ? 'buy' : s.uPnl < 0 ? 'sell' : '';
     const ratio = r.id === 'inv-ratio' ? s.ratio : r.id === 'inv-borrow' ? s.borrow : NaN;
     return Number.isFinite(ratio) ? ratio >= 1 ? 'sell' : ratio >= 0.8 ? 'warn' : ratio > 0 ? 'accent' : '' : '';
   }
@@ -85,13 +88,15 @@
     <div class="rows">
       {#each groups as group (group.title)}
         <section class="wide group" aria-label={group.title}>
+          <h4 data-tone={group.tone}>{group.title}</h4>
           {#each group.rows as r (r.id)}
             {#if r.title}<abbr class="dim" title={r.title}>{r.label}</abbr>{:else}<span class="dim">{r.label}</span>{/if}
-            <span class="v {tone(r)}" data-testid={r.id} class:key={group.title === 'Margin'}>{r.value}</span>
+            <span class="v {tone(r)}" data-testid={r.id} class:key={group.title === 'Margin' || r.id === 'inv-upnl'}>{r.value}</span>
           {/each}
         </section>
       {/each}
       <section class="wide group" aria-label="Trading">
+        <h4 data-tone="access">Trading</h4>
         <span class="dim">Agent</span>
         <span class="v" class:warn={agentDays !== null && agentDays < 7}>{agentDays === null ? '—' : `${Math.floor(agentDays)}d left`}</span>
         <span class="dim">Mode</span><span class="v">{inventory.abstraction || '—'}</span>
@@ -100,9 +105,9 @@
       </section>
     </div>
 
-    {#snippet fold(title: string, n: number, body: Snippet)}
+    {#snippet fold(title: string, tone: string, n: number, body: Snippet)}
       {#if phone.current}
-        <details data-testid="fold-{title.toLowerCase()}"><summary>{title} ({n})</summary>{@render body()}</details>
+        <details data-testid="fold-{title.toLowerCase()}"><summary data-tone={tone}>{title} ({n})</summary>{@render body()}</details>
       {:else}
         <div><h4>{title}</h4>{@render body()}</div>
       {/if}
@@ -139,8 +144,8 @@
       </table>
     {/snippet}
     <div class="detail-groups">
-      {#if balances.length}{@render fold('Balances', balances.length, balanceTable)}{/if}
-      {#if exposure.length}{@render fold('Exposure', exposure.length, exposureTable)}{/if}
+      {#if balances.length}{@render fold('Balances', 'funds', balances.length, balanceTable)}{/if}
+      {#if exposure.length}{@render fold('Exposure', 'risk', exposure.length, exposureTable)}{/if}
       <IdleYield />
     </div>
   {/if}
@@ -161,7 +166,7 @@
   .detail-groups > * { min-width: 0; }
   .detail-groups h4 { margin-top: 0; }
   .group { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-content: start; gap: 3px 8px; }
-  .group::before { content: attr(aria-label); grid-column: 1 / -1; padding-bottom: 3px; margin-bottom: 2px; border-bottom: 1px solid var(--line); color: var(--bright); font-weight: 500; }
+  .group h4 { grid-column: 1 / -1; padding-bottom: 3px; margin: 0 0 2px; border-bottom: 1px solid var(--line); }
   .v { text-align: right; white-space: nowrap; }
   .key { color: var(--bright); font-weight: 600; }
   .key.buy { color: var(--buy-text); }
@@ -175,5 +180,18 @@
   th:first-child, td:first-child { width: 100%; min-width: 5ch; max-width: 0; padding-left: 0; overflow: hidden; text-overflow: ellipsis; }
   th:not(:first-child), td:not(:first-child) { text-align: right; }
   .balances th:not(:first-child), .balances td:not(:first-child) { padding-left: 5px; }
-  @media (max-width: 900px) { summary { margin: 6px 0 0; padding: 8px 0; } }
+  @media (max-width: 900px) {
+    .account-block { padding: 0; }
+    .account-block > h4:first-child { display: none; }
+    .account-block > p { padding: 8px; }
+    .rows, .detail-groups { gap: 12px 16px; }
+    .detail-groups { margin-top: 12px; }
+    .group { gap: 0; }
+    .group > :not(h4) { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+    summary { padding-block: 9px; }
+    th, td { padding-block: 5px; border-bottom: 1px solid var(--line); }
+    th:first-child, td:first-child { padding-left: 8px; }
+    th:last-child, td:last-child { padding-right: 8px; }
+  }
+  @media (max-width: 359px) { .balances th:last-child { white-space: normal; } }
 </style>

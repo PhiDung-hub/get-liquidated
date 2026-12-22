@@ -567,7 +567,8 @@
   .mobile-trade { flex: none; display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); gap: 1px; }
   .trade-book { display: flex; flex-direction: column; contain: size; overflow: hidden; }
   .me { flex: 1 0 auto; }
-  .devices { padding: 12px 10px; border-top: 1px solid var(--line); }
+  .devices { padding: 0 8px 12px; }
+  .devices :global([data-tone]) { margin-inline: -8px; }
   .tabbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line); }
   .tabbar button { height: 48px; }
   .app.zen { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }

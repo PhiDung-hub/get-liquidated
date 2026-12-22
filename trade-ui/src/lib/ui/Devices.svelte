@@ -56,7 +56,7 @@
 <svelte:document onvisibilitychange={() => document.visibilityState === 'visible' && refresh()} />
 
 <div class="devices" data-testid="devices-list">
-  <h4>Devices</h4>
+  <h4 data-tone="access">Devices</h4>
   {#if error}<p class="sell" data-testid="devices-error">{error}</p>{/if}
   {#if !rows.length && !error}<p class="dim" data-testid="devices-empty">No devices from this app are approved for this account.</p>{/if}
   <ul>

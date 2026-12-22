@@ -154,7 +154,7 @@ export function summary() {
   const equity = mode === null ? NaN : mode === 'standard' ? spot + perps : spot;
   const grossExposure = positionsReady ? inventory.positions.reduce((total, p) => total + (p.szi !== 0 ? Math.abs(p.positionValue) : 0), 0) : NaN;
   const free = inventory.spotLoaded ? freeOf('USDC') : NaN;
-  const base = { mode, spot, perps, equity, grossExposure, leverage: fractionOfEquity(grossExposure, equity), mm: scaled((s) => s.crossMmu) };
+  const base = { mode, spot, perps, equity, grossExposure, leverage: fractionOfEquity(grossExposure, equity), uPnl: positionsReady ? inventory.positions.reduce((t, p) => t + p.uPnl, 0) : NaN, mm: scaled((s) => s.crossMmu) };
   if (mode === null || mode === 'standard') {
     const cross = scaled((s) => s.crossValue) + 1e-8;
     const available = free + scaled((s) => s.withdrawable);

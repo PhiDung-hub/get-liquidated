@@ -107,7 +107,7 @@
 </script>
 
 <section bind:this={root} data-testid="idle-yield" aria-label="Idle-asset yield">
-  <header>
+  <header data-tone="yield">
     <h4>Idle-asset yield</h4>
     {#if rateAt}<p class="dim note" data-testid="idle-yield-updated" title="Hyperliquid native lending supply rates">Updated <time datetime={new Date(rateAt).toISOString()}>{new Date(rateAt).toLocaleTimeString()}</time></p>{/if}
   </header>
@@ -144,4 +144,10 @@
   abbr { text-decoration: underline dotted var(--dim); text-underline-offset: 3px; }
   .note { margin: 0; font-size: max(8px, calc(var(--fs) * 0.917)); }
   .warn { color: var(--warn); overflow-wrap: anywhere; }
+  @media (max-width: 900px) {
+    h4 { color: inherit; font-weight: inherit; }
+    .note { font-weight: 400; }
+    section > p { padding-inline: 8px; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  }
 </style>

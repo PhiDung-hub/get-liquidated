@@ -33,8 +33,6 @@
   const sizeText = (o: OpenOrder) => (whole(o) ? 'Whole position' : `${fmtSz(o.sz, dec(o.coin))}${o.sz !== o.origSz ? ` / ${fmtSz(o.origSz, dec(o.coin))}` : ''}`);
   const triggerOf = (o: OpenOrder) => (isTrailing(o) ? o.triggerCondition || '—' : o.isTrigger ? px(o.coin, o.triggerPx) : '—');
   const marginText = (margin: OrderMargin) => margin.value !== null ? fmtIn(margin.value, margin.quote) : margin.kind === 'spot' ? 'N/A' : margin.kind === 'conditional' ? 'Not reserved' : '—';
-  let cardWidth = $state(0);
-  const fullDetails = $derived(cardWidth >= 600);
   const sorter = new Sorter<OpenOrder>([
     { key: 'time', label: 'Time (UTC)', value: (o) => o.timestamp },
     { key: 'coin', label: 'Coin', value: (o) => nameOf(o.coin) },
@@ -61,8 +59,8 @@
   const allOpen = $derived(list.every((o) => expanded.has(foldKey(o))));
   const toggleAll = () => (allOpen ? expanded.clear() : list.forEach((o) => expanded.add(foldKey(o))));
   $effect(() => {
-    cardFold.open = fullDetails || allOpen;
-    cardFold.run = cards.current && !fullDetails && list.length > 1 ? toggleAll : null;
+    cardFold.open = allOpen;
+    cardFold.run = cards.current && list.length > 1 ? toggleAll : null;
     return () => void (cardFold.run = null);
   });
   const chaseList = $derived(chases.list.filter(matches).reverse());
@@ -115,17 +113,17 @@
 {#if !list.length}
   <p class="dim" data-testid="account-empty">{viewAddress() && !openOrders.loaded ? 'Loading orders…' : openOrders.list.length ? 'No open orders match the filter.' : 'No open orders.'}</p>
 {:else if cards.current}
-  <div class="cards trading-rows" bind:clientWidth={cardWidth}>
+  <div class="cards trading-rows">
     {#each list as o (o.oid)}
-      {@const open = fullDetails || expanded.has(foldKey(o))}
+      {@const open = expanded.has(foldKey(o))}
       {@const trigger = o.isTrigger || isTrailing(o)}
       {@const margin = orderMargin(o)}
       {@const time = fmtTime(o.timestamp)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="card" class:open data-testid="order-row" data-oid={o.oid} onclick={(e) => !fullDetails && !(e.target as Element).closest('button, [data-help], abbr') && toggle(o)}>
+      <div class="card" class:open data-testid="order-row" data-oid={o.oid} onclick={(e) => !(e.target as Element).closest('button, [data-help], abbr') && toggle(o)}>
         <div class="head">
           <span><Coin coin={o.coin} /> <b class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{dirOf(o)}</b> <span class="dim">{cardType(o)}</span></span>
-          <span class="time"><span class="num" class:dim={cardSort.orders === 'time'} title="{time} UTC" data-testid="order-value">{cardSort.orders === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span>{#if !fullDetails} <button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), toggle(o), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button>{/if}</span>
+          <span class="time"><span class="num" class:dim={cardSort.orders === 'time'} title="{time} UTC" data-testid="order-value">{cardSort.orders === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span><button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), toggle(o), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
         </div>
         {#if open}
           <div class="order-fields">
@@ -182,8 +180,8 @@
   .head { min-height: 24px; }
   .head > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .cards.trading-rows > div.card { gap: 2px; padding-block: 2px; -webkit-tap-highlight-color: transparent; }
+  .card[data-oid] { cursor: pointer; }
   .card[data-oid]:not(.open) { flex-flow: row wrap; align-items: center; gap: 0 12px; }
-  .card[data-oid]:has(.chevron) { cursor: pointer; }
   .card:not(.open) .head { flex-basis: 100%; }
   .sub { flex: 1 1 0; min-width: min(100%, 9em); color: var(--bright); }
   .sub, .order-fields .label { font-size: max(10px, calc(var(--fs) * 0.857)); }

@@ -14,33 +14,26 @@
   const loaded = $derived(inventory.loaded);
   const s = $derived(summary());
   const pct = (n: number) => (loaded && Number.isFinite(n) ? `${fmtNum(n * 100, 2)}%` : '—');
-  const lev = (n: number) => (loaded && Number.isFinite(n) ? `${fmtNum(n, 2)}×` : '—');
   const usdOf = (n: number) => (loaded ? fmtUsd(n) : '—');
-  type Row = { id: string; label: string; value: string; title?: string; pnl?: boolean };
-  const upnl = $derived<Row>({ id: 'inv-upnl', label: 'Unrealized PnL', value: usdOf(s.uPnl), title: 'excl. funding & fees', pnl: true });
-  const leverage = $derived<Row>({ id: 'inv-leverage', label: 'Account Leverage', value: lev(s.leverage), title: 'Total open perp exposure divided by current portfolio value.' });
+  type Row = { id: string; label: string; value: string; title?: string };
   const rows = $derived.by((): Row[] => {
     if (s.mode === 'portfolioMargin' || s.mode === 'unifiedAccount') {
       const pm = s.mode === 'portfolioMargin';
       return [
         { id: 'inv-equity', label: 'Portfolio Value', value: usdOf(s.equity) },
-        upnl,
+        { id: 'inv-available', label: 'Available', value: usdOf(s.available), title: 'free USDC: total − spot hold' },
         { id: 'inv-ratio', label: pm ? 'Portfolio Margin Ratio' : 'Unified Account Ratio', value: pct(s.ratio) },
         ...(pm ? [{ id: 'inv-borrow', label: 'Borrow Cap Used', value: pct(s.borrow) }] : []),
-        { id: 'inv-mm', label: 'Perps Maintenance Margin', value: usdOf(s.mm) },
-        leverage,
-        { id: 'inv-available', label: 'Available', value: usdOf(s.available), title: 'free USDC: total − spot hold' }
+        { id: 'inv-mm', label: 'Perps Maintenance Margin', value: usdOf(s.mm) }
       ];
     }
     return [
       { id: 'inv-equity', label: 'Account Equity', value: usdOf(s.equity), title: 'Spot + Perps' },
       { id: 'inv-spot', label: 'Spot', value: fmtUsd(s.spot) },
       { id: 'inv-perps', label: 'Perps', value: usdOf(s.perps) },
-      upnl,
+      { id: 'inv-available', label: 'Available', value: usdOf(s.available), title: 'free USDC plus perp withdrawable' },
       { id: 'inv-ratio', label: 'Cross Margin Ratio', value: pct(s.ratio) },
-      { id: 'inv-mm', label: 'Maintenance Margin', value: usdOf(s.mm) },
-      leverage,
-      { id: 'inv-available', label: 'Available', value: usdOf(s.available), title: 'free USDC plus perp withdrawable' }
+      { id: 'inv-mm', label: 'Maintenance Margin', value: usdOf(s.mm) }
     ];
   });
   const groups = $derived([
@@ -55,7 +48,6 @@
   );
   function tone(r: Row) {
     if (!loaded) return '';
-    if (r.pnl) return Number.isFinite(s.uPnl) ? s.uPnl < 0 ? 'sell' : 'buy' : '';
     if (r.id === 'inv-available' && Number.isFinite(s.available)) return s.available > 0 ? 'buy' : s.available < 0 ? 'sell' : 'warn';
     const ratio = r.id === 'inv-ratio' ? s.ratio : r.id === 'inv-borrow' ? s.borrow : NaN;
     return Number.isFinite(ratio) ? ratio >= 1 ? 'sell' : ratio >= 0.8 ? 'warn' : ratio > 0 ? 'accent' : '' : '';
@@ -97,7 +89,6 @@
             {#if r.title}<abbr class="dim" title={r.title}>{r.label}</abbr>{:else}<span class="dim">{r.label}</span>{/if}
             <span class="v {tone(r)}" data-testid={r.id} class:key={group.title === 'Margin'}>{r.value}</span>
           {/each}
-          {#if group.title === 'Margin'}<span class="dim">Margin Used</span><span class="v key" class:warn={loaded && inventory.marginUsed > 0} data-testid="inv-used">{loaded ? fmtUsd(inventory.marginUsed) : '—'}</span>{/if}
         </section>
       {/each}
       <section class="wide group" aria-label="Trading">

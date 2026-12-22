@@ -7,14 +7,14 @@ export interface Position {
 }
 export interface Balance { coin: string; total: number; hold: number; spotHold: number | null; supplied: number }
 export interface DexState {
-  dex: string; accountValue: number; marginUsed: number; withdrawable: number;
+  dex: string; accountValue: number; withdrawable: number;
   crossValue: number; crossMmu: number; isolatedMargin: number;
 }
 type Mode = 'portfolioMargin' | 'unifiedAccount' | 'standard';
 
 export const inventory = $state({
   positions: [] as Position[], balances: [] as Balance[], dexStates: [] as DexState[], broken: [] as string[],
-  accountValue: 0, marginUsed: 0, pmRatio: 0, borrowRatio: 0,
+  accountValue: 0, pmRatio: 0, borrowRatio: 0,
   abstraction: '', rate: null as { used: number; cap: number } | null, loaded: false, spotLoaded: false,
   /** spotState pushes so far; what a feed showed before push n is in every push from n on. */
   spotPushes: 0,
@@ -33,7 +33,7 @@ const position = (dex: string, p: any): Position => ({
 function parseDex(dex: string, s: any) {
   const positions = arr<any>(s.assetPositions, 'assetPositions').map((ap) => position(dex, ap.position));
   const state: DexState = {
-    dex, accountValue: num(s.marginSummary.accountValue, 'accountValue'), marginUsed: num(s.marginSummary.totalMarginUsed, 'totalMarginUsed'),
+    dex, accountValue: num(s.marginSummary.accountValue, 'accountValue'),
     withdrawable: num(s.withdrawable, 'withdrawable'), crossValue: num(s.crossMarginSummary?.accountValue ?? 0, 'crossAccountValue'),
     crossMmu: num(s.crossMaintenanceMarginUsed ?? 0, 'crossMaintenanceMarginUsed'),
     isolatedMargin: positions.reduce((t, p) => (p.leverage.type === 'isolated' ? t + p.marginUsed : t), 0)
@@ -72,7 +72,7 @@ export function applyClearinghouse(d: any) {
   }
   const sum = (f: (s: DexState) => number) => dexStates.reduce((t, s) => t + f(s), 0);
   Object.assign(inventory, {
-    positions, dexStates, broken, accountValue: sum((s) => s.accountValue), marginUsed: sum((s) => s.marginUsed), loaded: true
+    positions, dexStates, broken, accountValue: sum((s) => s.accountValue), loaded: true
   });
   fed();
 }
@@ -154,7 +154,7 @@ export function summary() {
   const equity = mode === null ? NaN : mode === 'standard' ? spot + perps : spot;
   const grossExposure = positionsReady ? inventory.positions.reduce((total, p) => total + (p.szi !== 0 ? Math.abs(p.positionValue) : 0), 0) : NaN;
   const free = inventory.spotLoaded ? freeOf('USDC') : NaN;
-  const base = { mode, spot, perps, equity, grossExposure, leverage: fractionOfEquity(grossExposure, equity), uPnl: inventory.positions.reduce((t, p) => t + p.uPnl, 0), mm: scaled((s) => s.crossMmu) };
+  const base = { mode, spot, perps, equity, grossExposure, leverage: fractionOfEquity(grossExposure, equity), mm: scaled((s) => s.crossMmu) };
   if (mode === null || mode === 'standard') {
     const cross = scaled((s) => s.crossValue) + 1e-8;
     const available = free + scaled((s) => s.withdrawable);

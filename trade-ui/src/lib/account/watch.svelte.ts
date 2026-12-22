@@ -33,7 +33,7 @@ async function pollRate(user: string) {
 
 function resetAccount() {
   Object.assign(inventory, {
-    positions: [], balances: [], dexStates: [], broken: [], accountValue: 0, marginUsed: 0, pmRatio: 0,
+    positions: [], balances: [], dexStates: [], broken: [], accountValue: 0, pmRatio: 0,
     borrowRatio: 0, abstraction: '', rate: null, loaded: false, spotLoaded: false, unnamedAgent: null
   });
   resetOrders();

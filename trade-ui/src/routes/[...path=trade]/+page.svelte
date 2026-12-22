@@ -446,7 +446,7 @@
         </div></div>
         <div class="account-summary" class:minimized={tall && settings.display.minimized.account} hidden={settings.display.minimized.trade && !tall}>
           {#if tall}<button class="account-heading" data-testid="minimize-account" aria-expanded={!settings.display.minimized.account} onclick={() => { settings.display.minimized.account = !settings.display.minimized.account; persist(); }}><span>Account</span><span>{settings.display.minimized.account ? '+' : '−'}</span></button>{:else}<div class="account-heading">Account</div>{/if}
-          <div class="summary-body" hidden={tall && settings.display.minimized.account} {@attach fitSummary}><Account /></div>
+          <div class="summary-body" hidden={tall && settings.display.minimized.account} {@attach fitSummary}><Account />{#if viewAddress() && (cards.current || isSpot(market.coin))}<Positions totalsOnly />{/if}</div>
         </div>
         {#if !tall && !min.trade}<Divider axis="y" label="Resize trade and account" value={lay.sidebarTrade} style="top: {sidebarTradeH - 3}px; right: 0" start={begin} move={(d) => resize({ sidebarTrade: from.sidebarTrade + d })} end={persist} reset={() => reset('sidebarTrade')} />{/if}
       </section>

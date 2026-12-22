@@ -1,7 +1,6 @@
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import adapter from '@sveltejs/adapter-static';
-import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 
 const git = (/** @type {string} */ cmd) => execSync(`git ${cmd}`, { encoding: 'utf8', cwd: new URL('.', import.meta.url) }).trim();
 const release = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
@@ -43,7 +42,6 @@ const HL = ['https://api.hyperliquid.xyz', 'wss://api.hyperliquid.xyz', 'https:/
 
 /** @type {import('@sveltejs/kit').Config} */
 export default {
-  preprocess: vitePreprocess(),
   kit: {
     adapter: stableStatic,
     paths: { relative: false },

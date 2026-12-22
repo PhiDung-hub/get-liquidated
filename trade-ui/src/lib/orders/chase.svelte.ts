@@ -1,8 +1,9 @@
 import { batchModifyAction, cancelByCloidAction, orderWire } from '$lib/exchange/actions';
 import { ExchangeError, sendAction, statusError, unproven, type Signer, type Status } from '$lib/exchange/send';
-import { applyStatuses, entryOf, ledger, markOwnCancel, newCloid, unsettled, waitAck } from '$lib/exchange/ledger.svelte';
+import { applyOrderUpdate, applyStatuses, entryOf, ledger, markOwnCancel, newCloid, unsettled, waitAck } from '$lib/exchange/ledger.svelte';
 import { signer, viewAddress } from '$lib/session/session.svelte';
 import { orderInfo } from '$lib/transport/info';
+import { socket } from '$lib/transport/ws.svelte';
 import { asset, nameOf } from '$lib/market/meta.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo, watchBbo } from '$lib/market/book.svelte';
@@ -12,7 +13,7 @@ import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { MIN_NOTIONAL, roundPx, roundSz, tickSize } from '$lib/signing/wire';
 import { settings } from '$lib/settings/settings.svelte';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
-import { BENIGN_CANCEL, aggressorRef, cancelFailure, cancelOrders, freshRef, minLabel, place, spotGrowth, validate } from './execute';
+import { BENIGN_CANCEL, aggressorRef, cancelFailure, cancelOrders, freshRef, minLabel, moved, place, spotGrowth, validate } from './execute';
 import { grow, reprove, unshown } from '$lib/account/spotPending';
 import { limitDraft } from './limit';
 import { marketDraft } from './market';
@@ -28,8 +29,9 @@ export interface Chase {
   cleared?: boolean;
 }
 type Book = { bid: number; ask: number };
-type OrderState = { status: string; sz: number; px: number; oid: number };
-type Runtime = { offs: (() => void)[]; op: Promise<unknown> | null; lastModify: number; last: Book; timer?: ReturnType<typeof setTimeout> };
+type OrderState = { status: string; sz: number; origSz: number; px: number; oid: number };
+/** `net` is the socket's reconnect count when the order was last read; `reading` while `op` is that read, which changes no order. */
+type Runtime = { offs: (() => void)[]; op: Promise<unknown> | null; reading?: boolean; lastModify: number; last: Book; net: number; timer?: ReturnType<typeof setTimeout> };
 
 export const chases = $state({ list: [] as Chase[] });
 // The chase runtime and the ledger live in memory, so a reload or account switch would orphan their orders. A stale entry is no longer checked, so it no longer blocks.
@@ -69,7 +71,7 @@ async function orderState(oid: string | number): Promise<OrderState | null> {
   const r = await orderInfo<any>({ type: 'orderStatus', user: viewAddress(), oid }).catch(() => null);
   if (r?.status !== 'order') return null;
   const o = r.order.order;
-  return { status: String(r.order.status), sz: Number(o.sz), px: Number(o.limitPx), oid: Number(o.oid) };
+  return { status: String(r.order.status), sz: Number(o.sz), origSz: Number(o.origSz), px: Number(o.limitPx), oid: Number(o.oid) };
 }
 
 /** By cloid first, which also finds an order a timed-out modify created. A closed record for some other oid is checked against the oid we last chased, so a stale record never leads to a second live order. */
@@ -115,7 +117,7 @@ export async function startChase(p: { coin: string; isBuy: boolean; sz: number; 
     deadline: p.timeoutSec > 0 ? Date.now() + p.timeoutSec * 1000 : null, cloid: '', oids: [], filled: 0, px: 0, state: 'chasing', reason: ''
   }];
   const c = chases.list[chases.list.length - 1];
-  const rt: Runtime = { offs: [], op: null, lastModify: Date.now(), last: { bid: 0, ask: 0 } };
+  const rt: Runtime = { offs: [], op: null, lastModify: Date.now(), last: { bid: 0, ask: 0 }, net: socket.reconnects };
   runtime.set(c.id, rt);
   const op = firstPlacement(c, rt);
   rt.op = op;
@@ -144,15 +146,22 @@ async function firstPlacement(c: Chase, rt: Runtime): Promise<string> {
 function watch(c: Chase, rt: Runtime) {
   rt.offs.push(() => clearTimeout(rt.timer));
   rt.offs.push(watchBbo(c.coin, (x) => ((rt.last = x), onBbo(c, rt))));
-  rt.offs.push(fillEvents.on(() => onFills(c)));
   if (c.deadline) {
-    const t = setTimeout(() => void stopChase(c.id, 'timeout'), c.deadline - Date.now());
+    const t = setTimeout(() => expire(c), c.deadline - Date.now());
     rt.offs.push(() => clearTimeout(t));
   }
   const onHidden = () => void (document.hidden && stopChase(c.id, 'tab hidden'));
   document.addEventListener('visibilitychange', onHidden);
   rt.offs.push(() => document.removeEventListener('visibilitychange', onHidden));
   onHidden();
+  // The book moved on while the first order was being acknowledged, and only a further change is pushed.
+  if (c.coin === market.coin && bbo.bid > 0 && bbo.ask > 0) (rt.last = { bid: bbo.bid, ask: bbo.ask }), onBbo(c, rt);
+}
+
+/** Timers stop while the computer sleeps, and a market leg must not go out hours late at whatever the price is by then. */
+function expire(c: Chase) {
+  const asleep = Date.now() - c.deadline! > 5000;
+  void stopChase(c.id, !asleep ? 'timeout' : `timed out while asleep${c.onStop === 'market' ? ', market leg skipped' : ''}`);
 }
 
 /** HL pushes bbo only on change: a move swallowed by the throttle or an in-flight modify is re-checked from rt.last, not left waiting for a push. */
@@ -167,9 +176,21 @@ function cancelledElsewhere(c: Chase) {
   return e?.state === 'canceled' && e.oid !== undefined && e.oid === c.oids.at(-1);
 }
 
+/** HL never replays an order update missed while the socket was down, so the order is read once after a reconnect. */
+function reread(c: Chase, rt: Runtime) {
+  if (rt.op) return;
+  rt.net = socket.reconnects;
+  rt.reading = true;
+  rt.op = chasedOrder(c)
+    .then((o) => o && applyOrderUpdate(c.cloid, o.status, o.oid, o))
+    .finally(() => ((rt.op = null), (rt.reading = false), onBbo(c, rt)));
+}
+
 function onBbo(c: Chase, rt: Runtime) {
   const target = best(c, rt.last);
   if (c.state !== 'chasing' || !(target > 0)) return;
+  if (c.deadline && Date.now() >= c.deadline) return expire(c);
+  if (rt.net !== socket.reconnects) return reread(c, rt);
   if (beyondCap(c, target)) return void stopChase(c.id, 'cap');
   if (rt.op) return;
   if (cancelledElsewhere(c)) return void stopChase(c.id, 'cancelled elsewhere');
@@ -202,7 +223,7 @@ async function modify(c: Chase, rt: Runtime, px: number) {
   const done = grow(c.coin, c.isBuy, { cloid: c.cloid, oid: c.oids.at(-1), px: c.px, sz }, px, sz);
   try {
     const [st] = await sendAction(s, batchModifyAction([{ oid: c.cloid, order: wire }]));
-    if (typeof st === 'object' && 'resting' in st) return void (done(st.resting.oid), reprove(), (c.px = px), c.oids.push(st.resting.oid));
+    if (typeof st === 'object' && 'resting' in st) return void (done(st.resting.oid), reprove(), adopt(c, { px, oid: st.resting.oid }));
     if (typeof st === 'object' && 'filled' in st) return void (done(st.filled.oid), reprove(), stopChase(c.id, 'filled'));
     const err = statusError(st);
     if (err) done(false);
@@ -214,7 +235,7 @@ async function modify(c: Chase, rt: Runtime, px: number) {
   }
 }
 
-const adopt = (c: Chase, o: OrderState) => void ((c.px = o.px), c.oids.includes(o.oid) || c.oids.push(o.oid));
+const adopt = (c: Chase, o: Pick<OrderState, 'px' | 'oid'>) => void (moved(c.oids.at(-1), o.oid), (c.px = o.px), c.oids.includes(o.oid) || c.oids.push(o.oid));
 
 /** After a definite rejection the modify placed nothing new, but its cancel half may have run. Ask, never resend blind. */
 async function resync(c: Chase, rt: Runtime, why: string) {
@@ -222,6 +243,7 @@ async function resync(c: Chase, rt: Runtime, why: string) {
   if (!o) return void stopChase(c.id, `lost track of order: ${why}`);
   if (o.status === 'filled') return void stopChase(c.id, 'filled');
   if (o.status === 'open') return adopt(c, o);
+  if (/cannot modify/i.test(why)) return void stopChase(c.id, 'cancelled elsewhere');
   if (c.state === 'chasing') await replace(c, rt, why, o.sz);
 }
 
@@ -249,6 +271,8 @@ function onFills(c: Chase) {
   c.filled = filledOf(c);
   if (c.state === 'chasing' && remaining(c) <= 0) void stopChase(c.id, 'filled');
 }
+// Stopped ones too: the fill can come after the update that stopped the chase.
+fillEvents.on(() => chases.list.forEach(onFills));
 
 const named = (c: Chase) => `chase ${c.isBuy ? 'buy' : 'sell'} ${nameOf(c.coin)}`;
 
@@ -283,6 +307,7 @@ async function marketRest(c: Chase) {
   early?.catch(() => {});
   const o = cleared ? await chasedOrder(c) : null;
   if (!o || o.status === 'open') return toast.error(`${named(c)}: cancel not confirmed, market leg skipped`, sideOf(c.isBuy));
+  if (o.status !== 'filled' && !c.cleared) return toast.error(`${named(c)}: order was already cancelled, market leg skipped`, sideOf(c.isBuy));
   const sz = o.status === 'filled' ? 0 : Math.min(remaining(c), o.sz);
   if (!(sz > 0)) return;
   const ref = await (early ?? aggressorRef(c.coin, c.isBuy));
@@ -312,7 +337,7 @@ export function stopChase(id: string, reason: string, abort = false): Promise<vo
 
 async function cleanup(c: Chase, rt: Runtime | undefined, reason: string) {
   // Let an in-flight placement or modify land first, so c.cloid names the order that is actually live.
-  await rt?.op?.catch(() => {});
+  if (!(rt?.reading && CANCELS.has(reason))) await rt?.op?.catch(() => {});
   if (reason !== 'filled' && reason !== 'cancelled') toast.error(`${named(c)} stopped: ${reason}`, sideOf(c.isBuy));
   // A reprice sized before a partial fill showed can leave the excess resting after the chase has filled.
   const left = reason === 'filled' && openOrders.list.find((o) => o.cloid === c.cloid);

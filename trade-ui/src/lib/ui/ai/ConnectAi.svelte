@@ -104,7 +104,7 @@
       <li>
         <details>
           <summary>Optional: share chart context</summary>
-          <p class="dim">Turn on “Share chart context” in this panel for chart-aware guidance. Off clears the snapshot.</p>
+          <p class="dim">Turn on “Share chart context” under ⚙ in the Co-pilot for chart-aware guidance. Off clears the snapshot.</p>
         </details>
       </li>
       <li>

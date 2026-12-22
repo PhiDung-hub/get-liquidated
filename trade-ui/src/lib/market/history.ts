@@ -11,7 +11,9 @@ const isBar = (b: HistBar) => typeof b?.t === 'number' && nul(b.buy) && nul(b.se
 export async function loadHistory(coin: string, interval: Interval, start: number, ctl: AbortController): Promise<Hist> {
   const calendar = dailySource(interval);
   const since = barOffset(snapshotFrom(interval, start), MS[interval], -1);
-  const from = calendar ? Math.max(since, Math.floor(start / MS['1d']) * MS['1d'] - 4999 * MS['1d']) : since;
+  // The collector takes at most 8 days below 1h, counted from the start of the first bar.
+  const oldest = MS[interval] < MS['1h'] ? start - 8 * MS['1d'] + MS[interval] : 0;
+  const from = calendar ? Math.max(since, Math.floor(start / MS['1d']) * MS['1d'] - 4999 * MS['1d']) : Math.max(since, oldest);
   const q = new URLSearchParams({ coin, interval: calendar ? '1d' : interval, from: String(from), to: String(Math.floor(start / 6e4) * 6e4) });
   const timer = setTimeout(() => ctl.abort(), 8_000);
   try {

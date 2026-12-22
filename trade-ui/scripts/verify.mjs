@@ -8,9 +8,9 @@ import { join, relative, sep } from 'node:path';
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 const walk = (dir) => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
-// _headers configures Cloudflare and is never served; manifest.json cannot hold its own hash, so it is compared as a whole instead.
+// _headers and _redirects configure Cloudflare and are never served; manifest.json cannot hold its own hash, so it is compared as a whole instead.
 const MANIFEST = 'manifest.json';
-const NOT_LISTED = new Set(['_headers', MANIFEST]);
+const NOT_LISTED = new Set(['_headers', '_redirects', MANIFEST]);
 const print = (manifest) => `${JSON.stringify(manifest, null, 1)}\n`;
 
 function manifestOf(dir) {
@@ -51,6 +51,9 @@ async function verify(site, want) {
     const got = await Promise.all(paths.slice(i, i + 8).map(async (p) => ({ p, ...(await fetchHash(site, p).catch((e) => ({ status: String(e) }))) })));
     for (const g of got) if (g.hash !== want.files[g.p]) bad.push(g);
   }
+  // Served as the page instead, a browser would keep it as that script for a year.
+  const missing = await fetchHash(site, `_app/immutable/missing-${Date.now()}.js`).catch((e) => ({ status: String(e) }));
+  if (missing.status !== 404) bad.push({ p: 'a file no build has (must be HTTP 404)', status: missing.status });
   for (const b of bad) console.error(`✗ ${b.p}: ${b.hash ? `sha256 ${b.hash} ≠ ${want.files[b.p] ?? digest}` : `HTTP ${b.status}`}`);
   console.log(bad.length ? `✗ ${bad.length} of ${paths.length} files differ from ${want.version}` : `✓ ${site} serves ${want.version}: all ${paths.length} files match byte for byte, manifest.json sha256 ${digest}`);
   return !bad.length;

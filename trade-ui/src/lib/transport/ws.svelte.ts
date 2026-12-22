@@ -23,6 +23,7 @@ const RECONNECT_MIN_MS = 2000;
 const STABLE_MS = 10_000;
 const PING_MS = 5000;
 const DEAD_MS = 10_000;
+const CONNECT_MS = 15_000;
 const WAKE_MS = 2000;
 const HOLD_MIN_MS = 2000;
 const HOLD_MAX_MS = 60_000;
@@ -45,12 +46,13 @@ function matches(sub: Sub, channel: string, data: any): boolean {
   return sub.interval === undefined || data?.i === undefined || data.i === sub.interval;
 }
 
-/** The socket static/boot.js opened at page load, taken once, when it is for this endpoint and not closing. */
-function early(url: string): WebSocket | null {
-  const ws = globalThis.window?.__hlSocket;
-  if (!ws) return null;
+/** The socket static/boot.js opened at page load, for the first connection only: by a later one it may have died unseen. */
+function early(url: string, first: boolean): WebSocket | null {
+  if (!globalThis.window) return null;
+  const ws = window.__hlSocket;
   window.__hlSocket = undefined;
-  if (ws.url === url && ws.readyState <= WebSocket.OPEN) return ws;
+  if (!ws) return null;
+  if (first && ws.url === url && ws.readyState <= WebSocket.OPEN) return ws;
   ws.close();
   return null;
 }
@@ -89,9 +91,11 @@ export class Socket {
     this.wanted = true;
     if (this.ws) return;
     this.state = 'connecting';
+    const ws = early(this.url, !this.attemptAt) ?? new WebSocket(this.url);
     this.attemptAt = performance.now();
-    const ws = early(this.url) ?? new WebSocket(this.url);
     this.ws = ws;
+    // Browsers give a stalled handshake minutes, and the heartbeat only starts once it is open.
+    setTimeout(() => this.ws === ws && !this.up && this.drop(), CONNECT_MS);
     ws.onopen = () => this.onOpen();
     ws.onmessage = (e) => this.onMessage(String(e.data));
     ws.onclose = () => this.onClose();
@@ -114,7 +118,8 @@ export class Socket {
     const key = subKey(sub);
     let entry = this.subs.get(key);
     if (!entry) {
-      entry = { sub, handlers: new Set(), acks: new Set(), fails: new Set(), unacked: this.up };
+      // Not `up`: it reads `state`, so an effect that subscribes would run again on every socket change.
+      entry = { sub, handlers: new Set(), acks: new Set(), fails: new Set(), unacked: this.ws?.readyState === WebSocket.OPEN };
       this.subs.set(key, entry);
       this.send({ method: 'subscribe', subscription: sub });
     }

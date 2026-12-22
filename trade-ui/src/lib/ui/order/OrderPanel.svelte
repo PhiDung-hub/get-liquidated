@@ -143,7 +143,7 @@
     if (!spot && !showTpsl) untrack(() => (ticket.tpsl = false));
   });
   $effect(() => {
-    void [coin, ticket.kind, ticket.isBuy, ticket.size, ticket.px, ticket.trigger, ticket.tp, ticket.sl, ticket.scaleCount, ticket.scaleSkew];
+    void [coin, JSON.stringify(ticket), ...ticketText()];
     untrack(() => (placing.error = ''));
   });
   // Reading coin makes a coin switch re-seed the distance too; it stays per order and is never saved.
@@ -169,7 +169,7 @@
       : sz > 0 && maxSz > 0 ? Math.min(100, Math.round((sz / maxSz) * 100)) : 0
   );
   const sizeShown = $derived.by(() => {
-    if (ticket.unit === unit) return sizeText.trim() && Number(sizeText) === ticket.size ? sizeText : ticket.size ? String(ticket.size) : '';
+    if (ticket.unit === unit) return sizeText.trim() && (Number(sizeText) || 0) === ticket.size ? sizeText : ticket.size ? String(ticket.size) : '';
     if (!(sz > 0)) return '';
     const shown = unit === 'coin' ? sz : tryOr(() => convertSize(coin, sz, 'usd'), 0);
     return shown > 0 ? String(shown) : '';
@@ -404,7 +404,8 @@
 {#snippet leg(k: Leg, label: string, short: string, aria: string, gainLabel: string, gainAria: string, placeholder: string)}
   <div class="two leg">
     <Field {label} {short} bind:value={() => ticket[k], (v) => (ticket[k] = v)} cut={typePx} ariaLabel={aria} {placeholder} />
-    <Field label={gainLabel} bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} ariaLabel={gainAria} placeholder={gainLabel}>
+    <!-- The blank short label leaves the placeholder to name a box too narrow for the label. -->
+    <Field label={gainLabel} short=" " bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} ariaLabel={gainAria} placeholder={gainLabel}>
       {#snippet suffix()}
         <Menu
           testid="panel-{k}-unit" ariaLabel="{gainLabel} unit" align="right" value={legs[k].unit} onpick={(v) => pickGainUnit(k, v)}
@@ -447,7 +448,7 @@
       </div>
     {/if}
     {#if isTrigger(kind)}
-      <Field label="Trigger Price ({quote})" bind:value={ticket.trigger} cut={typePx} testid="panel-trigger" />
+      <Field label="Trigger Price ({quote})" short="Trigger" bind:value={ticket.trigger} cut={typePx} testid="panel-trigger" />
     {/if}
     {#if priced}
       <Field label="Price ({quote})" short="Price" bind:value={ticket.px} cut={typePx} testid="panel-px">
@@ -616,16 +617,17 @@
     .acct button { min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .form { gap: 4px; }
     .acct .gear { font-size: 1.3em; }
+    .size-field :global(input) { flex: 1 1 calc(var(--chars) * 1ch + 1ch); width: auto; }
     .two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15em), 1fr)); }
     .two.scale-options { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
     .scale-options :global(.label) { font-size: max(10px, calc(var(--fs) * 0.857)); }
     .scale-options :global(.field:first-child input) { min-width: 2ch; }
-    .two.leg { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
-    .leg :global(.field) { gap: 3px; }
-    .leg :global(.label) { max-width: 1.5em; }
-    .leg :global(input) { min-width: 0; }
-    .leg :global(.field + .field .label) { display: none; }
-    .leg :global(.field + .field input::placeholder) { color: var(--dim); }
+    /* The pair stacks once a price and a gain no longer fit side by side; the px floors match the 16px input text. */
+    .leg { display: flex; flex-wrap: wrap; gap: 4px; }
+    .leg :global(.field) { flex: 1 1 max(96px, 6.8em); min-width: 0; gap: 3px; }
+    .leg :global(.field + .field) { flex-basis: max(100px, 7.2em); gap: 0; }
+    .leg :global(.field:first-child .label) { min-width: 1.4em; }
+    .leg :global(.field + .field:has(.tight) input::placeholder) { color: var(--dim); }
     .opt { min-height: 32px; }
     .tif-tip { width: min(260px, calc(58vw - 24px)); }
     .check { align-self: stretch; }

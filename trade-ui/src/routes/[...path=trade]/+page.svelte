@@ -1,17 +1,18 @@
 <script lang="ts">
   import { browser } from '$app/environment';
+  import { pushState, replaceState } from '$app/navigation';
   import { updated } from '$app/state';
   import { onMount, untrack, type Component } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
-  import { dexOf, isSpot, listed, loadHip3, loadMeta, loadSpot, meta, nameOf, relist, restoreMeta, spotStale } from '$lib/market/meta.svelte';
+  import { dexOf, isSpot, listed, loadHip3, loadMeta, loadSpot, meta, nameOf, relist, restoreMeta, spotOld, spotStale } from '$lib/market/meta.svelte';
   import { startMarketFeeds } from '$lib/market/watch.svelte';
   import { startAccountFeeds } from '$lib/account/watch.svelte';
   import { inventory } from '$lib/account/inventory.svelte';
   import { openOrders } from '$lib/account/orders.svelte';
   import { initSession, session, startRecheck, viewAddress } from '$lib/session/session.svelte';
   import { takeLinkFragment } from '$lib/session/link';
-  import { market, readCoin, restoreCoin } from '$lib/market/market.svelte';
+  import { address, market, readCoin, restoreCoin, startCoin } from '$lib/market/market.svelte';
   import { topChips } from '$lib/market/views.svelte';
   import { fmtPx } from '$lib/util/format';
   import { chases } from '$lib/orders/chase.svelte';
@@ -89,8 +90,10 @@
     const blob = takeLinkFragment();
     if (blob) showLink(blob);
   }
+  Object.assign(address, { push: pushState, replace: replaceState });
   if (browser) takeLink();
   restoreMeta();
+  if (browser) startCoin();
   const report = (error: string | undefined) => { if (error) toast.error(error); };
   const followUrl = () => report(readCoin());
 
@@ -107,14 +110,20 @@
   const listSpot = (force = false, tries = 0): Promise<unknown> =>
     loadSpot(force)
       .catch((e) => {
-        if (!tries && !rateLimited(e)) toast.error(`Spot markets off: ${e.message}`);
+        if (!tries && !rateLimited(e)) toast.error(`${meta.spotState === 'off' ? 'Spot markets off' : 'Spot list not updated'}: ${e.message}`);
         else console.warn(`spot list retry ${tries} failed`, e);
+        clearTimeout(spotRetry);
         spotRetry = setTimeout(() => listSpot(force, tries + 1), Math.min(60_000, 5_000 * 2 ** tries));
       })
       .finally(() => report(restoreCoin('spot')));
-  const listHip3 = () =>
+  let hip3Retry: ReturnType<typeof setTimeout> | undefined;
+  const listHip3 = (tries = 0): Promise<unknown> =>
     loadHip3()
-      .catch((e) => toast.error(`HIP-3 markets off: ${e.message}`))
+      .catch((e) => {
+        if (!tries && !rateLimited(e)) toast.error(`${meta.hip3 === 'off' ? 'HIP-3 markets off' : 'HIP-3 list not updated'}: ${e.message}`);
+        else console.warn(`HIP-3 list retry ${tries} failed`, e);
+        hip3Retry = setTimeout(() => listHip3(tries + 1), Math.min(60_000, 5_000 * 2 ** tries));
+      })
       .finally(() => report(restoreCoin('hip3')));
 
   /** The on-screen keyboard's height: --kb lifts the phone's dialogs and Place clear of it, less --below, what sits under the order form's scroller. */
@@ -179,6 +188,7 @@
       clearTimeout(warm);
       clearTimeout(retry);
       clearTimeout(spotRetry);
+      clearTimeout(hip3Retry);
       removeEventListener('beforeunload', guard);
       document.removeEventListener('gesturestart', noPinch);
       stops.forEach((stop) => stop());
@@ -242,6 +252,9 @@
   $effect(() => {
     if (accountFirst && session.agent && session.holdsSigner && socket.state === 'open' && spotStale()) untrack(() => listSpot(true));
   });
+  $effect(() => {
+    if ((ui.overlay === 'picker' || ui.overlay === 'compare') && spotOld()) untrack(() => listSpot(true));
+  });
 
   const phone = new MediaQuery('max-width: 900px');
   const zen = $derived(inZen());
@@ -304,7 +317,7 @@
   const tall = $derived(tallScreen && !zen && gridH >= ticketH + TALL_BOOK_MIN + SUMMARY_MIN + defaultTallBottom);
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
   // Measured on every window resize, so a size saved on a wider screen shrinks to fit without being overwritten.
-  function fit(l: Layout): Layout {
+  function fit(l: Layout): Layout & { phone: number } {
     const cols = gridW ? gridW - 2 - CHART_MIN : Infinity;
     const widths = (book: number, panel: number) => {
       const p = clamp(panel, PANEL_MIN, cols - BOOK_MIN);
@@ -325,10 +338,10 @@
     const phoneReserve = phoneH < 400 ? 38 : Math.min(160, phoneH * 0.22);
     // The phone chart is fixed at its largest, leaving the account tabs and a first row below; nothing resizes it.
     const phone = phoneH ? Math.floor(Math.max(Math.min(300, Math.max(140, phoneH * 0.55)), phoneH - phoneReserve)) : 0;
-    return { panel, book, bottom, sidebarTrade, phone, tallBook: l.tallBook, tallPanel, tallMid, tallBottom };
+    return { panel, book, bottom, sidebarTrade, phone, tallPanel, tallMid, tallBottom };
   }
   const lay = $derived(fit(settings.display.layout));
-  const K = $derived(tall ? ({ book: 'tallBook', panel: 'tallPanel', bottom: 'tallBottom' } as const) : ({ book: 'book', panel: 'panel', bottom: 'bottom' } as const));
+  const K = $derived(tall ? ({ book: 'book', panel: 'tallPanel', bottom: 'tallBottom' } as const) : ({ book: 'book', panel: 'panel', bottom: 'bottom' } as const));
   const bottomH = $derived(settings.display.minimized.positions ? 34 : lay[K.bottom]);
   const min = $derived(settings.display.minimized);
   const summaryH = $derived(min.account ? 34 : lay.tallMid);
@@ -424,7 +437,7 @@
   {:else}
     <main
       class="grid" class:tall bind:clientWidth={gridW} bind:clientHeight={gridH}
-      style:grid-template-columns={columns} style:grid-template-rows={tall ? `${summaryH}px auto ${min.book ? 'auto minmax(0, 1fr)' : `minmax(${TALL_BOOK_MIN}px, 1fr) minmax(0, auto)`} ${bottomH}px` : shown.account ? `minmax(0, 1fr) ${bottomH}px` : 'minmax(0, 1fr)'} style:grid-template-areas={areas}
+      style:grid-template-columns={columns} style:grid-template-rows={tall ? `${summaryH}px auto ${min.book ? 'auto minmax(0, 1fr)' : `minmax(${TALL_BOOK_MIN}px, 1fr) minmax(0, auto)`} ${bottomH}px` : shown.account ? `minmax(0, 1fr) ${gridH ? `${bottomH}px` : `max(${BOTTOM_MIN}px, ${DESKTOP_RESERVE * 100}%)`}` : 'minmax(0, 1fr)'} style:grid-template-areas={areas}
     >
       {#if tall}<div class="market-band" bind:offsetHeight={marketBandH}>
         {@render pinnedMarkets()}
@@ -509,6 +522,8 @@
     display: grid; gap: 1px; background: var(--gutter); min-height: 0; position: relative;
   }
   .app.banner { grid-template-rows: auto auto 1fr auto; }
+  /* The prerendered page holds the desktop grid; a phone swaps it for its own layout once the app starts. */
+  @media (max-width: 900px) { .app[inert] > main, .app[inert] > :global(footer) { visibility: hidden; } }
   .hip3 { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 0; padding: 3px 12px; border-bottom: 1px solid var(--line); color: var(--warn); font-size: max(8px, calc(var(--fs) * 0.917)); }
   .hip3 button { background: none; color: var(--dim); padding: 0 4px; }
   section { background: var(--panel); min-width: 0; min-height: 0; overflow: auto; }

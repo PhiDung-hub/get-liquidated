@@ -215,8 +215,6 @@ export function drawStudy(k: Inst, c: Ctx, t: Theme) {
     k.plots[n].forEach((s) => setPoints(s, points));
   });
   if (k.marks) k.marks.setMarkers(arrows(k, c));
-  k.fill?.update();
-  k.cross?.update();
 }
 
 /** Draws a flow study's points from the first candle on: history starts a bar or two before it, and points there would shift the bar indices drawings are placed by. */

@@ -113,8 +113,8 @@
   </div>
   <div class="ladder" role="group" aria-label="Order book levels" style:--rows={w} bind:this={ladder} onpointerleave={() => (hovered = null)}>
     {#each asks as l (l.rank)}
-      <button class="row" class:reach={inReach('ask', l.rank)} class:edge={hovered?.side === 'ask' && hovered.rank === l.rank} data-testid="book-ask" style:grid-row={w - l.rank} onpointerleave={() => (hovered = null)} style="--w:{((amount(l, true) / max) * 100).toFixed(1)}%" onpointerenter={(e) => hover(e, 'ask', l.rank)} onclick={(e) => (e.currentTarget.blur(), pick(rowPx(l.px, false)))}>
-        <span class="num sell">{fmtRow(rowPx(l.px, false))}</span><span class="num" data-testid="book-size" title={`${amount(l)} ${sizeUnit}`}>{formatAmount(amount(l))}</span>{#if full}<span class="num dim" data-testid="book-total" title={`${amount(l, true)} ${sizeUnit}`}>{formatAmount(amount(l, true))}</span>{/if}
+      <button class="row" class:reach={inReach('ask', l.rank)} class:edge={hovered?.side === 'ask' && hovered.rank === l.rank} data-testid="book-ask" style:grid-row={w - l.rank} onpointerleave={() => (hovered = null)} style:background-size="{((amount(l, true) / max) * 100).toFixed(1)}% 100%" onpointerenter={(e) => hover(e, 'ask', l.rank)} onclick={(e) => (e.currentTarget.blur(), pick(rowPx(l.px, false)))}>
+        <span class="num sell">{fmtRow(rowPx(l.px, false))}</span><span class="num" data-testid="book-size">{formatAmount(amount(l))}</span>{#if full}<span class="num dim" data-testid="book-total">{formatAmount(amount(l, true))}</span>{/if}
       </button>
     {/each}
     {#if !asks.length || !bids.length}<div class="depth-state" style:grid-row={asks.length ? w + 2 : w} role="status">Waiting for {asks.length ? 'bids' : bids.length ? 'asks' : 'market depth'}…</div>{/if}
@@ -122,8 +122,8 @@
       <span>Spread</span><span>{Number.isFinite(spread) ? fmtNum(spread, options[0]?.decimals ?? 0) : '—'}</span><span>{Number.isFinite(spread) ? `${spreadPct.toFixed(3)}%` : ''}</span>
     </div>
     {#each bids as l (l.rank)}
-      <button class="row bid" class:reach={inReach('bid', l.rank)} class:edge={hovered?.side === 'bid' && hovered.rank === l.rank} data-testid="book-bid" style:grid-row={w + 2 + l.rank} onpointerleave={() => (hovered = null)} style="--w:{((amount(l, true) / max) * 100).toFixed(1)}%" onpointerenter={(e) => hover(e, 'bid', l.rank)} onclick={(e) => (e.currentTarget.blur(), pick(rowPx(l.px, true)))}>
-        <span class="num buy">{fmtRow(rowPx(l.px, true))}</span><span class="num" data-testid="book-size" title={`${amount(l)} ${sizeUnit}`}>{formatAmount(amount(l))}</span>{#if full}<span class="num dim" data-testid="book-total" title={`${amount(l, true)} ${sizeUnit}`}>{formatAmount(amount(l, true))}</span>{/if}
+      <button class="row bid" class:reach={inReach('bid', l.rank)} class:edge={hovered?.side === 'bid' && hovered.rank === l.rank} data-testid="book-bid" style:grid-row={w + 2 + l.rank} onpointerleave={() => (hovered = null)} style:background-size="{((amount(l, true) / max) * 100).toFixed(1)}% 100%" onpointerenter={(e) => hover(e, 'bid', l.rank)} onclick={(e) => (e.currentTarget.blur(), pick(rowPx(l.px, true)))}>
+        <span class="num buy">{fmtRow(rowPx(l.px, true))}</span><span class="num" data-testid="book-size">{formatAmount(amount(l))}</span>{#if full}<span class="num dim" data-testid="book-total">{formatAmount(amount(l, true))}</span>{/if}
       </button>
     {/each}
   </div>
@@ -148,9 +148,9 @@
   .ladder { flex: 1; min-height: 0; display: grid; overflow: hidden; contain: strict; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)) auto repeat(var(--rows), minmax(0, 1fr)); }
   .row {
     display: grid; align-items: center; width: 100%; padding: 1px 8px; border-radius: 0; text-align: right;
-    background: linear-gradient(to left, color-mix(in srgb, var(--sell) 7%, transparent) var(--w), transparent var(--w));
+    --bar: color-mix(in srgb, var(--sell) 7%, transparent); background: linear-gradient(var(--bar), var(--bar)) right / 0 100% no-repeat;
   }
-  .row.bid { background: linear-gradient(to left, color-mix(in srgb, var(--buy) 7%, transparent) var(--w), transparent var(--w)); }
+  .row.bid { --bar: color-mix(in srgb, var(--buy) 7%, transparent); }
   .depth-state { align-self: center; color: var(--dim); padding: 8px; text-align: center; }
   .row span:first-child { text-align: left; }
   button.row:hover { outline: 1px solid var(--line); }

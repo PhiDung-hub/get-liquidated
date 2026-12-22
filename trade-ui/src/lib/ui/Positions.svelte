@@ -38,7 +38,7 @@
     const update = () => {
       const now = Date.now();
       dayStart = Math.floor(now / FUNDING_DAY_MS) * FUNDING_DAY_MS;
-      timer = setTimeout(update, dayStart + FUNDING_DAY_MS - now);
+      timer = setTimeout(update, Math.min(60_000, dayStart + FUNDING_DAY_MS - now));
     };
     update();
     return () => clearTimeout(timer);
@@ -158,7 +158,7 @@
   {#if !card}{' '}<span class="margin-mode dim" data-testid="position-margin-mode">{p.leverage.type === 'cross' ? 'Cross' : 'Isolated'}</span>{/if}
   {@render marginShare(p.marginUsed)}
 {/snippet}
-{#snippet tpsl(p: Position, card = false)}{@const exits = triggers(p)}<button class="link tpsl" class:buy={exits.length > 0 && p.szi < 0} class:sell={exits.length > 0 && p.szi > 0} title="Add or edit TP/SL" data-testid="position-tpsl" disabled={!listed(p.coin)} aria-label={`Edit ${p.coin} TP/SL`} onclick={(e) => editTpsl(e, p.coin)}>{#if card && exits.length}{#each exits as o (o.oid)}<span class="tpsl-trigger">{o.orderType.startsWith('Take') ? 'TP' : 'SL'} {fmtPx(o.triggerPx, dec(p.coin))}</span>{/each}{:else}{exits.map((o) => `${o.orderType.startsWith('Take') ? 'TP' : 'SL'} ${fmtPx(o.triggerPx, dec(p.coin))}`).join(' / ') || '+ Add'}{/if}</button>{/snippet}
+{#snippet tpsl(p: Position, card = false)}{@const exits = triggers(p)}<button class="link tpsl" class:buy={exits.length > 0 && p.szi < 0} class:sell={exits.length > 0 && p.szi > 0} title="Add or edit TP/SL" data-testid="position-tpsl" disabled={!listed(p.coin)} aria-label={`Edit ${p.coin} TP/SL`} onclick={(e) => editTpsl(e, p.coin)}>{#each exits as o, i (o.oid)}<span class="tpsl-trigger">{o.orderType.startsWith('Take') ? 'TP' : 'SL'} {fmtPx(o.triggerPx, dec(p.coin))}{card || i === exits.length - 1 ? '' : ' /'}</span>{' '}{:else}<span class="tpsl-trigger">+ Add</span>{/each}</button>{/snippet}
 
 {#snippet actions(p: Position)}
   <span class="actions">
@@ -229,7 +229,7 @@
   </div>
 {:else}
   <table class="pin-last">
-    <thead><tr><SortHead {sorter} /><th>TP / SL</th><th>{#if canTrade}{@render closeAll()}{/if}</th></tr></thead>
+    <thead><tr><SortHead {sorter} columns={sorter.columns.slice(0, 7)} /><th>TP / SL</th><SortHead {sorter} columns={sorter.columns.slice(7)} /><th>{#if canTrade}{@render closeAll()}{/if}</th></tr></thead>
     <tbody>
       {#each rows as p (keyOf(p))}
         {@const tone = priceTone(p)}
@@ -241,9 +241,9 @@
           <td class="num price mark {tone}" data-testid="position-mark">{fmtPx(mark(p), dec(p.coin))}</td>
           <td class="num" class:buy={p.uPnl >= 0} class:sell={p.uPnl < 0}>{@render pnl(p)}</td>
           <td class="num">{@render liq(p)}</td>
+          <td class="num">{@render tpsl(p)}</td>
           <td class="num margin" data-testid="position-margin">{@render margin(p)}</td>
           <td>{@render positionFunding(p)}</td>
-          <td class="num">{@render tpsl(p)}</td>
           <td>{#if canTrade}{@render actions(p)}{/if}</td>
         </tr>
       {/each}
@@ -254,10 +254,10 @@
         <td>{@render exposureTotal()}</td>
         <td colspan="2"></td>
         <td>{@render pnlTotal()}</td>
-        <td></td>
+        <td colspan="2"></td>
         <td>{@render marginTotal()}</td>
         <td>{@render fundingTotal()}</td>
-        <td></td><td></td>
+        <td></td>
       </tr>
     </tfoot>
   </table>
@@ -278,6 +278,10 @@
   .link.buy { color: var(--buy-text); }
   .link.sell { color: var(--sell-text); }
   .tpsl { cursor: pointer; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
+  .tpsl-trigger { white-space: nowrap; }
+  @media (max-width: 1365px) {
+    .tpsl { text-align: left; white-space: normal; }
+  }
   .tpsl:hover, .tpsl:focus-visible { text-decoration: underline; }
   .tpsl:not(.buy, .sell):is(:hover, :focus-visible) { color: var(--accent); }
   .tpsl:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
@@ -319,7 +323,6 @@
   .card .margin-mode { margin-left: 4px; font-size: inherit; }
   .card .tpsl, .card [data-testid='margin-edit'] { display: flex; align-items: stretch; justify-content: flex-start; min-height: 24px; min-width: 0; padding: 0; text-align: left; line-height: inherit; }
   .card .tpsl { flex-direction: column; text-align: inherit; white-space: nowrap; }
-  .tpsl-trigger { display: block; }
   .card .chevron { position: absolute; top: 0; right: 4px; width: 32px; height: 32px; min-width: 32px; min-height: 32px; display: grid; place-items: center; background: none; padding: 0; color: var(--dim); font-size: 18px; line-height: 1; }
   .position-controls { display: flex; justify-content: flex-end; margin-top: auto; }
   .identity { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }

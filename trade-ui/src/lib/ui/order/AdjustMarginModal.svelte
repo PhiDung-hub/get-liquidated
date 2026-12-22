@@ -85,7 +85,7 @@
   <label class="ui-field box">
     <input inputmode="decimal" autocomplete="off" placeholder="Amount" aria-label="amount" data-testid="margin-amount" value={amount} oninput={(e) => (e.currentTarget.value = amount = cutDecimals(e.currentTarget.value, 6))} />
     <span class="dim">USDC</span>
-    <button class="max" data-testid="margin-max" disabled={max === null} onclick={() => (amount = max!.toFixed(2))}>Max</button>
+    <button class="max" data-testid="margin-max" disabled={max === null} onclick={(e) => (e.currentTarget.blur(), (amount = max!.toFixed(2)))}>Max</button>
   </label>
   <div class="rows">
     <div><span>Margin</span><span><span data-testid="margin-current">{fmtUsd(p?.marginUsed ?? NaN)}</span>{#if next !== null} → <span class:up={tab === 'add'} class:down={tab === 'remove'} data-testid="margin-next">{fmtUsd(next)}</span>{/if}</span></div>

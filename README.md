@@ -41,7 +41,7 @@ sha256sum manifest.json              # the hash the page shows
 ## What this does not prove
 
 - **That every load is the same.** A check covers the files served to you when you ran it. A server could serve someone else different files, so check from the browser you trade in, and watch for a version you did not expect.
-- **The server's own code.** `/api/*` (recorded order flow, the coin list, integrations, API access payments) runs in a Cloudflare Worker that is not in this repo. The page's Content Security Policy (`svelte.config.js`) only lets it connect to this site, Hyperliquid and the local AI companion on `127.0.0.1:28657`; no route receives a trading key. The only keys sent are the Hyperdash and Get Liquidated API keys you use in Settings → Data, to `/api/hyperdash/liquidations` and `/api/payments/access`.
+- **The server's own code.** `/api/*` (recorded order flow, the coin list, API access payments) runs in a Cloudflare Worker that is not in this repo. The page's Content Security Policy (`svelte.config.js`) only lets it connect to this site, Hyperliquid and the local AI companion on `127.0.0.1:28657`; no route receives a trading key. The only keys sent are the Hyperdash and Get Liquidated API keys you use in Settings → Data, to `/api/hyperdash/liquidations` and `/api/payments/access`.
 - **Your browser.** Extensions and malware on your machine can read any page.
 
 ## Layout

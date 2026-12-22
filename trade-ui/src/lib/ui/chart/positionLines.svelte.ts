@@ -297,7 +297,8 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   // What placing reads besides the labels themselves; a frame where none of it moved and nothing is settling skips follow.
   const inputs = () => {
     const r = series.priceScale().getVisibleRange();
-    return `${r?.from},${r?.to},${series.getPane().getHeight()},${width},${tableW},${series.priceScale().width()},${newest()},${inset()},${legendBottom()},${lineLabels.size},${lineLabels.list.map((t) => t.w)},${lineLabels.groups.map((g) => g.w)}`;
+    const { mode, invertScale } = series.priceScale().options();
+    return `${mode},${invertScale},${r?.from},${r?.to},${series.getPane().getHeight()},${width},${tableW},${series.priceScale().width()},${newest()},${inset()},${legendBottom()},${lineLabels.size},${lineLabels.list.map((t) => t.w)},${lineLabels.groups.map((g) => g.w)}`;
   };
   let seen = '';
   let banded = false;
@@ -364,29 +365,30 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     });
     rowClear = rows;
   };
-  // No event covers every price scale move (axis drag, wheel, mode, resize, autoscale), so labels follow every frame while the pointer is on the chart and briefly after each kick.
+  // No event covers every price scale move (axis drag, wheel, mode, resize, autoscale), so after each kick or pointer event labels follow every frame until nothing has moved for three.
   let raf = 0;
-  let hot = false;
-  let until = 0;
+  let still = 0;
   let due = 0;
-  const wait = (t: number) => ((until = Math.max(until, t)), (due = Math.max(due, t)));
+  const wait = (t: number) => (due = Math.max(due, t));
   const loop = () => {
     raf = 0;
     // A hidden chart (phone tabs) has no width, and its tags never measure, which would keep the loop waiting.
     if (!lineLabels.list.length || !width) return;
-    if (banded || lineLabels.open || performance.now() < due || inputs() !== seen) follow();
-    if (hot || performance.now() < until) raf = requestAnimationFrame(loop);
+    const moved = inputs() !== seen;
+    still = moved ? 0 : still + 1;
+    if (moved || banded || lineLabels.open || performance.now() < due) follow();
+    if (still < 3 || performance.now() < due) raf = requestAnimationFrame(loop);
+  };
+  const wake = () => {
+    still = 0;
+    raf ||= requestAnimationFrame(loop);
   };
   const kick = () => {
     lineLabels.size = Math.round(parseFloat(getComputedStyle(el).getPropertyValue('--fs')) * 1.4);
-    until = performance.now() + 300;
-    raf ||= requestAnimationFrame(loop);
+    wake();
   };
-  const heat = (on: boolean) => () => ((hot = on), kick());
-  const enter = heat(true);
-  const leave = heat(false);
-  el.addEventListener('pointerenter', enter);
-  el.addEventListener('pointerleave', leave);
+  const pointer = ['pointermove', 'pointerleave', 'wheel'];
+  for (const type of pointer) el.addEventListener(type, wake, { passive: true });
   const resized = new ResizeObserver(() => ((width = el.clientWidth), (tableW = table?.clientWidth ?? width), kick()));
   resized.observe(el);
   if (table) resized.observe(table);
@@ -575,8 +577,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       cancelAnimationFrame(raf);
       resized.disconnect();
       series.unsubscribeDataChanged(kick);
-      el.removeEventListener('pointerenter', enter);
-      el.removeEventListener('pointerleave', leave);
+      for (const type of pointer) el.removeEventListener(type, wake);
       lineLabels.list = [];
       lineLabels.groups = [];
       lineLabels.open = '';

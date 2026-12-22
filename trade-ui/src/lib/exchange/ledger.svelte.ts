@@ -92,10 +92,12 @@ const ORDER_STATE: Record<string, LedgerState> = { open: 'resting', filled: 'fil
 const toState = (status: string): LedgerState => ORDER_STATE[status] ?? (status.endsWith('Rejected') ? 'error' : 'canceled');
 
 /** Before an ack or fill settled it: 'filled' means its whole size, and a canceled order's origSz - sz is what filled. A size the fills did not give drops their average. */
-export function applyOrderUpdate(cloid: string | undefined, status: string, oid: number, o?: { origSz: string; sz: string }) {
+export function applyOrderUpdate(cloid: string | undefined, status: string, oid: number, o?: { origSz: string | number; sz: string | number }) {
   const e = cloid ? find(cloid) : ledger.entries.find((x) => x.oid === oid);
   if (!e) return;
   const state = toState(status);
+  // The cancel half of a modify named the oid it replaced; the order itself went on.
+  if (status === 'filled' && e.state === 'canceled' && e.oid !== oid) e.state = 'resting';
   const done = RANK[e.state] === 3 ? undefined : status === 'filled' ? e.sz : o && state === 'canceled' ? +(Number(o.origSz) - Number(o.sz)).toFixed(8) : undefined;
   const size = done === undefined || Math.abs(done - (e.filledSz ?? -1)) < 1e-9 ? {} : { filledSz: done, avgPx: undefined };
   settle(e, { state, oid, ...size, error: state === 'error' ? status : undefined });

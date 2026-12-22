@@ -33,7 +33,7 @@
     { key: 'size', label: 'Size', value: (f) => f.sz },
     { key: 'value', label: 'Value', value: (f) => shownPx(f) * f.sz },
     { key: 'fee', label: 'Fee', value: (f) => f.fee },
-    { key: 'pnl', label: 'PnL (net of fee)', value: (f) => netPnl(f), title: 'net of USDC fees; fees in other tokens are shown in Fee only' }
+    { key: 'pnl', label: 'PnL (net of fee)', value: (f) => netPnl(f), title: 'Net of fees; a fee paid in the coin is valued at the fill price' }
   ], 'time', (a, b) => b.time - a.time);
   const shown = $derived(fills.list.filter((f) => inFilter(f.coin, f.side === 'B')));
   const rows = $derived(sorter.sort(shown).slice(0, 500));
@@ -82,7 +82,7 @@
 
 {#if cards.current}
   <div class="bar">
-    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? '~77 days kept by Hyperliquid. ' : ''}TWAP slice fills are not listed. Net of USDC fees.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
+    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? '~77 days kept by Hyperliquid. ' : ''}TWAP slice fills are not listed. Net of fees.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
     <CardSort {sorter} name="fills" />
     <span class="num" class:buy={net >= 0} class:sell={net < 0}>{fmtUsd(net)}</span>
   </div>
@@ -112,7 +112,7 @@
         <div class="head">
           <span class="fill-identity"><Coin coin={f.coin} /> <b class:buy={f.side === 'B'} class:sell={f.side === 'A'}>{@render dir(f)}</b></span>
           <span class="net">
-            <span class="num" title="Closed PnL, net of USDC fees" data-testid="fill-pnl" class:buy={netPnl(f) >= 0} class:sell={netPnl(f) < 0}>{fmtUsd(netPnl(f))}</span>
+            <span class="num" title="Closed PnL, net of fees" data-testid="fill-pnl" class:buy={netPnl(f) >= 0} class:sell={netPnl(f) < 0}>{fmtUsd(netPnl(f))}</span>
             <button class="chevron" data-testid="fill-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} fill details" onclick={() => folds.toggle(k)}>{open ? '▴' : '▾'}</button>
           </span>
         </div>

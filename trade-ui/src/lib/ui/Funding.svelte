@@ -44,7 +44,7 @@
     {/each}
   </div>
   {#if cards.current}<CardSort {sorter} name="funding" />{/if}
-  <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? `Partial total. Loaded history covers up to the latest ${FUNDING_LIMIT} payments.` : undefined}>Total shown: {fmtUsd(total)}</span>
+  <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? `Partial total. Loaded history covers up to the latest ${FUNDING_LIMIT} payments.` : undefined}>{partial ? `Since ${fmtWhen(funding.list[FUNDING_LIMIT - 1].time)}` : 'Total shown'}: {fmtUsd(total)}</span>
 </div>
 
 {#if !rows.length}

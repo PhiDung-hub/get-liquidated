@@ -1,5 +1,6 @@
 <script lang="ts">
   import { version } from '$app/environment';
+  import { updated } from '$app/state';
 
   const REPO = 'https://github.com/PhiDung-hub/get-liquidated';
   const [release, commit = ''] = version.split(' · ');
@@ -39,6 +40,12 @@
 
   async function verify() {
     busy = true;
+    if (await updated.check()) {
+      failures = [];
+      result = 'New version out: reload to verify';
+      busy = false;
+      return;
+    }
     const found: string[] = [];
     for (let i = 0; i < files.length; i += 8) found.push(...(await Promise.all(files.slice(i, i + 8).map(problem))));
     failures = found.filter(Boolean);

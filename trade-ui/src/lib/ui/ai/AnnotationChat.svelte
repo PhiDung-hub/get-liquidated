@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { agent, annotationChat, askAnnotation, askBlocked, askSelection, copyRequest, deleteMark, terminalSessions, wakeSession, type Selection } from '$lib/agent/agent.svelte';
+  import { agent, annotationChat, askAnnotation, askBlocked, askSelection, copyRequest, deleteMark, terminalSessions, wakeSession, type Mark, type Selection } from '$lib/agent/agent.svelte';
   import { market } from '$lib/market/market.svelte';
   import { meta } from '$lib/market/meta.svelte';
   import { fmtPx } from '$lib/util/format';
@@ -14,7 +14,10 @@
 
   const thread = $derived(agent.chats.find((chat) => chat.mark.id === annotationChat.markId));
   const sel = $derived(annotationChat.markId ? null : annotationChat.pending);
-  const mark = $derived(agent.marks.find((mark) => mark.id === annotationChat.markId) ?? thread?.mark ?? (sel && { id: '', coin: sel.coin, type: sel.type, a: sel.a, b: sel.b ?? null, label: sel.type === 'zone' ? 'Selected zone' : 'Selected point', author: 'user' as const, interval: sel.interval, t0: sel.t0, t1: sel.t1, created: 0, expires: 0 }));
+  /** The open mark, kept once it expires or is deleted: a chat that closed while its box is typed in would turn the next letters into hotkeys. */
+  let last = $state.raw<Mark>();
+  const mark = $derived(agent.marks.find((mark) => mark.id === annotationChat.markId) ?? thread?.mark ?? (last?.id === annotationChat.markId ? last : undefined) ?? (sel && { id: '', coin: sel.coin, type: sel.type, a: sel.a, b: sel.b ?? null, label: sel.type === 'zone' ? 'Selected zone' : 'Selected point', author: 'user' as const, interval: sel.interval, t0: sel.t0, t1: sel.t1, created: 0, expires: 0 }));
+  $effect(() => { if (mark?.id) last = mark; });
   const active = $derived(!!sel || agent.marks.some((mark) => mark.id === annotationChat.markId));
   const blocked = $derived(sel ? askBlocked() : '');
   const context = $derived(sel && collect ? collect(sel) : undefined);
@@ -23,8 +26,8 @@
   const side = $derived(mark?.a == null ? 'bottom' : dock(mark.b == null ? mark.a : (mark.a + mark.b) / 2));
   const when = $derived(mark?.t0 ? `${mark.interval ?? ''} · ${time(mark.t0, mark.interval ?? '')}${mark.t1 && mark.t1 !== mark.t0 ? ` → ${time(mark.t1, mark.interval ?? '')}` : ''}` : '');
   let deleting = $state(false);
-  const decimals = $derived(mark ? meta.byName.get(mark.coin)?.szDecimals : undefined);
-  const px = (n: number | null) => (n === null ? '' : fmtPx(n, decimals));
+  const asset = $derived(mark ? meta.byName.get(mark.coin) : undefined);
+  const px = (n: number | null) => (n === null ? '' : fmtPx(n, asset?.szDecimals, asset?.spot));
   const own = (text: string) => [mark?.a, mark?.b, ...levelsIn(text)];
   /** What else the AI published for this coin: advice with its evidence, and staged tickets with their reason. */
   const related = $derived(!mark ? [] : [
@@ -44,6 +47,7 @@
   /** The thread a running local session was asked to answer, so its question needs no copy and paste. */
   let woke = $state('');
   async function wake(id: string) {
+    if (woke === id) woke = '';
     if (agent.answerer || !terminalSessions().length) return;
     // A refused hand-off leaves the copy request below, which says how to ask the client by hand.
     if (await wakeSession(id).catch(() => false)) woke = id;
@@ -70,6 +74,8 @@
   let error = $state('');
   let copied = $state(false);
   let input = $state<HTMLTextAreaElement>();
+  let log = $state<HTMLDivElement>();
+  let stuck = true;
   type Dictation = {
     lang: string; continuous: boolean; interimResults: boolean; maxAlternatives: number;
     onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
@@ -155,11 +161,19 @@
     draft = '';
     error = '';
     copied = false;
+    stuck = true;
     // A phone keyboard would cover the chart and the selection the moment the panel opens.
     if (id && !isTouch()) void tick().then(() => input?.focus());
     return cancelVoice;
   });
+  $effect(() => {
+    void [annotationChat.markId, pending.length];
+    const messages = thread?.messages.length;
+    if (log && stuck) log.scrollTop = messages ? log.scrollHeight : 0;
+  });
   $effect(() => { if (shown && active && !sending) return cancelVoice; });
+  // Before the buttons go: a focused button that is disabled or removed leaves the next letter to the hotkeys.
+  $effect.pre(() => { if (shown && (!active || blocked) && document.activeElement?.closest('.annotation-chat form button')) input?.focus(); });
   /** A tap or click (moved under 6px) outside the panel closes it; a drag (a pan) keeps it, as do the controls that open a chat or pick on the chart. */
   const KEEP = '.annotation-chat, [data-testid=ask-ai], [data-testid=ask-selected], .tag.ai, .bias, .copilot';
   let press: { x: number; y: number } | null = null;
@@ -170,10 +184,11 @@
     press = null;
   };
   async function send(message = draft.trim()) {
-    if (!mark || sending || listening || blocked || !message) return;
+    if (!mark || !active || sending || listening || blocked || !message) return;
+    if (!isTouch()) input?.focus();
     const id = mark.id;
     const asked = annotationChat.markId ?? annotationChat.pending;
-    sending = true;
+    sending = stuck = true;
     error = '';
     try {
       if (sel) {
@@ -213,10 +228,10 @@
   <div class="annotation-chat" class:top={side === 'top'} class:sized={!!size.h} style:--aw={size.w ? `${size.w}px` : null} style:--ah={size.h ? `${size.h}px` : null} data-testid="annotation-chat" data-side={side} role="dialog" tabindex="-1" aria-label="Chat about annotation" onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Escape') close(); }}>
     <header><div><small>{mark.coin} · {mark.author === 'user' ? (mark.type === 'zone' ? 'your zone' : 'your point') : mark.type}</small><strong>{mark.label}</strong></div><button aria-label="Close annotation chat" onclick={() => close()}>×</button></header>
     <span class="grip" data-testid="annotation-grip" role="presentation" title="Drag to resize, double-click to reset" onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp} ondblclick={() => keep({ w: 0, h: 0 })}></span>
-    {#if mark.a !== null}<p class="prices" data-testid="annotation-prices">{fmtPx(mark.a, decimals)}{mark.b !== null ? ` – ${fmtPx(mark.b, decimals)}` : ''}</p>{/if}
+    {#if mark.a !== null}<p class="prices" data-testid="annotation-prices">{px(mark.a)}{mark.b !== null ? ` – ${px(mark.b)}` : ''}</p>{/if}
     {#if when}<small class="dim" data-testid="annotation-when">{when}</small>{/if}
     {#if includes}<small class="dim" data-testid="annotation-included">Included: {includes}</small>{/if}
-    <div class="messages" aria-live="polite" role="log" aria-label="Annotation conversation">
+    <div class="messages" bind:this={log} onscroll={() => (stuck = !!log && log.scrollHeight - log.scrollTop - log.clientHeight < 40)} aria-live="polite" role="log" aria-label="Annotation conversation">
       {#if mark.reason}
         {@const levels = own(mark.reason)}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -254,11 +269,11 @@
       {#if active && !blocked && !thread?.messages.length}
         <div class="quick" data-testid="annotation-quick">{#each PROMPTS as q (q)}<button type="button" disabled={sending} onclick={() => send(q)}>{q}</button>{/each}</div>
       {/if}
-      <textarea bind:this={input} bind:value={draft} aria-label="Question about this annotation" placeholder="What would confirm this setup?" title="Enter sends, Shift+Enter adds a line. Threads expire after 24 hours idle; don’t send secrets." maxlength="1000" rows="2" disabled={!active || sending || listening}
+      <textarea bind:this={input} bind:value={draft} aria-label="Question about this annotation" placeholder="What would confirm this setup?" title="Enter sends, Shift+Enter adds a line. Threads expire after 24 hours idle; don’t send secrets." maxlength="1000" rows="2" readonly={!active || sending || listening}
         onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isTouch()) { e.preventDefault(); void send(); } }}></textarea>
       <div class="actions">
         {#if sel}<button type="button" data-testid="annotation-cancel" onclick={() => close()}>Cancel</button>
-        {:else if mark.id}<button type="button" class="delete" data-testid="annotation-delete" disabled={deleting} onclick={remove}>{deleting ? 'Deleting…' : 'Delete'}</button>{/if}
+        {:else if active || thread}<button type="button" class="delete" data-testid="annotation-delete" disabled={deleting} onclick={remove}>{deleting ? 'Deleting…' : 'Delete'}</button>{/if}
         <button type="button" data-testid="annotation-voice" aria-label={listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={listening} aria-describedby={voiceSupported ? undefined : 'annotation-voice-help'} title={voiceSupported ? 'Starts only when you press it. Your browser may send audio to its speech service.' : undefined} disabled={!voiceSupported || !active || sending || (!listening && draft.length >= 1000)} onclick={voice}>{listening ? 'Stop' : 'Voice'}</button>
         <button data-testid="annotation-send" disabled={!active || sending || listening || !!blocked || !draft.trim()}>{sending ? 'Sending…' : 'Send'}</button>
       </div>

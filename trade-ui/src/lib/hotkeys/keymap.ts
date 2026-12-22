@@ -100,6 +100,14 @@ export const sameKey = (a: Binding, b: Binding) => a.code === b.code && a.shift 
 export const bindingsFor = (id: ActionId): Binding[] => (byId.get(id)?.fixed ? byId.get(id)!.keys : (settings.bindings[id] ?? byId.get(id)!.keys));
 export const lookup = (code: string, shift: boolean, alt = false) => ACTIONS.find((a) => bindingsFor(a.id).some((b) => sameKey(b, { code, shift, alt })));
 
+/** The code a key press is matched by. A letter goes by what the key prints, so labels hold on AZERTY, QWERTZ and Dvorak; an accented letter, or a symbol those layouts print on a US letter key, is no key (''). All else, non-Latin letters included, goes by position. */
+export function codeOf(e: KeyboardEvent): string {
+  // Option on a Mac prints a symbol, but keyCode still holds the layout's letter.
+  const key = e.altKey && e.keyCode >= 65 && e.keyCode <= 90 ? String.fromCharCode(e.keyCode) : e.key;
+  if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`;
+  return !e.altKey && /^Key/.test(e.code) && /^[,.;:'"<>?\p{Script=Latin}]$/u.test(key) ? '' : e.code;
+}
+
 const NAMES: Record<string, string> = {
   Backquote: '`', Slash: '/', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Semicolon: ';', Quote: "'",
   Comma: ',', Period: '.', Backslash: '\\', Escape: 'Esc', Space: 'Space', Enter: 'Enter', Tab: 'Tab',
@@ -124,17 +132,19 @@ const RESERVED_ALT = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'KeyD', 'KeyE',
 export const MODIFIER_CODES = /^(Shift|Control|Alt|Meta|OS)(Left|Right)?$|^CapsLock$/;
 
 export function checkCapture(e: KeyboardEvent): Capture {
-  const binding: Binding = e.altKey ? { code: e.code, shift: e.shiftKey, alt: true } : { code: e.code, shift: e.shiftKey };
+  const code = codeOf(e);
+  const binding: Binding = e.altKey ? { code, shift: e.shiftKey, alt: true } : { code, shift: e.shiftKey };
   const name = keyLabel(binding);
   if (e.ctrlKey || e.metaKey) {
     const mod = e.ctrlKey ? 'Ctrl' : 'Cmd';
-    if (RESERVED_WITH_MOD.has(e.code)) return { error: `${mod}+${name} is reserved by the browser` };
+    if (RESERVED_WITH_MOD.has(code)) return { error: `${mod}+${name} is reserved by the browser` };
     return { error: `${mod} combinations are ignored by the hotkey listener` };
   }
-  if (RESERVED_BARE.has(e.code) || (e.code === 'Escape' && e.shiftKey) || (e.altKey && RESERVED_ALT.has(e.code))) return { error: `${name} is reserved by the browser` };
-  if (e.code === 'Escape') return { error: 'Esc closes overlays and cannot be rebound' };
-  if (MODIFIER_CODES.test(e.code)) return { error: 'press a key, not just a modifier' };
-  if (/^F\d+$/.test(e.code) || ['Quote', 'Space', 'Enter'].includes(e.code))
+  if (!code) return { error: `${e.key} cannot be a hotkey on this keyboard layout` };
+  if (RESERVED_BARE.has(code) || (code === 'Escape' && e.shiftKey) || (e.altKey && RESERVED_ALT.has(code))) return { error: `${name} is reserved by the browser` };
+  if (code === 'Escape') return { error: 'Esc closes overlays and cannot be rebound' };
+  if (MODIFIER_CODES.test(code)) return { error: 'press a key, not just a modifier' };
+  if (/^F\d+$/.test(code) || ['Quote', 'Space', 'Enter'].includes(code))
     return { binding, warning: `${name} may clash with the browser or page scrolling` };
   return { binding };
 }

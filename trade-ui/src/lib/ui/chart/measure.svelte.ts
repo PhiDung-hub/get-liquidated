@@ -35,7 +35,7 @@ function statsOf(m: Measure, bars: Bar[], step: number) {
   const n = Math.round(timeToLogical(times, m.b.t, step)) - Math.round(timeToLogical(times, m.a.t, step));
   const ms = m.b.t - m.a.t;
   const vol = bars.reduce((s, b) => (b.time >= lo && b.time <= hi ? s + b.volume : s), 0);
-  const lines = [`${fmtNum(change, pxDecimals(m.a.p, dec))} (${(pct * 100).toFixed(2)}%), ${fmtNum(ticks, 0)}`, `${n} bars, ${ms < 0 ? '-' : ''}${duration(Math.abs(ms))}`, `Vol ${VOL.format(vol)}`];
+  const lines = [`${fmtNum(change, pxDecimals(m.a.p, dec, t.spot))} (${(pct * 100).toFixed(2)}%), ${fmtNum(ticks, 0)}`, `${n} bars, ${ms < 0 ? '-' : ''}${duration(Math.abs(ms))}`, `Vol ${VOL.format(vol)}`];
   return { change, pct, ticks, bars: n, ms, vol, lines };
 }
 

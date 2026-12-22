@@ -192,6 +192,7 @@
     th, td { padding-block: 5px; border-bottom: .5px solid var(--line); }
     th:first-child, td:first-child { padding-left: 8px; }
     th:last-child, td:last-child { padding-right: 8px; }
+    .balances { font-size: clamp(8px, calc(var(--fs) * 0.917), 4vw); }
   }
   @media (max-width: 359px) { .balances th:last-child { white-space: normal; } }
 </style>

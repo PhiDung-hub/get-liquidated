@@ -1,5 +1,5 @@
 import { untrack } from 'svelte';
-import { createSeriesMarkers, type IChartApi, type ISeriesApi, type MouseEventParams, type SeriesMarker, type UTCTimestamp } from 'lightweight-charts';
+import { createSeriesMarkers, type IChartApi, type ISeriesApi, type ISeriesPrimitive, type MouseEventParams, type SeriesMarker, type Time, type UTCTimestamp } from 'lightweight-charts';
 import { fills, type Fill } from '$lib/account/fills.svelte';
 import { viewAddress } from '$lib/session/session.svelte';
 import { market } from '$lib/market/market.svelte';
@@ -14,7 +14,15 @@ export const fillHover = $state({ at: null as null | { x: number; y: number }, f
 
 /** Every fill of the chart coin as Hyperliquid draws them: per bar, a B under it for its buys and an S over it for its sells; the hover card lists them. */
 export function fillMarkers(chart: IChartApi, series: ISeriesApi<'Candlestick'>, el: HTMLElement) {
-  const markers = createSeriesMarkers(series, [], { autoScale: false });
+  // The plugin asks for a full chart update on every candle, a second paint the markers do not need. An axis left too wide by a load narrows only in a full update, so one still goes through then.
+  let setting = false;
+  const wide = () => series.priceScale().width() > (series.priceScale().options().minimumWidth ?? 0);
+  const attachPrimitive = (p: ISeriesPrimitive<Time>) => {
+    const attached = p.attached!.bind(p);
+    p.attached = (a) => attached({ ...a, requestUpdate: () => (setting || wide()) && a.requestUpdate() });
+    series.attachPrimitive(p);
+  };
+  const markers = createSeriesMarkers(Object.assign(Object.create(series), { attachPrimitive }) as typeof series, [], { autoScale: false });
   let colors = { buy: css('--buy'), sell: css('--sell') };
   let mine: Fill[] = [];
   let interval = 0;
@@ -60,7 +68,9 @@ export function fillMarkers(chart: IChartApi, series: ISeriesApi<'Candlestick'>,
     const key = JSON.stringify(drawn);
     if (key === shown) return;
     shown = key;
+    setting = true;
     markers.setMarkers(drawn);
+    setting = false;
     el.dataset.fillMarkers = key;
   };
   const regroup = () => (group(), draw());

@@ -17,7 +17,7 @@
   const count = $derived(advice.length + suggestions.length);
   const demo = $derived(coach.demo?.coin === market.coin ? coach.demo : null);
   const setup = $derived(SETUPS.find((s) => s.id === coach.setup) ?? SETUPS[0]);
-  const price = (n: number) => fmtPx(n, meta.byName.get(market.coin)?.szDecimals);
+  const price = (n: number) => fmtPx(n, meta.byName.get(market.coin)?.szDecimals, meta.byName.get(market.coin)?.spot);
   let now = $state(Date.now());
   $effect(() => { const timer = setInterval(() => now = Date.now(), 15_000); return () => clearInterval(timer); });
   $effect(() => {

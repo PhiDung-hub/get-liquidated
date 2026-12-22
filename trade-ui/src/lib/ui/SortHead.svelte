@@ -1,9 +1,9 @@
 <script lang="ts" generics="T">
   import type { Sorter } from './tables.svelte';
-  const { sorter }: { sorter: Sorter<T> } = $props();
+  const { sorter, columns = sorter.columns }: { sorter: Sorter<T>; columns?: Sorter<T>['columns'] } = $props();
 </script>
 
-{#each sorter.columns as c (c.key)}
+{#each columns as c (c.key)}
   {@const on = sorter.key === c.key}
   <th aria-sort={on ? (sorter.desc ? 'descending' : 'ascending') : 'none'} title={c.title}>
     <button class="sort" class:on onclick={(e) => (e.detail && e.currentTarget.blur(), sorter.toggle(c.key))}>{c.label}<span aria-hidden="true">{on ? (sorter.desc ? ' ↓' : ' ↑') : ''}</span></button>

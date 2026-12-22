@@ -35,7 +35,7 @@
   const OPEN = ['sending', 'sent', 'received'];
   const statuses = { sending: 'Sending to terminal', sent: 'Sent to terminal · awaiting AI', received: 'Read by AI · awaiting reply', replied: 'Replied', failed: 'Delivery unconfirmed' };
   const finite = (t: unknown) => (Number.isFinite(t) ? (t as number) : 0);
-  const price = (mark: Mark, px: number) => fmtPx(px, meta.byName.get(mark.coin)?.szDecimals);
+  const price = (mark: Mark, px: number) => fmtPx(px, meta.byName.get(mark.coin)?.szDecimals, meta.byName.get(mark.coin)?.spot);
 
   const rows = $derived<Row[]>([
     ...agent.chats.filter((c) => c.mark.coin === market.coin).flatMap((c) => c.messages.map((message): Row => ({ kind: 'chat', key: `c:${c.mark.id}:${message.id}`, at: message.created, mark: c.mark, message }))),
@@ -112,7 +112,7 @@
   }
   function pasted(e: ClipboardEvent) {
     const data = e.clipboardData;
-    if (!data?.files.length || data.types.includes('text/plain')) return;
+    if (blocked || !data?.files.length || data.types.includes('text/plain')) return;
     e.preventDefault();
     attach(data.files);
   }
@@ -128,8 +128,8 @@
   const failed = $derived(composer.files.some((f) => f.error));
 
   const pending = $derived.by(() => {
-    const last = chatRows.at(-1);
-    return last?.message.role === 'user' && !chatRows.some((row) => row.message.replyTo === last.message.id) ? last : undefined;
+    const last = chatRows.findLast((row) => row.message.role === 'user');
+    return last && !chatRows.some((row) => row.message.replyTo === last.message.id) ? last : undefined;
   });
   const woken = $derived(pending && agent.commands.find((c) => c.message.startsWith(WAKE) && c.message.includes(`markId ${pending.mark.id} `) && OPEN.includes(c.status) && c.created >= pending.at && connection.now - c.created < 180_000));
   const answering = $derived(!!pending && !!agent.answerer?.answering.includes(pending.mark.id));
@@ -191,6 +191,7 @@
   }
   async function send() {
     if (disabled) return;
+    refocus();
     const message = composer.draft.trim();
     const ids = composer.files.flatMap((f) => (f.id ? [f.id] : []));
     [sending, error] = [true, ''];
@@ -219,6 +220,7 @@
     return true;
   }
   function keys(e: KeyboardEvent) {
+    if (blocked) return;
     if (active && !e.isComposing && e.keyCode !== 229 && listKey(e, active)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
@@ -319,7 +321,7 @@
   {/if}
   <div class="box">
     <div class="field">
-    <textarea data-testid="ai-ask" rows="1" role="combobox" aria-autocomplete="list" aria-expanded={!!active} aria-controls="ai-commands" aria-activedescendant={active ? `ai-command-${active.name}` : undefined} aria-label={session ? 'Prompt' : `Question about ${market.coin}`} bind:this={box} bind:value={composer.draft} placeholder={composer.target ? 'Prompt your running AI…' : `Ask about ${market.coin}…`} maxlength={cap} disabled={!!blocked} title={blocked} onkeydown={keys} onpaste={pasted} oninput={() => ([browsing, pick, dismissed] = [-1, 0, undefined], caret())}></textarea>
+    <textarea data-testid="ai-ask" rows="1" role="combobox" aria-autocomplete="list" aria-expanded={!!active} aria-controls="ai-commands" aria-activedescendant={active ? `ai-command-${active.name}` : undefined} aria-label={session ? 'Prompt' : `Question about ${market.coin}`} bind:this={box} bind:value={composer.draft} placeholder={composer.target ? 'Prompt your running AI…' : `Ask about ${market.coin}…`} maxlength={cap} readonly={!!blocked} title={blocked} onkeydown={keys} onpaste={pasted} oninput={() => ([browsing, pick, dismissed] = [-1, 0, undefined], caret())}></textarea>
     {#if ghost}<div class="ghost" aria-hidden="true"><span>{composer.draft}</span><i data-testid="ai-ghost">{ghost}</i></div>{/if}
     </div>
   <div class="bar">

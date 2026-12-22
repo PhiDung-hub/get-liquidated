@@ -7,8 +7,9 @@ import { applyDexCtxs, dexOf, isSpot, loadCaps, meta, parseCtx, parseSpotCtx, sp
 import { applyBbo, applyDepth, applyTop, book, bbo, bookAcked, clearBook, currentBins, setBin } from './book.svelte';
 import { pickBin } from './bins';
 import { applyTrades, parseTrade, trades } from './trades.svelte';
-import { addOi, addTrades, newFlow, type Hist } from './flow';
+import { addOi, addTrades, newFlow, type Flow, type Hist } from './flow';
 import { NO_HIST, loadHistory } from './history';
+import { barStart } from './candles';
 import { num } from '$lib/util/parse';
 
 export const safe = (name: string, f: (d: any) => void) => (d: any) => {
@@ -22,16 +23,43 @@ export const safe = (name: string, f: (d: any) => void) => (d: any) => {
 class Flows {
   now = $state.raw(newFlow(0, '15m'));
   hist = $state.raw<Hist>(NO_HIST);
-  start = $derived(this.now.start);
 }
 export const flow = new Flows();
 let replay = false;
+let next: Flow | null = null;
+const flowOn = () => settings.chart.studies.some((s) => DEFS[s.type]?.flow && !s.hidden);
+
+/** Recorded flow covers what an outage missed, but only up to a whole minute: a second count starts at the next one and takes over once that flow has arrived. Else the bars and their gap mark stay. */
+async function refill() {
+  if (!flowOn() || spotName(market.coin)) return;
+  const [{ start, gaps }, { coin }, { interval }] = [flow.now, market, settings.chart];
+  const at = (Math.floor(Math.max(Date.now(), gaps.at(-1)!) / 6e4) + 1) * 6e4;
+  const current = () => flow.now.start === start && next?.start === at;
+  next = newFlow(at, interval);
+  // The recorder writes a minute 2 s after its end, or up to 10 s later while its OI read hangs.
+  await new Promise((done) => setTimeout(done, at + 15_000 - Date.now()));
+  if (!current()) return;
+  const hist = await loadHistory(coin, interval, at, new AbortController());
+  if (!current()) return;
+  const last = hist.bars.find((b) => b.t === barStart(at - 1, flow.now.step));
+  if (last && last.buy !== null && !last.gap) [flow.hist, flow.now] = [hist, next!];
+  next = null;
+}
+
 const flowTrades = (d: any[]) => {
-  flow.now = addTrades(flow.now, d.map(parseTrade), replay);
+  const { gaps } = flow.now;
+  const ticks = d.map(parseTrade);
+  flow.now = addTrades(flow.now, ticks, replay);
+  next &&= addTrades(next, ticks, replay);
   replay = false;
+  if (flow.now.gaps !== gaps) void refill();
 };
 // activeAssetCtx carries no timestamp, so an OI sample is timed by its arrival.
-const flowOi = (d: any) => (flow.now = addOi(flow.now, Date.now(), num(d.ctx.openInterest, 'openInterest')));
+const flowOi = (d: any) => {
+  const [now, oi] = [Date.now(), num(d.ctx.openInterest, 'openInterest')];
+  flow.now = addOi(flow.now, now, oi);
+  next &&= addOi(next, now, oi);
+};
 
 export function startMarketFeeds(): () => void {
   return $effect.root(() => {
@@ -58,16 +86,16 @@ export function startMarketFeeds(): () => void {
       ];
       return () => offs.forEach((off) => off());
     });
-    // History is fetched once per session; live takes over from its start.
+    const on = $derived(flowOn());
+    // History is fetched once per count and again after a gap (refill); live takes over from its start.
     $effect(() => {
-      const on = settings.chart.studies.some((s) => DEFS[s.type]?.flow && !s.hidden);
-      const [coin, interval, start] = [market.coin, settings.chart.interval, flow.start];
-      if (!on || !start) return void (flow.hist = NO_HIST);
+      const [coin, interval, start] = [market.coin, settings.chart.interval, untrack(() => flow.now.start)];
+      if (!on) return void (flow.hist = NO_HIST);
       if (spotName(coin)) return void (flow.hist = { status: 'none', bars: [], note: 'no spot history' });
       const ctl = new AbortController();
       let live = true;
       flow.hist = { status: 'loading', bars: [], note: '' };
-      loadHistory(coin, interval, start, ctl).then((h) => live && (flow.hist = h));
+      loadHistory(coin, interval, start, ctl).then((h) => live && flow.now.start === start && (flow.hist = h));
       return () => ((live = false), ctl.abort());
     });
     $effect(() => {

@@ -1,10 +1,12 @@
-import { pushState, replaceState } from '$app/navigation';
 import { load, save } from '$lib/util/storage';
 import { kindOf, listState, meta, nameOf, unlisted, type CoinKind, type Ctx } from './meta.svelte';
 
 const KEY = 'trade-ui:coin';
 const stored = load(KEY, 'BTC');
 let pending = '';
+
+/** Filled in by the page: importing $app/navigation here would rename this chunk, and all that import it, at every release. */
+export const address = { push: (_url: URL, _state: App.PageState) => {}, replace: (_url: URL, _state: App.PageState) => {} };
 
 export const market = $state({ coin: 'BTC', ctx: null as Ctx | null, switchedAt: 0 });
 
@@ -27,7 +29,7 @@ function showCoin(coin: string, push = false, keep = true) {
   const url = new URL(location.href);
   const label = resolveCoin(name) === coin ? name : coin;
   url.pathname = '/trade/' + encodeURIComponent(label).replaceAll('%2F', '/').replaceAll('%3A', ':').replaceAll('%40', '@');
-  if (url.href !== location.href) (push ? pushState : replaceState)(url, {});
+  if (url.href !== location.href) (push ? address.push : address.replace)(url, {});
 }
 
 export function selectCoin(coin: string) {
@@ -42,6 +44,12 @@ function requestedCoin() {
   } catch {
     return 'BTC';
   }
+}
+
+/** A main perp in the cached list shows from the first paint. HIP-3 and spot coins wait for readCoin and a fresh list, as HL drops the socket on an unknown dex. */
+export function startCoin() {
+  const a = meta.byName.get(requestedCoin());
+  if (a && !a.dex && !a.spot && !a.isDelisted) market.coin = a.name;
 }
 
 export function readCoin() {
@@ -66,8 +74,8 @@ export function restoreCoin(kind: CoinKind, final = true) {
     return;
   }
   if (!final) return;
-  // A list off can be one 429 at load; the stored coin comes back on the next good load.
-  const off = listState(kind) === 'off';
+  // A list off or never read can be one failed read at load; the stored coin comes back on the next good load.
+  const off = listState(kind) !== 'on';
   showCoin('BTC', false, !off);
   return `${requested} ${off ? kind === 'spot' ? 'needs spot markets' : 'needs HIP-3' : 'is no longer listed'} — showing BTC`;
 }

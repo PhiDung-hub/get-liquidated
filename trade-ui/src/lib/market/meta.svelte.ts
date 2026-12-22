@@ -1,7 +1,7 @@
 import { info } from '$lib/transport/info';
 import { strictSpotPair } from './strict';
 import { net } from '$lib/transport/network';
-import { rateLimited, socket } from '$lib/transport/ws.svelte';
+import { rateLimited, socket, TransportError } from '$lib/transport/ws.svelte';
 import { arr, num, optNum, str } from '$lib/util/parse';
 import { fresh, keep, load, save } from '$lib/util/storage';
 
@@ -203,7 +203,7 @@ function hip3Assets(dexes: unknown[], metas: any[]) {
 export const read = (payload: object, limits = 4): Promise<any> =>
   info(payload, 10_000).catch((e) => (rateLimited(e) && limits ? read(payload, limits - 1) : Promise.reject(e)));
 
-/** HIP-3 dexes load beside the main list; any failure leaves the main markets as they are and HIP-3 off. */
+/** HIP-3 dexes load beside the main list; a failure leaves the main markets as they are and turns HIP-3 off, unless a list is already loaded and the new one never arrived. */
 export async function loadHip3() {
   if (warm) return;
   try {
@@ -217,6 +217,7 @@ export async function loadHip3() {
     meta.hip3 = 'on';
     stash({ dexes, metas, hip3At: Date.now() });
   } catch (e) {
+    if (hip3.length && e instanceof TransportError) throw e;
     [hip3, meta.dexes, stale.hip3] = [[], [], false];
     publish();
     meta.hip3 = 'off';
@@ -362,7 +363,10 @@ function spotPairs(m: any) {
 }
 
 let spotRead: Promise<void> | null = null;
+let spotAt = 0;
 export const spotStale = () => stale.spot;
+/** No feed carries a spot pair's 24h-ago price or volume, so the picker shows those of the last list. */
+export const spotOld = () => spotAt > 0 && Date.now() - spotAt > FRESH_MS;
 /**
  * The spot pairs and their contexts, from this browser's copy under FRESH_MS old (signed from only once read again, as perps) or one read.
  * Contexts are matched by coin: the answer also carries delisted '@N' and other '#N' coins, in no universe order.
@@ -388,8 +392,10 @@ export function loadSpot(force = false): Promise<void> {
     [meta.ctxs, meta.spotPx, stale.spot] = [next, px, cached];
     publish();
     meta.spotState = 'on';
+    spotAt = Date.now();
   }, force ? 0 : FRESH_MS)
     .catch((e) => {
+      if (spot.length && e instanceof TransportError) throw e;
       [spot, stale.spot] = [[], false];
       publish();
       meta.spotState = 'off';

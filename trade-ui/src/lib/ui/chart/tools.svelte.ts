@@ -4,6 +4,7 @@ import { market } from '$lib/market/market.svelte';
 import { meta } from '$lib/market/meta.svelte';
 import { MS, barStart, type Bar, type Interval } from '$lib/market/candles';
 import { settings } from '$lib/settings/settings.svelte';
+import { codeOf } from '$lib/hotkeys/keymap';
 import { annotationChat, type Selection } from '$lib/agent/agent.svelte';
 import { isTouch, isTyping } from '$lib/ui/touch';
 import { fmtPx } from '$lib/util/format';
@@ -55,7 +56,7 @@ export function pickSelected(): Selection | null {
 function onKey(e: KeyboardEvent) {
   if (isTouch() || e.repeat || e.altKey || isTyping(e.target)) return;
   const mod = e.ctrlKey || e.metaKey;
-  const done = mod && e.code === 'KeyZ' ? (e.shiftKey ? redoDrawing() : undoDrawing()) : !mod && (e.code === 'Delete' || e.code === 'Backspace') && deleteSelected();
+  const done = mod && codeOf(e) === 'KeyZ' ? (e.shiftKey ? redoDrawing() : undoDrawing()) : !mod && (e.code === 'Delete' || e.code === 'Backspace') && deleteSelected();
   if (!done) return;
   e.preventDefault();
   e.stopPropagation();

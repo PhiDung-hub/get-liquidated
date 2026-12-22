@@ -32,7 +32,7 @@
   /** The full label stays laid out (transparent) while the short one is drawn over it, so the fit test never flips the layout it measures. */
   function fitLabel(el: HTMLElement) {
     void label;
-    const ro = new ResizeObserver(() => (tight = el.scrollWidth > el.clientWidth));
+    const ro = new ResizeObserver(() => (tight = el.scrollWidth > el.clientWidth || el.offsetHeight > el.parentElement!.clientHeight));
     ro.observe(el);
     ro.observe(el.parentElement!);
     return () => ro.disconnect();
@@ -44,7 +44,7 @@
   {#if readonly}
     <span class="value" data-testid={testid} aria-label={ariaLabel ?? label}>{value}</span>
   {:else}
-    <input data-testid={testid} aria-label={ariaLabel ?? label} {inputmode} {placeholder} autocomplete="off" spellcheck="false" value={text} oninput={typed} />
+    <input data-testid={testid} aria-label={ariaLabel ?? label} {inputmode} {placeholder} autocomplete="off" spellcheck="false" style:--chars={Math.max(text.length, placeholder?.length ?? 0)} value={text} oninput={typed} />
   {/if}
   {#if suffix}<span class="suffix">{@render suffix()}</span>{/if}
 </label>
@@ -57,9 +57,10 @@
   .suffix { display: inline-flex; align-items: center; align-self: stretch; color: var(--bright); white-space: nowrap; }
   @media (max-width: 900px) {
     .field { padding: 0 6px; }
-    .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .label { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .label.tight { position: relative; color: transparent; }
-    .label.tight::after { content: attr(data-short); position: absolute; top: 0; left: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+    .label.tight::after { content: attr(data-short); position: absolute; top: 50%; left: 0; transform: translateY(-50%); max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
     input, .value { min-width: 3ch; }
+    input { flex: 1 1 calc(var(--chars) * 1ch + 1ch); }
   }
 </style>

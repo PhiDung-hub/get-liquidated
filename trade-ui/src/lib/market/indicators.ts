@@ -6,9 +6,13 @@ export type Num = number | null;
 /** Mean of the last n values; null until n values in a row exist (a null inside the window voids it, as Pine's ta.sma). */
 export function sma(xs: Num[], n: number): Num[] {
   let sum = 0;
+  let some = 0;
   let run = 0;
   return xs.map((x, i) => {
-    sum += (x ?? 0) - (i >= n ? xs[i - n] ?? 0 : 0);
+    const out = i >= n ? xs[i - n] ?? 0 : 0;
+    some += +!!x - +!!out;
+    // A window of zeros sums to exactly 0, not to a rounding residue that VWMA and MFI would divide by.
+    sum = some ? sum + ((x ?? 0) - out) : 0;
     run = x === null ? 0 : run + 1;
     return run >= n ? sum / n : null;
   });

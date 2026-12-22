@@ -1,7 +1,7 @@
 <script lang="ts">
   import { isTouch } from '$lib/ui/touch';
   import { feeFor } from '$lib/account/fees.svelte';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { markOf, positionOf } from '$lib/account/inventory.svelte';
   import { asset, quoteOf, symOf } from '$lib/market/meta.svelte';
   import { bbo, watchBbo } from '$lib/market/book.svelte';
@@ -27,6 +27,9 @@
   const long = $derived((p?.szi ?? 0) > 0);
   let sizeText = $state(String(roundSz(Math.abs(positionOf(coin)?.szi ?? 0), d)));
   let pct = $state(100);
+  /** The size came from a percent, so it follows the position; a typed size stays. */
+  let byPct = true;
+  const opened = untrack(() => long);
   const initialTop = untrack(() => coin === market.coin ? { bid: bbo.bid, ask: bbo.ask, at: bbo.seen } : { bid: 0, ask: 0, at: 0 });
   let pxText = $state(limit && initialTop.bid > 0 && initialTop.ask > 0 ? String(roundPx((initialTop.bid + initialTop.ask) / 2, t, (positionOf(coin)?.szi ?? 0) < 0)) : '');
   let tif = $state<Tif>('Gtc');
@@ -39,7 +42,7 @@
   const sending = confirming(() => error, () => closePart(coin, sz, limit ? px : undefined, limit ? undefined : fresh(), undefined, tif));
 
   $effect(() => {
-    if (!p || p.szi === 0) sending.close();
+    if (!p || p.szi === 0 || long !== opened) sending.close();
   });
   // A close buys back a short: the mid rounds toward the close's own side, so it never crosses.
   const mid = () => roundPx((top.bid + top.ask) / 2, t, !long);
@@ -72,8 +75,16 @@
 
   const makerOnly = $derived(limit && tif === 'Alo');
   const closeFee = $derived(sz > 0 && px > 0 ? sz * px * (makerOnly ? feeFor(coin).maker : feeFor(coin).taker) : NaN);
-  const setPct = (v: number) => ((pct = v), (sizeText = String(roundSz((held * v) / 100, d))));
-  const syncPct = (e: Event) => (e.target as HTMLElement).dataset.testid === 'close-size' && (pct = held ? Math.min(100, Math.round((typed / held) * 100)) : 0);
+  const setPct = (v: number) => ((byPct = true), (pct = v), (sizeText = String(roundSz((held * v) / 100, d))));
+  const share = () => (held ? Math.min(100, Math.round((typed / held) * 100)) : 0);
+  const syncPct = (e: Event) => (e.target as HTMLElement).dataset.testid === 'close-size' && ((byPct = false), (pct = share()));
+  $effect(() => {
+    void held;
+    untrack(() => (byPct ? setPct(pct) : (pct = share())));
+    // Rewriting a focused box drops its selection, so the next key would join the new number.
+    const el = document.activeElement as HTMLInputElement | null;
+    if (el?.dataset.testid === (byPct ? 'close-size' : 'close-pct')) void tick().then(() => el.select());
+  });
   const setPx = (f: () => number) => (e: MouseEvent) => {
     (e.currentTarget as HTMLElement).blur();
     if (top.bid > 0 && top.ask > 0) pxText = String(f());
@@ -97,7 +108,7 @@
       {#snippet suffix()}
         <button class="pick" data-testid="close-mid" onclick={setPx(mid)}>Mid</button>
         {#if tif === 'Alo'}<button class="pick" data-testid="close-best" title="Best maker price: the {long ? 'ask' : 'bid'}" onclick={setPx(best)}>Best</button>{/if}
-        <span class="tif" title="Time in force"><Menu testid="close-tif" ariaLabel="Close order time in force" value={tif} options={tifs} onpick={(v) => tif = v as Tif} dropdown /></span>
+        <span class="tif" title="Time in force"><Menu testid="close-tif" ariaLabel="Close order time in force" value={tif} options={tifs} onpick={(v) => tif = v as Tif} /></span>
       {/snippet}
     </Field>
   {/if}

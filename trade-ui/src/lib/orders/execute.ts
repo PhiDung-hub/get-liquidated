@@ -68,9 +68,9 @@ export function validate(coin: string, drafts: Draft[]) {
   const szi = positionOf(coin)?.szi ?? 0;
   // HL lets a market order through to its own cap check; a resting or limit-trigger order that adds exposure is refused here, as HL's UI does.
   const resting = (d: Draft) => ('tif' in d.type ? d.type.tif !== 'Ioc' : !d.type.trigger.isMarket);
-  // Summed over the batch: orders that each fit inside the position can still flip it together.
+  // Summed over the batch: orders that each fit inside the position can still flip it together. A float sum of an exact ladder can land a hair over.
   const placed = opening.filter(resting);
-  const increases = placed.some((d) => Math.sign(szi) !== (d.isBuy ? -1 : 1)) || placed.reduce((s, d) => s + d.sz, 0) > Math.abs(szi);
+  const increases = placed.some((d) => Math.sign(szi) !== (d.isBuy ? -1 : 1)) || placed.reduce((s, d) => s + d.sz, 0) > Math.abs(szi) * (1 + 1e-12);
   if (meta.capped.has(coin) && increases) throw new Error(`${coin} is at open-interest cap: only reduce-only orders`);
 }
 
@@ -135,7 +135,7 @@ export function spotFunds(coin: string, drafts: Pick<Draft, 'isBuy' | 'px' | 'sz
   const sell = drafts.filter((d) => !d.isBuy).reduce((t, d) => t + d.sz, 0);
   const cost = drafts.filter((d) => d.isBuy).reduce((t, d) => t + d.px * d.sz, 0);
   const [free, cash] = [spotFree(a.base), spotFree(quote)];
-  if (sell > 0 && sell > free + 1e-12) throw new Error(`only ${fmtSz(Math.max(0, free))} ${a.base} free to sell`);
+  if (sell > 0 && sell > free * (1 + 1e-12) + 1e-12) throw new Error(`only ${fmtSz(Math.max(0, free))} ${a.base} free to sell`);
   if (cost > 0 && cost > cash + 1e-6) throw new Error(`only ${fmtNum(Math.max(0, cash), 2)} ${quote} free to buy`);
 }
 
@@ -212,6 +212,14 @@ export const BENIGN_CANCEL = /already canceled|never placed/i;
 
 // A modify rests the order under a new oid, while the feed can list the old one for seconds.
 const movedTo = new Map<number, number>();
+export function moved(was: number | undefined, now: number) {
+  if (was === undefined || was === now) return;
+  // Dropping the new oid's own entry keeps the chain free of cycles.
+  movedTo.delete(now);
+  movedTo.set(was, now);
+}
+/** Moves HL has not answered yet, by the oid they replace. */
+const moving = new Map<number, Promise<unknown>>();
 function liveOid(oid: number): number {
   while (movedTo.has(oid)) oid = movedTo.get(oid)!;
   return oid;
@@ -231,7 +239,11 @@ export async function cancelOrders(all: { coin: string; oid: number }[], quiet =
   if (missed) say(toast.error, missed);
   if (!list.length) return spot || hip3 || say(toast.error, 'no orders to cancel'), { n: 0, error: missed };
   try {
-    const statuses = await sendAction(signer(), cancelAction(list.map((o) => ({ a: asset(o.coin).index, o: liveOid(o.oid) }))));
+    const cancel = async (part: typeof list) => (part.length ? sendAction(signer(), cancelAction(part.map((o) => ({ a: asset(o.coin).index, o: liveOid(o.oid) })))) : []);
+    // An order still being moved has its new oid only once HL answers; the others do not wait for it.
+    const held = list.filter((o) => moving.has(o.oid));
+    const late = Promise.all(held.map((o) => moving.get(o.oid))).then(() => cancel(held));
+    const statuses = (await Promise.all([cancel(list.filter((o) => !held.includes(o))), late])).flat();
     const answers = statuses.map(statusError).filter(Boolean) as string[];
     const errors = answers.filter((e) => !BENIGN_CANCEL.test(e));
     const gone = answers.length - errors.length, n = list.length - answers.length;
@@ -355,7 +367,7 @@ export async function flattenCoins(coins: string[]) {
   const results = await Promise.allSettled(open.map(async (c) => closeAtMarket(c, held.get(c)!, Number(px[c]))));
   // A coin still holding size (a close that did not fill, or a late fill) keeps its stops; so does every coin if the re-check fails.
   const left = await positionsOn(dexes).catch(() => held);
-  const failed = new Map(open.map((c, i) => [c, whyNot(results[i])] as const).filter(([, why]) => why));
+  const failed = new Map(open.map((c, i) => [c, whyNot(results[i])] as const).filter(([c, why]) => why && left.has(c)));
   for (const c of coins) if (left.has(c) && !failed.has(c)) failed.set(c, 'still open');
   const cancel = await cancelOrders(openOrders.list.filter((o) => coins.includes(o.coin) && !failed.has(o.coin)), true);
   const closed = open.filter((c) => !failed.has(c));
@@ -475,15 +487,13 @@ export async function moveOrder(o: OpenOrder, px: number, sz = o.sz, book?: { bi
   const done = grow(o.coin, d.isBuy, { oid: o.oid, cloid: o.cloid, px: o.limitPx, sz: o.sz }, d.px, d.sz);
   const what = `${side(d.isBuy)} ${d.sz || 'position'} ${nameOf(o.coin)}`;
   try {
-    const [st] = await sendAction(signer(), batchModifyAction([{ oid: o.oid, order: orderWire({ ...d, asset: asset(o.coin).index, cloid: o.cloid }) }]));
+    const sent = sendAction(signer(), batchModifyAction([{ oid: o.oid, order: orderWire({ ...d, asset: asset(o.coin).index, cloid: o.cloid }) }]));
+    moving.set(o.oid, sent.catch(() => {}).finally(() => moving.delete(o.oid)));
+    const [st] = await sent;
     const err = st === undefined ? 'no status' : statusError(st);
     if (err) return st !== undefined && done(false), toast.error(`${what} not moved: ${readable(o.coin, err)}`, sideOf(d.isBuy)), false;
     if (typeof st === 'object' && !('error' in st)) done('resting' in st ? st.resting.oid : st.filled.oid), reprove();
-    if (typeof st === 'object' && 'resting' in st && st.resting.oid !== o.oid) {
-      // Dropping the new oid's own entry keeps the chain free of cycles.
-      movedTo.delete(st.resting.oid);
-      movedTo.set(o.oid, st.resting.oid);
-    }
+    if (typeof st === 'object' && 'resting' in st) moved(o.oid, st.resting.oid);
     return true;
   } catch (e) {
     const unsure = unproven(e);

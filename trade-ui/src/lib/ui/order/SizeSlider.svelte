@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { cutDecimals } from '$lib/signing/wire';
+
   let { pct = $bindable(), onpct, id = 'panel' }: { pct: number; onpct: (v: number) => void; id?: string } = $props();
 
   const DOTS = [0, 25, 50, 75, 100];
@@ -52,14 +55,17 @@
     set(pct + d);
   }
 
-  /** Whole numbers 0–100: a key that would push past 100 (a third digit, mostly) is dropped. */
+  /** Whole numbers 0–100: a key that would push past 100 (a third digit, mostly) is dropped. A typed point stays, so 2.5 is 2 and never 25. */
   function typed(e: Event & { currentTarget: HTMLInputElement }) {
     const el = e.currentTarget;
-    const digits = el.value.replace(/\D/g, '');
-    const n = Number(digits);
+    const t = cutDecimals(el.value, 0);
+    const n = Number(t) || 0;
     if (n > 100) return void (el.value = String(pct));
-    el.value = digits && String(n);
+    const point = t.includes('.');
+    el.value = point ? t : t && String(n);
     set(n);
+    // A changed percent re-renders the box without the point.
+    if (point) void tick().then(() => (el.value = t));
   }
 </script>
 
@@ -88,7 +94,7 @@
     <span class="knob" style:left="{pct}%"></span>
   </div>
   <label class="ui-field pct">
-    <input data-testid="{id}-pct" inputmode="numeric" autocomplete="off" aria-label="Size percent box" value={pct} oninput={typed} />
+    <input data-testid="{id}-pct" inputmode="numeric" autocomplete="off" aria-label="Size percent box" value={pct} oninput={typed} onchange={(e) => (e.currentTarget.value = String(pct))} />
     <span>%</span>
   </label>
 </div>

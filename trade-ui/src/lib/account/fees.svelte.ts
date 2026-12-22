@@ -1,6 +1,5 @@
-import { info } from '$lib/transport/info';
 import { arr, num } from '$lib/util/parse';
-import { meta } from '$lib/market/meta.svelte';
+import { meta, read } from '$lib/market/meta.svelte';
 import { net } from '$lib/transport/network';
 import { fresh, keep } from '$lib/util/storage';
 
@@ -76,7 +75,7 @@ export async function loadFees(user: string | null): Promise<void> {
   const key = `trade-ui:fees:${net.current}:${user}`;
   try {
     const hit = fresh<any>(key, 600_000);
-    const r = hit ?? (await info<any>({ type: 'userFees', user }));
+    const r = hit ?? (await read({ type: 'userFees', user }));
     const f = parseFees(r);
     if (!hit) keep(key, r);
     cache.set(user, f);

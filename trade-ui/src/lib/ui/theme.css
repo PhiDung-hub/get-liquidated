@@ -60,6 +60,8 @@
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 40%, transparent) transparent; } }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: var(--fs)/1.4 var(--sans); font-variant-numeric: tabular-nums; }
+/* iOS draws the Home Screen app's clock and battery in white over the page, whatever the theme. */
+:root[data-theme='paper'] body::before { content: ''; position: fixed; z-index: 100; inset: 0 0 auto; height: env(safe-area-inset-top); background: #111214; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: var(--surface); border: 0; border-radius: var(--radius); padding: 4px 8px; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }

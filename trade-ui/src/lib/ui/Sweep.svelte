@@ -81,7 +81,9 @@
   .actions .go { background: var(--sell-action); color: var(--bg); }
   @media (pointer: coarse) { .hint, p.dim:not(:has(.stopped)) { display: none; } }
   @media (max-width: 900px) {
-    td { padding: 10px 6px; white-space: normal; }
+    table { font-size: clamp(8px, calc(var(--fs) * 0.917), 3.5vw); }
+    th { padding-inline: 2px; }
+    td { padding: 10px 2px; white-space: normal; }
     input { width: 18px; height: 18px; }
   }
 </style>

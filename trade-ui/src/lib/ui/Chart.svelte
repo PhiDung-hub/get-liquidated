@@ -7,7 +7,7 @@
 <script lang="ts">
   import { flushSync, onMount, tick, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { createChart, CandlestickSeries, CrosshairMode, HistogramSeries, PriceScaleMode, TickMarkType, type AutoscaleInfo, type Time, type IChartApi, type ISeriesApi, type Logical, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
+  import { createChart, CandlestickSeries, CrosshairMode, HistogramSeries, PriceScaleMode, TickMarkType, type AutoscaleInfo, type Time, type IChartApi, type IPriceScaleApi, type ISeriesApi, type Logical, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
   import { positionOf } from '$lib/account/inventory.svelte';
   import Coin from './Coin.svelte';
   import MarketPicker from './MarketPicker.svelte';
@@ -588,6 +588,22 @@
     return true;
   }
 
+  let wrote = { read: '', range: { from: 0, to: 0 } };
+  /** The visible price range in the units setVisibleRange stores: 5.2 reads prices but writes log units, with an adaptive offset kept while auto-scale is off. Log prices read back in whole ticks, so the range last written is used while it still shows, and stretches under half a tick add up. */
+  function storedRange(axis: IPriceScaleApi) {
+    const range = axis.getVisibleRange();
+    if (!range || axis.options().mode !== PriceScaleMode.Logarithmic) return range;
+    const log = (price: number) => Math.abs(price) < 1e-15 ? 0 : Math.sign(price) * (Math.log10(Math.abs(price) + 10 ** -logOffset) + logOffset);
+    const read = { from: log(range.from), to: log(range.to) };
+    return pair(read) === wrote.read ? wrote.range : read;
+  }
+
+  function setRange(axis: IPriceScaleApi, range: { from: number; to: number }) {
+    wrote.read = '';
+    axis.setVisibleRange(range);
+    wrote = { read: pair(storedRange(axis)), range };
+  }
+
   function command(cmd: ChartCmd) {
     if (cmd === 'indicators') return void toggleIndicators();
     if (cmd === 'fullscreen') return void toggleFullscreen();
@@ -604,11 +620,11 @@
     resetShown = true;
     if (cmd === 'up' || cmd === 'down') {
       const axis = chart!.priceScale('right');
-      const range = axis.getVisibleRange();
+      const range = storedRange(axis);
       if (!range) return;
       const delta = (range.to - range.from) * (cmd === 'up' ? 0.1 : -0.1);
       axis.setAutoScale(false);
-      axis.setVisibleRange({ from: range.from + delta, to: range.to + delta });
+      setRange(axis, { from: range.from + delta, to: range.to + delta });
       readRanges();
       return;
     }
@@ -620,20 +636,13 @@
     const step = Math.max(1, Math.round(span / 10));
     if (cmd === 'zoomInBoth' || cmd === 'zoomOutBoth') {
       const axis = chart!.priceScale('right');
-      const range = axis.getVisibleRange();
+      const range = storedRange(axis);
       if (!range || range.from >= range.to) return;
-      let { from, to } = range;
-      if (axis.options().mode === PriceScaleMode.Logarithmic) {
-        // 5.2 reads prices but writes log units, with an adaptive offset kept while auto-scale is off.
-        const log = (price: number) => Math.abs(price) < 1e-15 ? 0 : Math.sign(price) * (Math.log10(Math.abs(price) + 10 ** -logOffset) + logOffset);
-        from = log(from);
-        to = log(to);
-      }
-      const mid = (from + to) / 2;
+      const mid = (range.from + range.to) / 2;
       const factor = cmd === 'zoomInBoth' ? 0.8 : 1.25;
-      const half = (to - from) / 2 * factor;
+      const half = (range.to - range.from) / 2 * factor;
       axis.setAutoScale(false);
-      axis.setVisibleRange({ from: mid - half, to: mid + half });
+      setRange(axis, { from: mid - half, to: mid + half });
     }
     const moves = { back: [-step, -step], forward: [step, step], zoomIn: [span * 0.2, 0], zoomOut: [-span * 0.25, 0] };
     const [df, dt] = moves[cmd === 'zoomInBoth' ? 'zoomIn' : cmd === 'zoomOutBoth' ? 'zoomOut' : cmd];
@@ -800,14 +809,14 @@
       e.preventDefault();
       e.stopPropagation();
       if (!onAxis(e)) return;
-      const r = c.priceScale('right').getVisibleRange();
+      const r = storedRange(c.priceScale('right'));
       if (!r) return;
       // A mouse notch is one step; a trackpad's small pixel deltas scale in proportion.
       const notch = e.deltaMode ? Math.sign(e.deltaY) : Math.max(-1, Math.min(1, e.deltaY / 100));
       if (!notch) return;
       const mid = (r.from + r.to) / 2;
       const half = ((r.to - r.from) / 2) * 1.1 ** notch;
-      c.priceScale('right').setVisibleRange({ from: mid - half, to: mid + half });
+      setRange(c.priceScale('right'), { from: mid - half, to: mid + half });
       readRanges();
     }, { capture: true, passive: false });
     const tools = chartTools(c, candles, el, () => bars, barTimes, () => MS[settings.chart.interval], () => legendH + 4);
@@ -893,7 +902,8 @@
   $effect(() => {
     const ps = chart?.priceScale('right');
     if (!ps) return;
-    ps.applyOptions({ mode: scale.mode, invertScale: scale.invert });
+    // 5.2 keeps a stretched or panned range in the old mode's units, which blanks the chart, so a new mode starts from auto-scale.
+    ps.applyOptions({ mode: scale.mode, invertScale: scale.invert, ...(ps.options().mode !== scale.mode && { autoScale: true }) });
     applied = { mode: PriceScaleMode[ps.options().mode], invert: ps.options().invertScale };
     readRanges();
   });
@@ -1010,6 +1020,7 @@
       c.priceScale('right').setAutoScale(true);
       let live = true;
       let tries = 0;
+      let loaded = false;
       let loadingOlder = false;
       let exhausted = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1026,18 +1037,22 @@
         loadedFrom = snapshotFrom(interval, Date.now());
         feed.load(loadedFrom, true).then(show, retry);
       };
+      const format = (close: number) => {
+        const d = pxDecimals(close, meta.byName.get(coin)?.szDecimals ?? 0, meta.byName.get(coin)?.spot);
+        decimals = d;
+        candles.applyOptions({ priceFormat: { type: 'price', precision: d, minMove: 10 ** -d } });
+        insts.forEach((k) => styleStudy(k, theme()));
+      };
       const show = (snap: Bar[]) => {
         if (!live) return;
         retrying = false;
         exhausted ||= feed.exhausted;
-        if (!snap.length) return void ((goal = null), (empty = true));
-        const d = pxDecimals(snap[snap.length - 1].close, meta.byName.get(coin)?.szDecimals ?? 0, meta.byName.get(coin)?.spot);
-        decimals = d;
-        candles.applyOptions({ priceFormat: { type: 'price', precision: d, minMove: 10 ** -d } });
-        insts.forEach((k) => styleStudy(k, theme()));
+        if (!snap.length) return void ((loaded = true), (goal = null), (empty = !bars.length));
+        format(snap[snap.length - 1].close);
         candles.setData(snap.map(toCandle));
         volume.setData(snap.map(toVol));
         bars = snap;
+        loaded = true;
         draw();
         drawFlowSoon();
         reveal();
@@ -1086,13 +1101,13 @@
       };
       // A view scrolled near the oldest bar asks for the 500 before it; an empty answer means the market has none older.
       older = (r) => {
-        if (r.from >= 30 || loadingOlder || exhausted || !bars.length) return;
+        if (r.from >= 30 || !loaded || loadingOlder || exhausted || !bars.length) return;
         more(barOffset(bars[0].time, MS[interval], -500));
       };
       // Runs after each load: a date older than the bars held loads back to it first, and a market younger than the date starts at its first bar.
       reveal = () => {
         if (goal && (empty || goal.coin !== coin)) goal = null;
-        if (!goal || loadingOlder || !bars.length) return;
+        if (!goal || !loaded || loadingOlder || !bars.length) return;
         if (bars[0].time > goal.from && !exhausted) return more(Math.max(0, goal.from - 40 * MS[interval]));
         const beginning = timeToLogical(barTimes(), goal.from, MS[interval]);
         const from = Math.max(0, beginning);
@@ -1106,11 +1121,16 @@
       const off = feed.watch((b) => {
         // A late frame for an older bar: update() would throw on it.
         if (!live || b.time < (bars.at(-1)?.time ?? 0)) return;
+        if (!bars.length) {
+          format(b.close);
+          empty = false;
+        }
+        // Before the candle, so the studies are drawn before the chart's own frame and share its paint.
+        drawSoon();
         candles.update(toCandle(b));
         volume.update(toVol(b));
         addBar(b);
         feed.keep(bars);
-        drawSoon();
       });
       return () => {
         live = false;
@@ -1582,6 +1602,10 @@
   .iv-menu.more { color: var(--dim); border-radius: var(--radius); }
   .iv-menu.more.on { color: var(--bright); background: var(--surface); }
   .iv-menu :global(.menu > button) { justify-content: center; padding: 0 6px; }
+  /* Beside the gear, never over it: a second tap on the gear is what closes the menu on an iPhone. */
+  @media (max-width: 900px) and (max-height: 700px) {
+    .scale-menu { position: fixed; inset: auto calc(44px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) auto; max-height: calc(100dvh - 16px); overflow-y: auto; }
+  }
   @media (width > 900px) {
     .iv-menu :global(.menu > button) { min-width: 24px; min-height: 24px; }
   }
@@ -1596,7 +1620,8 @@
     /* A collapsed phone legend shows a candle's OHLC only while one is under the crosshair. */
     .ohlc.idle > :not(.fold) { display: none; }
     .chart-footer { flex-wrap: nowrap; align-items: center; gap: 0; padding: 0 4px; border-top: 0; }
-    .chart-footer .funding { display: none; }
+    .chart-footer .funding, .scale-menu .key { display: none; }
+    .scale-menu { white-space: normal; }
     .chart-footer button { background: none; padding: 2px 8px; }
     .timezone { order: -1; margin-right: auto; min-height: 36px; padding: 2px 4px; }
     .ranges { margin-right: 0; }

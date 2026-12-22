@@ -12,7 +12,7 @@ export type HotkeyType = 'market' | 'alo' | 'chase' | 'scale';
 export const HOTKEY_TYPES: HotkeyType[] = ['market', 'alo', 'chase', 'scale'];
 export interface Binding { code: string; shift: boolean; alt?: boolean }
 /** Sizes in px; zero uses the automatic size. The tall* sizes apply to tall portrait screens. */
-export interface Layout { book: number; panel: number; bottom: number; sidebarTrade: number; phone: number; tallBook: number; tallPanel: number; tallMid: number; tallBottom: number }
+export interface Layout { book: number; panel: number; bottom: number; sidebarTrade: number; tallPanel: number; tallMid: number; tallBottom: number }
 export type PhoneTab = 'market' | 'trade' | 'account';
 export const TICKET_KINDS = ['market', 'limit', 'scale', 'chase', 'stopLimit', 'stopMarket', 'takeLimit', 'takeMarket'] as const;
 type TicketKind = (typeof TICKET_KINDS)[number];
@@ -61,7 +61,7 @@ export const DEFAULTS: Settings = {
   dismissedDexes: [],
   chart: { interval: '15m', pinnedIntervals: [], desktopPinnedIntervals: [...INTERVALS], volume: true, timezone: 'UTC', indicators: { positions: { on: true }, fills: { on: true }, drawings: { on: true }, ai: { on: true } }, studies: DEFAULT_STUDIES, favStudies: [], compare: {} },
   panel: { kind: 'market', sizeUnit: 'coin' },
-  display: { minimized: { trade: false, account: false, book: false, positions: false, tools: false }, theme: THEMES[0].id, fs: 14, phoneTab: 'trade', zen: false, zenOpen: { order: false, positions: false, book: false }, superstar: false, lol: false, layout: { book: 0, panel: 0, bottom: 0, sidebarTrade: 0, phone: 0, tallBook: 0, tallPanel: 0, tallMid: 0, tallBottom: 0 } }
+  display: { minimized: { trade: false, account: false, book: false, positions: false, tools: false }, theme: THEMES[0].id, fs: 14, phoneTab: 'trade', zen: false, zenOpen: { order: false, positions: false, book: false }, superstar: false, lol: false, layout: { book: 0, panel: 0, bottom: 0, sidebarTrade: 0, tallPanel: 0, tallMid: 0, tallBottom: 0 } }
 };
 
 const KEY = SETTINGS_KEY;
@@ -280,12 +280,17 @@ export function useSizes(master: string | null) {
 }
 export const forgetSizes = (master: string) => saveEntry(master.toLowerCase(), null);
 
-/** Another tab saved: take its settings and this account's sizes when that tab changed them, so this tab neither trades on stale sizes nor writes them back. An entry another tab removed keeps this tab's sizes, and its next save writes them back. */
+/** Another tab saved: take its settings and this account's sizes when that tab changed them, so this tab neither trades on stale sizes nor writes them back. An entry another tab removed keeps this tab's sizes, and its next save writes them back. The timeframe and zen view stay this tab's own. */
 globalThis.addEventListener?.('storage', (e) => {
   if (!e.newValue || (e.key !== KEY && e.key !== SIZES_KEY)) return;
   const live = sizesOf(settings), kept = sizesOf(saved);
   if (e.key === KEY) {
-    Object.assign(settings, merge(DEFAULTS, upgrade(load(KEY, undefined)), '', []));
+    const { interval } = settings.chart, { zen, zenOpen } = settings.display;
+    const next = merge(DEFAULTS, upgrade(load(KEY, undefined)), '', []) as Settings;
+    // Written in place: a new chart object, or an interval that changes and changes back, rebuilds this tab's chart.
+    const chart = Object.assign(settings.chart, { ...next.chart, interval });
+    const display = Object.assign(settings.display, { ...next.display, zen, zenOpen });
+    Object.assign(settings, { ...next, chart, display });
     globalSizes = sizesOf(settings);
   }
   const entry = owner && e.key === SIZES_KEY && accounts()[owner];
@@ -312,7 +317,9 @@ export const exportJson = () =>
 /** The file's top-level sizes become the global ones. Its accountSizes, if any, replace every saved account's (an invalid leaf keeps that account's size); without them each account keeps its own. */
 export function importJson(text: string): string[] {
   const warn: string[] = [];
-  const raw = upgrade(JSON.parse(text));
+  const parsed = JSON.parse(text);
+  // Only a file with a ★ list is an old save whose ★ markets filled the bar.
+  const raw = upgrade(parsed && typeof parsed === 'object' && parsed.favourites === undefined ? { ...parsed, barSplit: true } : parsed);
   const live = sizesOf(settings);
   const next = merge({ ...saved, ...globalSizes }, raw, '', warn) as Settings;
   const file = raw?.accountSizes;

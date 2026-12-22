@@ -16,7 +16,7 @@ const PAD = 8;
 const GAP = 4;
 type Target = Parameters<IPrimitivePaneRenderer['draw']>[0];
 
-const textOf = (m: Mark, dec: number | undefined) => `${m.author === 'user' ? 'You' : 'AI'} · ${m.label} ${m.type === 'level' ? fmtPx(m.a!, dec) : `${fmtPx(m.a!, dec)}–${fmtPx(m.b!, dec)}`}`;
+const textOf = (m: Mark, dec?: number, spot?: boolean) => `${m.author === 'user' ? 'You' : 'AI'} · ${m.label} ${(m.type === 'level' ? [m.a!] : [m.a!, m.b!]).map((p) => fmtPx(p, dec, spot)).join('–')}`;
 
 /** Labels without horizontal room move below overlapping legend text, retaining the written price. */
 function stepPast(a: Box, placed: Box[], home: number, pane: number, paneH: number) {
@@ -72,7 +72,7 @@ export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getC
     const lines = [...lineLabels.groups, ...lineLabels.list.filter((t) => !t.group)].filter((t) => t.y >= 0).map(row);
     const placed = [...(banded ? legendBoxes(el) : []), ...lines];
     const w = new Map(aiView.labels.map((l) => [l.key, l.w]));
-    const dec = meta.byName.get(getCoin())?.szDecimals;
+    const asset = meta.byName.get(getCoin());
     const labels = aiView.marks.filter((m) => m.type !== 'bias').map((m): AiLabel => {
       const s = span(m, paneH);
       const a: Box = { top: 0, bot: 0, left: home, w: w.get(m.id) ?? 0 };
@@ -81,7 +81,7 @@ export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getC
         const fits = stepPast(Object.assign(a, { top: y - h / 2, bot: y + h / 2 }), placed, home, pane, paneH);
         y = fits ? Math.round((a.top + a.bot) / 2) : -1;
       }
-      return { key: m.id, text: textOf(m, dec), tone: m.tone ?? 'neutral', mine: m.author === 'user', y, left: a.left, w: a.w, max: y >= 0 ? roomBefore(a, lines) : null, placed: a.w > 0 };
+      return { key: m.id, text: textOf(m, asset?.szDecimals, asset?.spot), tone: m.tone ?? 'neutral', mine: m.author === 'user', y, left: a.left, w: a.w, max: y >= 0 ? roomBefore(a, lines) : null, placed: a.w > 0 };
     });
     if (JSON.stringify(labels) !== JSON.stringify(aiView.labels)) aiView.labels = labels;
   };

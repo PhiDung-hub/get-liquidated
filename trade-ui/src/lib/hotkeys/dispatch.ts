@@ -12,7 +12,7 @@ import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
 import { ticket } from '$lib/orders/ticket.svelte';
 import { isTouch, isTyping } from '$lib/ui/touch';
-import { MODIFIER_CODES, ACTIONS, SIDE, dropShadowed, lookup, type ActionDef, type ActionId } from './keymap';
+import { MODIFIER_CODES, ACTIONS, SIDE, codeOf, dropShadowed, lookup, type ActionDef, type ActionId } from './keymap';
 import { armed, touch, queues, clearQueued, type Barrier, type Queued } from './armed.svelte';
 import { HANDLERS, SIZED, scaleFromTicket } from './actions';
 import { settings } from '$lib/settings/settings.svelte';
@@ -53,7 +53,7 @@ const since = new Map<string, number>();
 
 /** A focused select swallows letters (and type-ahead would change its value), so say why an R or X key did nothing. */
 function swallowed(e: KeyboardEvent) {
-  const a = lookup(e.code, e.shiftKey);
+  const a = lookup(codeOf(e), e.shiftKey);
   if (!a || a.gate === 'A' || !(e.target instanceof HTMLSelectElement)) return;
   e.preventDefault();
   toast.error(`focus is in a form field (${a.label})`, SIDE[a.id]);
@@ -75,17 +75,17 @@ function resolve(e: KeyboardEvent): ActionDef | undefined {
   if (e.code === 'Escape' && isTyping(e.target)) return escape;
   // In an order-panel text box, the Place ticket key places as it does on the page; numpad Enter counts as Enter.
   if (e.target instanceof HTMLInputElement && isTyping(e.target) && e.target.closest('[data-testid="panel"]'))
-    return lookup(e.code === 'NumpadEnter' ? 'Enter' : e.code, e.shiftKey, e.altKey) === placeTicketAction ? placeTicketAction : void swallowed(e);
+    return lookup(e.code === 'NumpadEnter' ? 'Enter' : codeOf(e), e.shiftKey, e.altKey) === placeTicketAction ? placeTicketAction : void swallowed(e);
   if (isTyping(e.target)) return void swallowed(e);
   // Enter and Space belong to a focused button or link; only on the page itself are they hotkeys.
   if (ACTIVATE.has(e.code) && e.target instanceof Element && e.target !== document.body) return;
   if (ACTIVATE.has(e.code) && keyUsed) {
-    const a = lookup(e.code, e.shiftKey, e.altKey);
+    const a = lookup(codeOf(e), e.shiftKey, e.altKey);
     if (a?.gate !== 'X') return a;
     return void toast.error(blocked(a) ?? `click the page first (${a.label})`, SIDE[a.id]);
   }
   if (e.key === '?' && !e.altKey) return help;
-  return lookup(e.code, e.shiftKey, e.altKey);
+  return lookup(codeOf(e), e.shiftKey, e.altKey);
 }
 
 function confirmDouble(a: ActionDef): boolean {
@@ -122,7 +122,7 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function caughtUp(coin: string, read: boolean): Promise<number | undefined> {
   const from = since.get(coin) ?? 0, recent = Date.now() - CATCH_UP_MS;
   const done = ledger.entries.filter((e) => e.coin === coin && (e.t >= from || (e.movedAt ?? e.t) >= recent));
-  // A modified order stays canceled in the ledger even once it fills, so the fill feed counts too.
+  // An order placed elsewhere or before a reload is not in the ledger, so the fill feed counts too.
   const own = done.some((e) => e.state === 'filled' || (e.filledSz ?? 0) > 0);
   const filled = own || (fills.list.find((f) => f.coin === coin)?.time ?? 0) >= Date.now() - FILL_MS;
   // On spot the size is the base token's balance.
@@ -196,7 +196,7 @@ function onKeyDown(e: KeyboardEvent) {
   searchPrefixAt = 0;
   if (isTouch() || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
   if (!isTyping(e.target) && !e.altKey && !e.shiftKey) {
-    if (!ui.overlay && !menus.open && !lookup(e.code, false, false) && /^[0-9]$/.test(e.key)) {
+    if (!ui.overlay && !menus.open && !lookup(codeOf(e), false, false) && /^[0-9]$/.test(e.key)) {
       e.preventDefault();
       ui.intervalInput = e.key;
       ui.overlay = 'interval';
@@ -215,7 +215,7 @@ function onKeyDown(e: KeyboardEvent) {
     }
   }
   // An Alt combo no binding claims stays the browser's or the OS's.
-  if (e.altKey && (isTyping(e.target) || !lookup(e.code, e.shiftKey, true))) return;
+  if (e.altKey && (isTyping(e.target) || !lookup(codeOf(e), e.shiftKey, true))) return;
   const a = resolve(e);
   if (!a) return;
   e.preventDefault();

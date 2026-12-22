@@ -22,18 +22,34 @@ let undo: Drawing[][] = [];
 let redo: Drawing[][] = [];
 const copy = () => $state.snapshot(drawings.list) as Drawing[];
 
-export function loadDrawings(coin: string) {
+function read(coin: string) {
   const raw = load<unknown>(key(coin), []);
-  Object.assign(drawings, { coin, list: Array.isArray(raw) ? raw.filter(valid) : [], tool: null, pending: null, sel: null });
+  return Array.isArray(raw) ? raw.filter(valid) : [];
+}
+
+export function loadDrawings(coin: string) {
+  Object.assign(drawings, { coin, list: read(coin), tool: null, pending: null, sel: null });
   undo = [];
   redo = [];
 }
 
-function set(list: Drawing[]) {
+function show(list: Drawing[]) {
   drawings.list = list;
   if (!list.some((d) => d.id === drawings.sel)) drawings.sel = null;
+}
+
+function set(list: Drawing[]) {
+  show(list);
   save(key(drawings.coin), list);
 }
+
+// Each change saves the whole list, so another tab's drawings are taken as they come or this tab's next change would erase them.
+globalThis.addEventListener?.('storage', (e) => {
+  if (!drawings.coin || e.key !== key(drawings.coin)) return;
+  show(read(drawings.coin));
+  undo = [];
+  redo = [];
+});
 
 /** Records `before` for undo and saves the current list (after an in-place drag) or `next`. */
 export function commit(next: Drawing[] = copy(), before = copy()) {
@@ -104,7 +120,8 @@ export function dragPoint(g: Grab, pt: Pt, start: Pt, pts0: Pt[], times: number[
 
 export function paintDrawings(ctx: CanvasRenderingContext2D, v: View, c: Colors) {
   if (!settings.chart.indicators.drawings.on) return;
-  const dec = meta.byName.get(drawings.coin)?.szDecimals;
+  const asset = meta.byName.get(drawings.coin);
+  const label = (p: number) => fmtPx(p, asset?.szDecimals, asset?.spot);
   const preview = drawings.pending && drawings.hover ? [{ id: '', kind: drawings.tool as Tool, pts: [drawings.pending, drawings.hover] }] : [];
   ctx.font = c.font;
   ctx.textBaseline = 'bottom';
@@ -120,12 +137,12 @@ export function paintDrawings(ctx: CanvasRenderingContext2D, v: View, c: Colors)
     else ctx.moveTo(a.x, a.y), ctx.lineTo(b.x, b.y);
     if (d.kind === 'fib') ctx.setLineDash([4, 4]);
     ctx.stroke();
-    if (d.kind === 'fib') fib(ctx, v, d, a.x, b.x, dec);
+    if (d.kind === 'fib') fib(ctx, v, d, a.x, b.x, label);
     if (sel && d.pts.length === 2) for (const q of [a, b]) ctx.fillRect(q.x - 4, q.y - 4, 8, 8);
   }
 }
 
-function fib(ctx: CanvasRenderingContext2D, v: View, d: Drawing, xa: number, xb: number, dec?: number) {
+function fib(ctx: CanvasRenderingContext2D, v: View, d: Drawing, xa: number, xb: number, label: (p: number) => string) {
   const [x0, x1] = [Math.min(xa, xb), Math.max(xa, xb)];
   ctx.setLineDash([]);
   for (const l of fibLevels(d.pts[0].p, d.pts[1].p)) {
@@ -135,7 +152,7 @@ function fib(ctx: CanvasRenderingContext2D, v: View, d: Drawing, xa: number, xb:
     ctx.moveTo(x0, y);
     ctx.lineTo(x1, y);
     ctx.stroke();
-    ctx.fillText(`${l.r} (${fmtPx(l.price, dec)})`, x0 + 4, y - 2);
+    ctx.fillText(`${l.r} (${label(l.price)})`, x0 + 4, y - 2);
   }
 }
 

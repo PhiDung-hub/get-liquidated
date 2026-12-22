@@ -12,6 +12,8 @@
     <link rel="icon" href="/icon-192.png" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://api.hyperliquid.xyz" crossorigin />
+    <!-- Above the head tags on purpose: the hashed CSP in them covers only what follows it. -->
+    <script>try{const d=JSON.parse(localStorage['trade-ui:settings']).display,r=document.documentElement;if(d.theme)r.dataset.theme=d.theme;if(d.fs)r.style.setProperty('--fs',d.fs+'px')}catch{}</script>
     %sveltekit.head%
     <script src="/boot.js" async></script>
   </head>

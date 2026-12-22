@@ -203,7 +203,7 @@
   </header>
   <section class="ticker" data-testid="ticker">
     <button class="coin" data-testid="market-button" onclick={(e) => ((ui.overlay = 'picker'), e.currentTarget.blur())}>
-      <span class="name"><Coin coin={market.coin} quote={quoteOf(market.coin)} /> ▾</span>
+      <span class="name"><Coin coin={market.coin} /> ▾</span>
       {#if !spot && instrument?.maxLeverage}<span class="lev">{instrument.maxLeverage}x</span>{/if}
     </button>
     <div class="price">
@@ -231,7 +231,7 @@
 {/if}
 {#if suggestMigration}
   <aside class="migration-suggestion" data-testid="migration-suggestion" aria-label="Hyperliquid settings migration">
-    <span>Coming from Hyperliquid?{#if !phone.current} Your settings are still at their defaults. Move your markets, chart and preferences with your local AI.{/if}</span>
+    <span>Coming from Hyperliquid? {#if !phone.current}Your settings are still at their defaults. Move your markets, chart and preferences with your local AI.{/if}</span>
     <button onclick={() => { dismissMigration(); ui.overlay = 'migration'; }}>Migration guide</button>
     <button aria-label="Dismiss migration suggestion" onclick={dismissMigration}>×</button>
   </aside>
@@ -285,12 +285,12 @@
   .bar .chip[aria-current='true'] { background: none; }
   .bar .chip[aria-current='true'] .coin { color: var(--accent); }
   .connect { background: var(--accent); color: var(--bg); font-weight: 600; padding: 6px 14px; border-radius: var(--radius); }
-  .ticker { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 2px 14px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
-  .ticker .coin { display: flex; flex-direction: column; align-items: flex-start; padding: 0; font-size: calc(var(--fs) * 1.5); }
+  .ticker { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 2px 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  .ticker .coin { display: flex; flex-direction: column; align-items: flex-start; padding: 0; font-size: min(calc(var(--fs) * 1.5), 6vw); }
   .ticker .lev { font-size: max(8px, calc(var(--fs) * 0.917)); font-weight: 400; color: var(--accent); }
-  .price { display: flex; flex-direction: column; min-width: 0; font-size: max(8px, calc(var(--fs) * 0.917)); }
-  .price .big { font-size: calc(var(--fs) * 1.5); color: var(--bright); }
-  .ticker .quick { margin: 0 -10px 0 0; min-width: 36px; min-height: 36px; padding: 0 2px; border: 1px solid var(--line); border-radius: var(--radius); letter-spacing: -1px; }
+  .price { display: flex; flex-direction: column; font-size: max(8px, calc(var(--fs) * 0.917)); }
+  .price .big { font-size: min(calc(var(--fs) * 1.5), 6vw); color: var(--bright); }
+  .ticker .quick { margin: 0 -4px 0 0; min-width: 36px; min-height: 36px; padding: 0 2px; border: 1px solid var(--line); border-radius: var(--radius); letter-spacing: -1px; }
   .more { background: none; border: 1px solid var(--line); border-radius: var(--radius); color: var(--dim); }
   .stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; padding: 6px 0 2px; }
   .stats .stat { line-height: 1.3; }

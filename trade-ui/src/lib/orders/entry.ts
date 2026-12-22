@@ -3,7 +3,7 @@ import { settings } from '$lib/settings/settings.svelte';
 import { ticket, type TicketKind } from './ticket.svelte';
 import { isSpot } from '$lib/market/meta.svelte';
 import { aggressorRef, freshRef, TRIGGER_SPOT } from './execute';
-import { bestPx, limitDraft } from './limit';
+import { limitDraft } from './limit';
 import { marketDraft, type Draft } from './market';
 import { refPx } from './size';
 import { optPx, ticketExits } from './tpsl';
@@ -31,7 +31,7 @@ export async function ticketDrafts(c: string, isBuy: boolean, k: Exclude<TicketK
     ? triggerDraft(c, isBuy, k, trigger, limit, size, ticket.reduceOnly, 'Gtc')
     : k === 'market'
       ? await marketEntry(c, isBuy, size)
-      : limitDraft(c, isBuy, optPx(ticket.px, 'limit') ?? bestPx(isBuy), size, ticket.tif, ticket.reduceOnly);
+      : limitDraft(c, isBuy, optPx(ticket.px, 'limit') ?? 0, size, ticket.tif, ticket.reduceOnly);
   if (k === 'stopLimit' && ticket.tpsl) throw new Error('TP/SL on a Stop Limit is not verified on Hyperliquid: turn TP/SL off to send the entry alone');
   if (isTrigger(k)) return [[entry], 'na'];
   return withExits(c, isBuy, k, entry);

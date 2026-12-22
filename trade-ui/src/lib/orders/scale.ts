@@ -12,10 +12,15 @@ export function scaleDrafts(i: ScaleInput): Draft[] {
   const steps = i.count - 1;
   const weights = Array.from({ length: i.count }, (_, k) => (i.shape === 'exp' ? i.skew ** (k / steps) : 1 + ((i.skew - 1) * k) / steps));
   const total = weights.reduce((a, b) => a + b, 0);
-  return weights.map((w, k) => ({
+  // In lots, rounded down; the lots that leaves over go to the children that lost most, so the ladder adds up to the size typed.
+  const f = 10 ** a.szDecimals;
+  const lots = weights.map((w) => Number(((i.totalSz * f * w) / total).toPrecision(15)));
+  const left = Math.round(roundSz(i.totalSz, a.szDecimals) * f) - lots.reduce((s, x) => s + Math.floor(x), 0);
+  const byLoss = lots.map((_, k) => k).sort((p, q) => (lots[q] % 1) - (lots[p] % 1));
+  return lots.map((x, k) => ({
     isBuy: i.isBuy,
     px: roundPx(i.from + ((i.to - i.from) * k) / steps, a, i.isBuy),
-    sz: roundSz((i.totalSz * w) / total, a.szDecimals),
+    sz: roundSz((Math.floor(x) + (byLoss.indexOf(k) < left ? 1 : 0)) / f, a.szDecimals),
     reduceOnly: i.reduceOnly,
     type: { tif: 'Alo' as const }
   }));

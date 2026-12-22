@@ -172,7 +172,9 @@
     }
   }
   $effect(() => {
-    if (!isTouch()) document.querySelector<HTMLInputElement>(`[data-testid="position-${focus.toLowerCase()}"]`)?.focus();
+    const el = isTouch() ? null : document.querySelector<HTMLInputElement>(`[data-testid="position-${focus.toLowerCase()}"]`);
+    el?.focus();
+    el?.select();
     const key = (e: KeyboardEvent) => {
       if (menus.open) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }

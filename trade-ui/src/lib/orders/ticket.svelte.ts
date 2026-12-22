@@ -15,7 +15,10 @@ export const placing = $state({ busy: false, error: '' });
 /** Sends confirmed in a position dialog and still in flight. */
 export const closing = $state({ n: 0 });
 
-/** `szDecimals` is the selected coin's; USD and % sizes keep 2 places. */
+/** `szDecimals` is the selected coin's; USD and % sizes keep 2 places. A step up under one lot adds a whole lot, and a % stops at 100. */
 export function nudgeSize(dir: 1 | -1, szDecimals: number) {
-  ticket.size = roundSz(Math.max(0, Number((ticket.size * (1 + dir * settings.sizeStep)).toPrecision(6))), ticket.unit === 'coin' ? szDecimals : 2);
+  const { size, unit } = ticket;
+  const next = roundSz(Math.max(0, Number((size * (1 + dir * settings.sizeStep)).toPrecision(6))), unit === 'coin' ? szDecimals : 2);
+  if (unit === 'pct') ticket.size = Math.min(100, next);
+  else ticket.size = unit === 'coin' && dir > 0 && size > 0 && next === size ? roundSz(size + 10 ** -szDecimals, szDecimals) : next;
 }

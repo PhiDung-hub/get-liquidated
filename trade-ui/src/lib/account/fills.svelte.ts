@@ -37,6 +37,43 @@ export const entryPxOf = (f: Fill, spot: boolean) => {
   const closed = f.sz - entrySizeOf(f);
   return spot || closed <= 0 ? NaN : f.px + (f.side === 'A' ? -f.closedPnl : f.closedPnl) / closed;
 };
+/** As Hyperliquid: a liquidated fill shows the mark price that triggered it. */
+export const shownPx = (f: Fill) => (f.liquidation && f.liqMarkPx !== null ? f.liqMarkPx : f.px);
+/** An order's fills as one: sizes, fees and PnL summed, prices averaged by size. `entry` is what an opening order paid or a close came from, `exit` what a close got; NaN where there is none. */
+export interface FillGroup extends Fill { id: string; parts: Fill[]; pnl: number; value: number; entry: number; exit: number }
+
+export function asGroup(parts: Fill[]): FillGroup {
+  const [f] = parts, spot = isSpot(f.coin);
+  const sum = (of: (p: Fill) => number) => parts.reduce((s, p) => s + of(p), 0);
+  const closed = (p: Fill) => (spot || p.dir === 'Buy' ? (p.side === 'A' ? p.sz : 0) : p.sz - entrySizeOf(p));
+  const avg = (price: (p: Fill) => number, weight: (p: Fill) => number) => {
+    const rows = parts.filter((p) => weight(p) > 0);
+    return rows.length === 1 ? price(rows[0]) : rows.reduce((s, p) => s + price(p) * weight(p), 0) / rows.reduce((s, p) => s + weight(p), 0);
+  };
+  const size = (p: Fill) => p.sz, px = avg((p) => p.px, size), exit = avg(shownPx, closed);
+  const dirs = [...new Set(parts.map((p) => p.dir))].reverse();
+  return {
+    ...f, id: `${f.coin}:${parts.at(-1)!.oid}`, parts, px, sz: +sum(size).toFixed(8), fee: sum((p) => p.fee), closedPnl: sum((p) => p.closedPnl),
+    dir: dirs.find((d) => d.includes(' > ')) ?? dirs.join(', '), priceImproved: parts.some((p) => p.priceImproved),
+    pnl: sum(netPnl), value: sum((p) => shownPx(p) * p.sz), exit, entry: Number.isNaN(exit) ? px : avg((p) => entryPxOf(p, spot), closed)
+  };
+}
+
+export const REPRICED_MS = 1_800_000;
+/** One group per order, from a list with the newest first. A reprice moves an order to a new oid under the same cloid, but some bots reuse a cloid for months, so it joins only fills within half an hour. */
+export function groupFills(list: Fill[]): FillGroup[] {
+  const groups: Fill[][] = [], open = new Map<string, Fill[]>();
+  for (const f of list) {
+    const order = `${f.coin}:${f.oid}`, chain = f.cloid && `${f.coin}:${f.side}:${f.cloid}`;
+    const later = chain ? open.get(chain) : undefined;
+    const parts = open.get(order) ?? (later && later.at(-1)!.time - f.time < REPRICED_MS ? later : []);
+    if (!parts.length) groups.push(parts);
+    parts.push(f);
+    open.set(order, parts);
+    if (chain) open.set(chain, parts);
+  }
+  return groups.map(asGroup);
+}
 const seen = new Set<string>();
 let owner = '';
 let gen = 0;

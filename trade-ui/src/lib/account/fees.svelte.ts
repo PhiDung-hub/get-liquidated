@@ -86,7 +86,7 @@ export async function loadFees(user: string | null): Promise<void> {
 }
 
 const QUOTES = ['USDT0', 'USDE', 'USDH'];
-/** A spot pair of two quote tokens pays a fifth of the spot rates, which userFees leaves out. HIP-3 scales the account's rates by the deployer's fee scale, a tenth of that in growth mode (spec Fact 5); a maker rebate stays unscaled. */
+/** A spot pair of two quote tokens pays a fifth of the spot rates, which userFees leaves out. HIP-3 scales the account's rates by the deployer's fee scale, a tenth of that in growth mode; a maker rebate stays unscaled. */
 export function feeFor(coin: string): { taker: number; maker: number; scaled: boolean } {
   const a = meta.byName.get(coin);
   if (a?.spot) {

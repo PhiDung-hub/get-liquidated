@@ -63,7 +63,7 @@
   }
   const fmtRow = (px: number) => fmtPx(px, dec, isSpot(market.coin));
 
-  // Rows per side that fit around the spread row (spec §1.2); the spread row is observed too, since it resizes with the text size.
+  // Rows per side that fit around the spread row; the spread row is observed too, since it resizes with the text size.
   // Refit once rows first render: the ladder keeps its size, so the observer alone would keep a fit made with no row to measure.
   $effect(() => {
     if (!ladder || !spreadRow || !hasRows) return;

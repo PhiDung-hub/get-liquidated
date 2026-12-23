@@ -200,7 +200,7 @@ export async function loadMeta() {
   meta.loaded = true;
 }
 
-/** Asset id = 100000 + dex index × 10000 + universe position (Fact 1); a name without its dex prefix means the two lists disagree, so none of it is used. */
+/** Asset id = 100000 + dex index × 10000 + universe position; a name without its dex prefix means the two lists disagree, so none of it is used. */
 function hip3Assets(dexes: unknown[], metas: any[]) {
   if (dexes[0] !== null || dexes.length !== metas.length) throw new Error(`perpDexs (${dexes.length}) and allPerpMetas (${metas.length}) disagree`);
   const listed: Dex[] = [];

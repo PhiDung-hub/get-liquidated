@@ -237,7 +237,7 @@ export class Socket {
     });
   }
 
-  /** Actions never overflow to REST while the socket answers (spec §1, Fast path item 1): they wait FIFO for a free slot. */
+  /** Actions never overflow to REST while the socket answers: they wait FIFO for a free slot. */
   private enqueue(payload: object, timeoutMs: number): Promise<any> {
     const until = Date.now() + timeoutMs;
     return new Promise((resolve, reject) => {

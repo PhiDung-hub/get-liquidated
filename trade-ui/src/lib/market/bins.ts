@@ -9,7 +9,7 @@ const bin = (nSigFigs: number | null, m: number, t: number): Bin => {
   return { step: Number((m * 10 ** t).toFixed(decimals)), nSigFigs, mantissa: nSigFigs === null ? null : m, decimals };
 };
 
-/** HL's book grouping options, finest first (spec §1.1). The finest is always the tick, so it goes out ungrouped. */
+/** HL's book grouping options, finest first, as its own web app lists them. The finest is always the tick, so it goes out ungrouped. */
 export function binOptions(bidPx: number, t: Tick): Bin[] {
   const L = Math.floor(Math.log10(bidPx));
   const i = priceDecimals(bidPx, t);

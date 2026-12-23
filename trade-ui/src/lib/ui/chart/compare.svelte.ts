@@ -119,7 +119,8 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
       if (!l) return unloaded.has(coin) ? [{ coin, color: COLORS[i], value: '—', pct: '' }] : [];
       const at = hover === null ? l.pts.at(-1) : l.pts.findLast((b) => b.time <= hover!);
       const base = l.pts.find((b) => b.time >= from * 1000);
-      return [{ coin, color: COLORS[i], value: at ? fmtNum(at.close, l.dec) : '', pct: pct && at && base && l.have <= first + MS[l.interval] ? fmtPct(at.close / base.close - 1) : '' }];
+      const d = at && base ? at.close - base.close : 0, points = fmtNum(d, l.dec);
+      return [{ coin, color: COLORS[i], value: at ? fmtNum(at.close, l.dec) : '', pct: pct && at && base && l.have <= first + MS[l.interval] ? `${/[1-9]/.test(points) ? (d > 0 ? '+' : '') + points : fmtNum(0, l.dec)} (${fmtPct(at.close / base.close - 1)})` : '' }];
     });
   }
   /** Mirrors the lines into el's data-compare and re-places the labels, once a frame. */

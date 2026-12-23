@@ -271,15 +271,12 @@
   let fillCardW = $state(0);
   /** How many fills the card lists: on a short chart, only what its totals leave room for. */
   const fillRows = (fills: number, sides: number) => {
-    const line = Math.max(8, settings.display.fs * 0.786) * 1.5 + 1;
+    const line = Math.max(8, settings.display.fs * 0.929) * 1.5 + 1;
     const totals = fills > 1 ? 1 + sides + (sides > 1 ? 3 : 0) : 0;
     // Besides them: its padding and rule, a heading and the '+N more' line.
     return Math.max(fills > 1 ? 0 : 1, Math.min(narrow.current ? 5 : 8, Math.floor((chartHeight - 30) / line) - totals - 2));
   };
   let chartHeight = $state(0);
-  $effect(() => {
-    if (legendH >= 0) untrack(kickLines);
-  });
   let hoverTime: number | null = null;
   const scale = $state({ mode: PriceScaleMode.Normal, invert: false });
   /** The first visible candle's close, 0% on the % scale, and the one its grid labels were last made from. */
@@ -321,6 +318,11 @@
   }
   let applied = $state({ mode: '', invert: false });
   let legend = $state<{ bar: Bar; vals: Record<string, string>; cols: Record<string, string>; focused: boolean }>();
+  const candleHeld = $derived(!!legend?.focused);
+  $effect(() => {
+    void [legendH, candleHeld];
+    untrack(kickLines);
+  });
   const loadCoach = () => import('./ai/ChartCoach.svelte').then((m) => m.default).catch(() => { coach.open = false; toast.error('Chart coach could not load. Reload the page and try again.'); return null; });
   const showZen = $derived(!narrow.current && fullscreen);
   // The top bar's three widths, by the plot's own width (a desktop chart column can be narrow too) less the view controls.
@@ -430,7 +432,7 @@
     untrack(() => {
       const rows = [...box.children].slice(1) as HTMLElement[];
       for (const r of rows) r.style.display = '';
-      const over = legendAll ? [] : rows.filter((r) => r.offsetTop + r.offsetHeight > room);
+      const over = legendAll ? [] : rows.filter((r) => r.offsetTop + r.offsetHeight > room && (narrow.current || !r.matches(':hover')));
       const opened = over.find((r) => r.dataset.id === studyActions);
       if (opened) {
         legendAll = true;
@@ -506,6 +508,7 @@
   }
   const pair = (r: { from: number; to: number } | null) => (r ? `${r.from},${r.to}` : '');
   const px = (v: number) => fmtNum(v, decimals);
+  const moved = (v: number) => (/[1-9]/.test(px(v)) ? (v > 0 ? '+' : '') + px(v) : px(0));
 
   let paneHeights = '';
   /** Test hooks, read a frame later so they see the range the chart has just drawn. Pane tops force a layout, so they are read only when a pane height or a pane's series changed. */
@@ -867,7 +870,7 @@
     // Before the tools' own listener, which can put the tool away.
     el.addEventListener('pointerdown', (e) => void ([toolPress, closePressed] = [!!drawings.tool, !!(e.target as Element).closest('.close')]), true);
     const tools = chartTools(c, candles, el, () => bars, barTimes, () => MS[settings.chart.interval], () => legendH + 4);
-    const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4);
+    const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4, () => (narrow.current && !legendOpen ? 28 : legendH + 4));
     const offCompare = compareLines(c, candles, () => bars, () => canCompare, el, readRanges);
     const offAi = aiMarks(candles, el, () => market.coin, () => leftWidth(c), (t) => c.timeScale().logicalToCoordinate(timeToLogical(barTimes(), t, MS[settings.chart.interval]) as Logical), () => c.timeScale().options().barSpacing / 2, () => legendH + 4);
     const offDemo = demoLevels(candles, () => market.coin, readRanges);
@@ -1366,8 +1369,8 @@
           <span>H{sp}<b>{px(b.high)}</b></span>
           <span>L{sp}<b>{px(b.low)}</b></span>
           <span>C{sp}<b data-testid="legend-close">{px(b.close)}</b></span>
-          <b>{#if full}{b.close >= b.open ? '+' : ''}{px(b.close - b.open)} ({fmtPct((b.close - b.open) / b.open)}){:else}{fmtPct((b.close - b.open) / b.open)}{/if}</b>
-          {#if legendOpen && !(narrow.current && settings.chart.volume)}<span class="ohlc-volume">Vol <b>{fmtCompact(b.volume)}</b> <b>{usdVol(b)}</b></span>{/if}
+          <b data-testid="legend-change">{moved(b.close - b.open)} ({fmtPct((b.close - b.open) / b.open)})</b>
+          {#if legendOpen && !settings.chart.volume}<span class="ohlc-volume">Vol <b>{fmtCompact(b.volume)}</b> <b>{usdVol(b)}</b></span>{/if}
           {#if legendOpen && !narrow.current}<span class="timestamp" data-testid="chart-timestamp">{barTime(b.time)}</span>{/if}
         </div>
         {#each legendOpen ? priceRows : [] as r (r.s.id)}{@render studyRow(r)}{/each}
@@ -1386,9 +1389,9 @@
         {/each}
       </div>
     {/if}
-    {#if settings.chart.volume}<div class="legends" style:top="{(paneTop.volume ?? 0) + 4}px" style:left="{axisL + 8}px" style:right="{axisW + 8}px"><div class="ind" data-testid="legend-volume"><span class="name">Volume</span> <b data-testid="value-volume">{legend ? fmtCompact(legend.bar.volume) : '—'}</b> <b data-testid="value-volume-usd">{legend ? usdVol(legend.bar) : ''}</b></div></div>{/if}
+    {#if settings.chart.volume}<div class="legends" style:top="{(paneTop.volume ?? 0) + 4}px" style:left="{axisL + 8}px" style:right="{axisW + (narrow.current ? 0 : 8)}px"><div class="ind" data-testid="legend-volume"><span class="name">Volume</span> <b data-testid="value-volume">{legend ? fmtCompact(legend.bar.volume) : '—'}</b> <b data-testid="value-volume-usd">{legend ? usdVol(legend.bar) : ''}</b></div></div>{/if}
     {#each rows.filter((r) => r.def.pane === 'own') as r (r.s.id)}
-      <div class="legends" style:top="{(paneTop[r.s.id] ?? 0) + 4}px" style:left="{axisL + 8}px" style:right="{axisW + 8}px">{@render studyRow(r)}</div>
+      <div class="legends" style:top="{(paneTop[r.s.id] ?? 0) + 4}px" style:left="{axisL + 8}px" style:right="{axisW + (narrow.current ? 0 : 8)}px">{@render studyRow(r)}</div>
     {/each}
     {#each aiView.labels as l (l.key)}
       <button class="tag ai" data-tone={l.tone} title="Discuss this annotation" aria-label="Discuss annotation: {l.text}" onclick={() => annotationChat.markId = l.key} hidden={l.y < 0} data-testid="ai-label" data-mine={l.mine} data-key={l.key} style:left="{l.left}px" style:transform="translate3d(0,{l.y}px,0) translateY(-50%)" style:height="{aiView.height}px" style:max-width={l.max === null ? null : `min(50%, ${l.max}px)`} style:visibility={l.placed ? null : 'hidden'} bind:offsetWidth={l.w}><span>{l.text}</span></button>
@@ -1540,12 +1543,14 @@
   .timestamp { color: var(--dim); }
   .tools { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; color: var(--dim); }
   .rm { min-width: 0; min-height: 0; padding: 0 4px; background: none; color: var(--dim); font: inherit; pointer-events: auto; }
-  .chart { grid-area: 2 / 2; position: relative; min-width: 0; width: 100%; max-width: 100%; min-height: 0; overflow: hidden; contain: strict; }
+  .chart { grid-area: 2 / 2; position: relative; min-width: 0; width: 100%; max-width: 100%; min-height: 0; overflow: hidden; contain: strict; container-type: size; }
   .chart :global(.tv-lightweight-charts) { position: relative; z-index: 0; }
-  .legends { position: absolute; top: 4px; left: 8px; z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 1px; color: var(--dim); font: max(8px, calc(var(--fs) * 0.929))/1.4 var(--mono); pointer-events: none; }
+  .legends { position: absolute; top: 4px; left: 8px; z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 1px; color: var(--dim); font: calc(var(--fs) * 1.071)/1.4 var(--mono); pointer-events: none; }
   .legends > * { max-width: 100%; margin-left: -4px; padding: 0 4px; background: color-mix(in srgb, var(--bg) 88%, transparent); border-radius: var(--radius); }
   .ohlc, .ind { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
-  .ohlc span, .ohlc > b, .ind > *, .vals > * { white-space: nowrap; }
+  .ohlc span, .ind > *, .vals > * { white-space: nowrap; }
+  /* The $ figure shows whole or not at all: a second line would run under the pane below. */
+  [data-testid='legend-volume'] { height: 1.4em; overflow: hidden; }
   .ohlc .legend-market, .ohlc .timestamp, .ohlc .ohlc-volume { min-width: 0; white-space: normal; }
   .ohlc .legend-market { overflow-wrap: anywhere; color: var(--text); }
   .ohlc .ohlc-volume b { white-space: nowrap; }
@@ -1575,7 +1580,7 @@
   .study-toggle { min-width: 0; min-height: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; }
   .study-toggle::after { content: ''; position: absolute; inset: 0; }
   .hist { color: var(--dim); }
-  .fill-card { position: absolute; z-index: 7; display: grid; grid-template-columns: repeat(4, auto); gap: 1px 12px; padding: 6px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font: max(8px, calc(var(--fs) * 0.786))/1.5 var(--mono); white-space: nowrap; pointer-events: none; }
+  .fill-card { position: absolute; z-index: 7; display: grid; grid-template-columns: repeat(4, auto); gap: 1px 12px; padding: 6px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font: max(8px, min(calc(var(--fs) * 0.929), 4.9cqw))/1.5 var(--mono); white-space: nowrap; pointer-events: none; }
   .fill-card > div:not(.more) { display: contents; }
   .fill-card span:is(:nth-of-type(4n), :nth-of-type(4n - 1)), .fill-card b { text-align: right; }
   .fill-card b { color: var(--bright); font-weight: 600; }
@@ -1712,13 +1717,14 @@
     .tag .x::after { content: ''; position: absolute; inset: 0 0 0 -8px; }
     .wrap { overflow: hidden; }
     .chart { margin-right: calc(-1 * var(--axis-trim, 10px)); }
-    .legends { font-size: max(8px, calc(var(--fs) * 0.857)); }
+    .legends { font-size: var(--fs); }
     .study { align-items: center; min-height: 24px; }
     .study.open > *, .study.open .name { white-space: normal; text-align: left; }
     .study.open .inputs { flex: 1 1 0; }
     .study-toggle .name { text-decoration: underline dashed var(--faint); text-underline-offset: 3px; }
-    .ohlc { gap: 0 4px; font-size: max(8px, calc(var(--fs) * 0.786)); }
+    .ohlc { gap: 0 4px; font-size: max(8px, calc(var(--fs) * 0.929)); }
     .ohlc.short { gap: 0 4px; }
+    @media (max-width: 359px) { .ohlc { font-size: max(8px, calc(var(--fs) * 0.857)); } }
     .fold { position: relative; min-width: 16px; min-height: 24px; text-align: left; }
     .idle .fold { min-width: 24px; }
     /* A larger tap area, no further right than where an order label starts. */

@@ -310,10 +310,10 @@ export class Socket {
     this.send({ method: 'ping' });
   }
 
-  /** A half-open socket can stay OPEN for minutes, so no frame within DEAD_MS of a ping counts as closed; waiting for the browser's close event could stall too. */
+  /** A half-open socket can stay OPEN for minutes, so no frame within DEAD_MS of a ping (two beats, whose timing jitters) counts as closed; waiting for the browser's close event could stall too. */
   private beat() {
     if (this.lastMsgAt >= this.pingAt) return this.ping();
-    if (performance.now() - this.pingAt >= DEAD_MS) this.drop();
+    if (performance.now() - this.pingAt >= DEAD_MS - PING_MS / 2) this.drop();
   }
 
   /** This app gives up on a silent socket: HL refused nothing, so its unacked subs don't fail. */

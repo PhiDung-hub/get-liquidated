@@ -256,7 +256,7 @@ function stack(groups: Group[], position: Box[], others: Box[], text: Box[], h: 
 }
 
 /** Draws the chart coin's position, liquidation and resting-order lines on `series` and keeps each one's label on its line, packed from the left so candles stay clear, left of x `newest()` (the newest bars) when that leaves over half the pane; kick() makes them follow a price scale change. Mirrors them into el's data-lines, and the position's MFE and MAE lines into data-extremes. */
-export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number) {
+export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number, ceiling: () => number) {
   const orderBadge = (side: string, panel: string) => {
     const channels = [1, 3, 5].map((i) => {
       const background = parseInt(panel.slice(i, i + 2), 16);
@@ -377,7 +377,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     }
     const down = !series.priceScale().options().invertScale;
     // The side placed first can take the only room the other had (at a pane edge, or beside the entry), so both turns are tried.
-    const turns = [down, !down].map((buy) => stack([...groups.filter((g) => g.buy === buy), ...groups.filter((g) => g.buy !== buy)], position, others, text, h, home, room, legendBottom(), paneH, down));
+    const turns = [down, !down].map((buy) => stack([...groups.filter((g) => g.buy === buy), ...groups.filter((g) => g.buy !== buy)], position, others, text, h, home, room, ceiling(), paneH, down));
     turns[Number(turns[1].cost < turns[0].cost)].ys.forEach((y, g) => (g.y = y));
     regroup(groups);
     const docked = place([...single.filter((t) => t.kind === 'position'), ...lineLabels.groups], [...text], h, home, (x, t) => x + t.w <= room).filter((b) => b.t);

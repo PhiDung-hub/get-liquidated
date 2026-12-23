@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, connectWallet, disconnect, enableTrading, inFlight, viewAddress } from '$lib/session/session.svelte';
+  import { agentDays, session, connectWallet, disconnect, enableTrading, inFlight, viewAddress } from '$lib/session/session.svelte';
   import { toast } from './toast.svelte';
   import { ui } from './state.svelte';
   import { phone } from './touch';
@@ -25,8 +25,8 @@
   {/if}
   {#if !session.master}
     <button onclick={run(connectWallet)}>Connect</button>
-  {:else if !session.agent && session.holdsSigner && !session.linked}
-    {#if !phone.current}<AccountSwitch />{/if}<button class="accent" title="Needs your wallet unlocked on this account" onclick={run(enableTrading)}>Enable trading</button>
+  {:else if session.holdsSigner && !session.linked && (!session.agent || (agentDays() ?? 7) < 7)}
+    {#if !phone.current}<AccountSwitch />{/if}<button class="accent" title="Needs your wallet unlocked on this account" onclick={run(enableTrading)}>{session.agent ? 'Renew key' : 'Enable trading'}</button>
   {:else if !phone.current}
     <AccountSwitch />
   {/if}

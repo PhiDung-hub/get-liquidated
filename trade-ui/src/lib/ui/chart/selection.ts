@@ -40,7 +40,7 @@ export function collectSelection(sel: Selection, bars: Bar[], series: Series[]):
     .map((o) => ({ side: side(o.side), type: clean(o.orderType, 30), px: r(o.limitPx), ...(o.isTrigger ? { trigger: r(o.triggerPx) } : {}), size: o.sz, reduceOnly: o.reduceOnly })) : [];
   const p = lines ? positionOf(sel.coin) : undefined;
   const long = (p?.szi ?? 0) > 0;
-  const ext = p && extremes.key.startsWith(`${p.coin}:${long ? 1 : -1}:`) && extremes.mfe && extremes.mae ? [extremes.mfe.px, extremes.mae.px] : null;
+  const ext = p && settings.chart.indicators.extremes.on && extremes.key.startsWith(`${p.coin}:${long ? 1 : -1}:`) && extremes.mfe && extremes.mae ? [extremes.mfe.px, extremes.mae.px] : null;
   const position = p && [p.entryPx, p.liqPx, ...(ext ?? [])].some((x) => x != null && inBand(x))
     ? { side: long ? 'long' as const : 'short' as const, size: Math.abs(p.szi), entry: r(p.entryPx), liq: p.liqPx ? r(p.liqPx) : null, ...(ext ? { mfe: r(ext[0]), mae: r(ext[1]) } : {}) }
     : undefined;

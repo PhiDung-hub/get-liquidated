@@ -38,7 +38,7 @@ export const ACTIONS: ActionDef[] = [
   nav('focusSize', 'Focus size input', [k('KeyF')]),
   nav('reduceToggle', 'Toggle reduce-only', [k('KeyR')]),
   nav('escape', 'Close overlay / exit zen / blur', [k('Escape')], true),
-  risk('cancelMarket', 'Cancel orders on this market (keeps TP/SL)', [k('KeyX')]),
+  risk('cancelMarket', 'Cancel orders on this market (keeps stops and TP/SL)', [k('KeyX')]),
   risk('cancelLast', 'Cancel last placement here', [k('KeyZ')]),
   risk('cancelAll', 'Cancel all orders, every market', [k('KeyX', true)], true),
   risk('close', 'Close position at market', [k('KeyC')]),
@@ -75,8 +75,8 @@ export const ACTIONS: ActionDef[] = [
   // Alt+F is the browser menu, so fib has no default key.
   chart('drawFib', 'Fib retracement', []),
   // Last, so a user who had already bound Alt+B or Alt+S keeps it (dropShadowed unbinds these instead).
-  risk('cancelBuys', 'Cancel buy orders on this market (keeps TP/SL)', [alt('KeyB')]),
-  risk('cancelSells', 'Cancel sell orders on this market (keeps TP/SL)', [alt('KeyS')]),
+  risk('cancelBuys', 'Cancel buy orders on this market (keeps stops and TP/SL)', [alt('KeyB')]),
+  risk('cancelSells', 'Cancel sell orders on this market (keeps stops and TP/SL)', [alt('KeyS')]),
   nav('settings', 'Settings', [alt('Comma')]),
   // Last, so a user who had bound Alt+O, Alt+A or Alt+K keeps it; Alt+P is Percent scale, so positions take Alt+A.
   chart('toggleOrder', 'Zen: show / hide the order panel', [alt('KeyO')]),

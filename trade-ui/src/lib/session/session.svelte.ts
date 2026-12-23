@@ -409,11 +409,16 @@ export async function enableTrading() {
   const master = session.master;
   if (!master) throw new Error('Connect a wallet first');
   if (!session.holdsSigner) throw new Error(session.readOnlyReason);
+  // A running chase keeps signing with the key it started on, which the new one replaces.
+  const idle = async () => {
+    if (session.agent && inFlight()) throw new Error('Wait for chases, queued keys and orders in flight before renewing the key');
+  };
+  await idle();
   const g = gen;
   const key = newKey();
   const address = addressOf(key);
   const validUntil = Date.now() + AGENT_TTL_MS;
-  await walletApprove(master, address, `${AGENT_NAME} valid_until ${validUntil}`);
+  await walletApprove(master, address, `${AGENT_NAME} valid_until ${validUntil}`, idle);
   const kept = storeAgent(master, { key: keyToHex(key), address });
   if (g !== gen) return;
   agentKey = key;

@@ -85,12 +85,13 @@ function scale(isBuy: boolean, held?: number) {
   return place('scale', coin(), scaleDrafts({ coin: coin(), isBuy, ...ladder, totalSz, reduceOnly: ticket.reduceOnly }));
 }
 
-/** A live chase is stopped (it cancels its own order); a stopped chase's resting order or any other group is cancelled by cloid. */
+/** A live chase is stopped (it cancels its own order); a stopped chase's resting order or any other group is cancelled by cloid. An entry goes alone: Hyperliquid cancels an unfilled one's TP/SL with it, and a filled one's guard the position. */
 function cancelLast() {
   const group = lastGroup(coin());
   if (!group.length) throw new Error(`nothing placed on ${coin()} yet`);
   const c = chaseOwning(coin(), group[0].isBuy, group[0].cloid);
-  return c ? stopChase(c.id, 'cancelled') : cancelCloids(coin(), group.map((e) => e.cloid));
+  const entries = group.filter((e) => !e.reduceOnly);
+  return c ? stopChase(c.id, 'cancelled') : cancelCloids(coin(), (entries.length ? entries : group).map((e) => e.cloid));
 }
 
 async function cancelSide(isBuy: boolean) {
@@ -163,7 +164,7 @@ export const HANDLERS: Record<ActionId, (held?: number) => unknown> = {
   sellMkt: (held) => entry('market', false, held),
   bidAlo: (held) => entry('limit', true, held),
   askAlo: (held) => entry('limit', false, held),
-  chaseBuy: () => chase(true, size(true, 'chase', undefined, isSpot(coin()) ? chaseCap(true) : undefined), ticket.reduceOnly),
+  chaseBuy: () => chase(true, size(true, 'chase', undefined, chaseCap(true)), ticket.reduceOnly),
   chaseSell: () => chase(false, size(false, 'chase'), ticket.reduceOnly),
   scaleBuy: (held) => scale(true, held),
   scaleSell: (held) => scale(false, held),

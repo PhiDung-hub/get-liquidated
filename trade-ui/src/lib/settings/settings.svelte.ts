@@ -36,9 +36,9 @@ export interface Settings {
   /** HIP-3 dexes whose "deployed independently" banner was dismissed. */
   dismissedDexes: string[];
   /** indicators: the display layers; studies: the chart's indicators in legend and pane order; favStudies: the Indicators dialog's starred types. */
-  chart: { interval: Interval; pinnedIntervals: Interval[]; desktopPinnedIntervals: Interval[]; volume: boolean; timezone: string; indicators: { positions: { on: boolean }; fills: { on: boolean }; drawings: { on: boolean }; ai: { on: boolean } }; studies: Study[]; favStudies: string[]; compare: Record<string, string[]> };
+  chart: { interval: Interval; pinnedIntervals: Interval[]; desktopPinnedIntervals: Interval[]; volume: boolean; timezone: string; indicators: { positions: { on: boolean }; extremes: { on: boolean }; fills: { on: boolean }; drawings: { on: boolean }; ai: { on: boolean } }; studies: Study[]; favStudies: string[]; compare: Record<string, string[]> };
   panel: { kind: TicketKind; sizeUnit: 'coin' | 'usd' };
-  display: { minimized: { trade: boolean; account: boolean; book: boolean; positions: boolean; tools: boolean }; theme: ThemeId; fs: number; phoneTab: PhoneTab; zen: boolean; zenOpen: ZenOpen; superstar: boolean; lol: boolean; layout: Layout };
+  display: { minimized: { trade: boolean; account: boolean; book: boolean; positions: boolean; tools: boolean }; theme: ThemeId; fs: number; phoneTab: PhoneTab; zen: boolean; zenOpen: ZenOpen; superstar: boolean; layout: Layout };
 }
 
 export const BOOK_MIN = 180, PANEL_MIN = 320;
@@ -60,9 +60,9 @@ export const DEFAULTS: Settings = {
   superstars: ['BTC', 'ETH', 'SOL', 'HYPE', 'DOGE'],
   barSplit: true,
   dismissedDexes: [],
-  chart: { interval: '15m', pinnedIntervals: [], desktopPinnedIntervals: [...INTERVALS], volume: true, timezone: 'UTC', indicators: { positions: { on: true }, fills: { on: true }, drawings: { on: true }, ai: { on: true } }, studies: DEFAULT_STUDIES, favStudies: [], compare: {} },
+  chart: { interval: '15m', pinnedIntervals: [], desktopPinnedIntervals: [...INTERVALS], volume: true, timezone: 'UTC', indicators: { positions: { on: true }, extremes: { on: true }, fills: { on: true }, drawings: { on: true }, ai: { on: true } }, studies: DEFAULT_STUDIES, favStudies: [], compare: {} },
   panel: { kind: 'market', sizeUnit: 'coin' },
-  display: { minimized: { trade: false, account: false, book: false, positions: false, tools: false }, theme: THEMES[0].id, fs: 14, phoneTab: 'trade', zen: false, zenOpen: { order: false, positions: false, book: false }, superstar: false, lol: false, layout: { book: 0, panel: 0, bottom: 0, sidebarTrade: 0, tallPanel: 0, tallMid: 0, tallBottom: 0 } }
+  display: { minimized: { trade: false, account: false, book: false, positions: false, tools: false }, theme: THEMES[0].id, fs: 14, phoneTab: 'trade', zen: false, zenOpen: { order: false, positions: false, book: false }, superstar: false, layout: { book: 0, panel: 0, bottom: 0, sidebarTrade: 0, tallPanel: 0, tallMid: 0, tallBottom: 0 } }
 };
 
 const KEY = SETTINGS_KEY;
@@ -225,6 +225,8 @@ if (initial.display.layout.book === 320 && initial.display.layout.panel === 340)
 // The phone tabs replaced the collapsible phone chart; a chart left open becomes the Market tab.
 if (stored?.display?.phoneTab === undefined && stored?.display?.mobileChart === true) initial.display.phoneTab = 'market';
 export const settings = $state<Settings>(initial);
+/** MFE & MAE belong to the position, so they show only with Positions & orders. */
+export const extremesOn = () => settings.chart.indicators.extremes.on && settings.chart.indicators.positions.on;
 
 /** Puts every invalid numeric leaf back to its last saved value, so money code never reads null, NaN or an out-of-range number. */
 function sanitise(cur: any, prev: any, path: string, bad: string[]) {

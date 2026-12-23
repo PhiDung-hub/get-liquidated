@@ -10,7 +10,7 @@
   import { startAccountFeeds } from '$lib/account/watch.svelte';
   import { inventory } from '$lib/account/inventory.svelte';
   import { openOrders } from '$lib/account/orders.svelte';
-  import { initSession, session, startRecheck, stopWatching, viewAddress } from '$lib/session/session.svelte';
+  import { inFlight, initSession, session, startRecheck, stopWatching, viewAddress } from '$lib/session/session.svelte';
   import { takeLinkFragment } from '$lib/session/link';
   import { address, keepUrl, market, readCoin, restoreCoin, startCoin } from '$lib/market/market.svelte';
   import { topChips } from '$lib/market/views.svelte';
@@ -32,8 +32,8 @@
   import Devices from '$lib/ui/Devices.svelte';
   import StatusBar from '$lib/ui/StatusBar.svelte';
   import Toasts from '$lib/ui/Toasts.svelte';
-  import Fx from '$lib/ui/Fx.svelte';
   import HelpTip from '$lib/ui/HelpTip.svelte';
+  import PullReload from '$lib/ui/PullReload.svelte';
   import MarketPicker from '$lib/ui/MarketPicker.svelte';
   import QuickPicker from '$lib/ui/QuickPicker.svelte';
   import IntervalPicker from '$lib/ui/chart/IntervalPicker.svelte';
@@ -195,6 +195,27 @@
     };
   }
 
+  let leaving = $state(false);
+  const chasing = () => chases.list.some((c) => c.state !== 'stopped');
+  /** iPhones never show the beforeunload prompt, so work a reload would cut short is asked about here. */
+  function reload() {
+    // With no connection a reload would leave the browser's error page, which an installed app cannot get out of.
+    const go = async () => {
+      leaving = true;
+      try {
+        await fetch('/_app/version.json', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+        location.reload();
+        setTimeout(() => (leaving = false), 10_000);
+      } catch {
+        leaving = false;
+        toast.error('No connection, so the app was not reloaded. Prices come back by themselves.', undefined, true);
+      }
+    };
+    if (chasing()) toast.act('info', 'A chase is running. Reloading leaves its order on Hyperliquid at its last price.', 'Reload', go, 'reload');
+    else if (inFlight()) toast.act('info', 'An order is still being sent.', 'Reload', go, 'reload');
+    else go();
+  }
+
   let interactive = $state(false);
   onMount(() => {
     queueMicrotask(followUrl);
@@ -215,7 +236,7 @@
     }, 3000);
     const noPinch = (e: Event) => { if (phone.current) e.preventDefault(); };
     document.addEventListener('gesturestart', noPinch);
-    const guard = (e: BeforeUnloadEvent) => chases.list.some((c) => c.state !== 'stopped') && e.preventDefault();
+    const guard = (e: BeforeUnloadEvent) => !leaving && chasing() && e.preventDefault();
     addEventListener('beforeunload', guard);
     return () => {
       clearTimeout(due);
@@ -235,7 +256,7 @@
 
   $effect(() => applyDisplay());
   $effect(() => {
-    if (updated.current) return untrack(() => toast.sticky('A new version is out.', { label: 'Reload', run: () => location.reload() }));
+    if (updated.current) return untrack(() => toast.sticky('A new version is out.', { label: 'Reload', run: reload }));
   });
 
   function fitSummary(el: HTMLElement) {
@@ -529,8 +550,8 @@
   </TopBar>
   {#if !phone.current && !zen}<StatusBar />{/if}
   {#if !ui.chartFull}<Toasts />{/if}
-  <Fx />
   <HelpTip />
+  <PullReload {reload} busy={leaving} />
   {#if !ui.chartFull && (ui.overlay === 'picker' || ui.overlay === 'compare')}<MarketPicker compare={ui.overlay === 'compare'} />{/if}
   {#if ui.overlay === 'interval'}<IntervalPicker />{/if}
   {#if ui.overlay === 'quick'}<QuickPicker />{/if}

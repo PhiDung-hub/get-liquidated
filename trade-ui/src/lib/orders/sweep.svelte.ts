@@ -20,7 +20,7 @@ export const restingOrders = () => [
   ...openOrders.list,
   ...unlisted()
     .filter((e) => !chaseOwning(e.coin, e.isBuy, e.cloid))
-    .map((e) => ({ coin: e.coin, oid: e.oid!, cloid: e.cloid, side: e.isBuy ? 'B' : 'A', isTrigger: !!e.trigger }))
+    .map((e) => ({ coin: e.coin, oid: e.oid!, cloid: e.cloid, side: e.isBuy ? 'B' : 'A', isTrigger: !!e.trigger, reduceOnly: !!e.reduceOnly }))
 ];
 
 /** A chase that has not stopped cancels its own order; before its placement returns, only the coin and side tell whose it is. */
@@ -57,6 +57,10 @@ export async function stopThenCancel(inScope: (coin: string) => boolean, include
   const rest = orders.filter(
     (o) => inScope(o.coin) && (includeTriggers || (!o.isTrigger && !isTrailing(o))) && onSide(isBuy, o.side === 'B') && !(o.cloid && (cleared.has(o.cloid) || apart.has(o.cloid)))
   );
+  if (!rest.length && !stopping.length && !groups.length && !includeTriggers) {
+    const kept = orders.filter((o) => inScope(o.coin) && o.isTrigger && !o.reduceOnly && onSide(isBuy, o.side === 'B')).length;
+    if (kept) return toast.info(`${kept} stop or take ${kept > 1 ? 'orders' : 'order'} kept: cancel ${kept > 1 ? 'them' : 'it'} in Open Orders`), true;
+  }
   if (isBuy !== undefined && !rest.length && !stopping.length && !groups.length) return false;
   cancelGroups(groups, includeTriggers);
   if (rest.length || !(stopping.length || stopped || groups.length)) await cancelOrders(rest, false, includeTriggers);

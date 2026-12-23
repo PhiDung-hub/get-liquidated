@@ -36,7 +36,7 @@
   import { assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, readable } from '$lib/orders/execute';
   import { startChase, capFromPct } from '$lib/orders/chase.svelte';
   import type { Grouping, Tif } from '$lib/exchange/actions';
-  import { MIN_NOTIONAL, cutDecimals, cutPx, cutSz, roundPx } from '$lib/signing/wire';
+  import { MIN_NOTIONAL, cutDecimals, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
   import { fmtIn, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
   import { placing, ticket, type TicketKind } from '$lib/orders/ticket.svelte';
   import { toast } from '$lib/ui/toast.svelte';
@@ -156,9 +156,14 @@
   // A USDC size buys that much at the order's own limit, as on Hyperliquid.
   const limitPx = $derived((priced && Number(ticket.px)) || undefined);
   const sizing = (): Sizing => (ticket.unit === 'usd' && limitPx ? { value: ticket.size / limitPx, unit: 'coin', basis: ticket.basis } : ticketSizing());
-  // A % of balance must fit at the order's own price: a spot buy's held quote (a chase's, up at its cap), a limit's price.
-  const buyPx = () => (kind === 'market' ? marketBuyPx(coin) : kind === 'chase' ? capFromPct(true, refPx(coin), capPct()) : undefined);
-  const orderPx = $derived((spot && tryOr(buyPx, undefined)) || (kind === 'limit' && Number(ticket.px)) || (kind === 'scale' && !spot && tryOr(() => scaleAvg(ladderIn()), 0)) || undefined);
+  // A % of balance must fit at the order's own price: a buy chase's cap, a trigger's price (where the mark is once it fires), a limit's price, a spot market buy's held quote.
+  function ownPx() {
+    if (kind === 'chase') return ticket.isBuy ? capFromPct(true, refPx(coin), capPct()) : 0;
+    if (kind === 'market') return spot ? marketBuyPx(coin) : 0;
+    if (kind === 'scale') return spot ? 0 : scaleAvg(ladderIn());
+    return Math.max(limitPx ?? 0, kind === 'limit' ? 0 : Number(ticket.trigger) || 0);
+  }
+  const orderPx = $derived(tryOr(ownPx, 0) || undefined);
   const sized = $derived(tryOr<number | null>(() => resolveSize(coin, ticket.isBuy, sizing(), undefined, orderPx), null));
   const sz = $derived(sized ?? 0);
   const maxSz = $derived(tryOr(() => maxSize(coin, ticket.isBuy, ticket.reduceOnly, undefined, orderPx), 0));
@@ -445,9 +450,9 @@
     <SideToggle bind:isBuy={ticket.isBuy} {spot} />
     <div class="lines">
       {#if spot}
-        <div><span class="dim">Available to Trade</span><span data-testid="panel-avail">{ticket.isBuy ? `${fmtNum(avail, 2)} ${quote}` : `${fmtSz(avail, szDecimals)} ${base}`}</span></div>
+        <div><span class="dim">Available to Trade</span><span data-testid="panel-avail">{ticket.isBuy ? `${fmtNum(avail, 2)} ${quote}` : `${fmtSz(roundSz(avail, szDec), szDecimals)} ${base}`}</span></div>
         {#if ticket.isBuy && quote === 'USDC' && !(avail > 0) && modeOf(inventory.abstraction) === 'standard'}<p class="dim" data-testid="panel-spot-hint">Move USDC from perps to spot on Hyperliquid to buy</p>{/if}
-        <div><span class="dim">Current Balance</span><span data-testid="panel-current">{fmtSz(balanceOf(base), szDecimals)} {base}</span></div>
+        <div><span class="dim">Current Balance</span><span data-testid="panel-current">{fmtSz(roundSz(balanceOf(base), szDec), szDecimals)} {base}</span></div>
       {:else}
         <div><span class="dim">Available to Trade</span><span data-testid="panel-avail">{fmtNum(avail, 2)} {quote}</span></div>
         <div><span class="dim">Current Position</span><span data-testid="panel-current" class:buy={(pos?.szi ?? 0) > 0} class:sell={(pos?.szi ?? 0) < 0}>{fmtSz(pos?.szi ?? 0, szDecimals)} {symOf(coin)}</span></div>
@@ -600,8 +605,9 @@
   .tif-tip strong { color: var(--accent); }
   .tif-tip strong span { color: var(--dim); font-weight: 400; }
   p { margin: 0; }
-  .ladder { width: 100%; border-collapse: collapse; font-size: max(8px, calc(var(--fs) * 0.917)); }
+  .ladder { width: 100%; border-collapse: collapse; font-size: min(max(8px, calc(var(--fs) * 0.917)), 6.6cqi); }
   .ladder td { padding: 1px 0; text-align: right; }
+  .ladder td + td { padding-left: 4px; }
   .more { display: block; width: 100%; height: auto; padding: 0; border: 0; background: none; font: inherit; text-align: right; cursor: pointer; }
   .more:hover { color: var(--bright); }
   .more:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }

@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { market } from '$lib/market/market.svelte';
   import { isSpot } from '$lib/market/meta.svelte';
-  import { settings, persist } from '$lib/settings/settings.svelte';
+  import { extremesOn, settings, persist } from '$lib/settings/settings.svelte';
   import { DEFS, MAX_PANES, MAX_STUDIES, TYPES, defaults, newId, ownPanes } from '$lib/market/studies';
 
   /** Adds a study with Hyperliquid's defaults at the end of the list; past the study or pane limit, returns why it refused. */
@@ -34,7 +34,7 @@
   import { ui } from '../state.svelte';
   import { isTouch } from '../touch';
 
-  const LAYERS = [['positions', 'Positions & orders'], ['fills', 'Buys & sells'], ['drawings', 'Drawings'], ['ai', 'AI marks']] as const;
+  const LAYERS = [['positions', 'Positions & orders'], ['extremes', 'MFE & MAE'], ['fills', 'Buys & sells'], ['drawings', 'Drawings'], ['ai', 'AI marks']] as const;
 
   let q = $state('');
   let at = $state(0);
@@ -110,7 +110,8 @@
   <footer>
     <span>Show</span>
     {#each LAYERS as [key, label] (key)}
-      <button data-testid="ind-{key}" aria-pressed={settings.chart.indicators[key].on} onclick={() => layer(key)}>{settings.chart.indicators[key].on ? '✓' : '·'} {label}</button>
+      {@const on = key === 'extremes' ? extremesOn() : settings.chart.indicators[key].on}
+      <button data-testid="ind-{key}" aria-pressed={on} disabled={key === 'extremes' && !settings.chart.indicators.positions.on} onclick={() => layer(key)}>{on ? '✓' : '·'} {label}</button>
     {/each}
   </footer>
 </div>

@@ -26,7 +26,7 @@ pnpm install --frozen-lockfile && pnpm build
 pnpm verify https://get.hyperliqui.date trade-ui/build
 ```
 
-`✓ … all N files match byte for byte, manifest.json sha256 …` means every HTML, script, style, font, image and sound the site serves is what you just built, and so is the `/manifest.json` it serves. Any difference prints the file and exits non-zero.
+`✓ … all N files match byte for byte, manifest.json sha256 …` means every HTML, script, style, font and image the site serves is what you just built, and so is the `/manifest.json` it serves. Any difference prints the file and exits non-zero.
 
 **2. Check GitHub's signed record (quick).** CI builds every release, publishes the build's `manifest.json` as a release asset with a [build attestation](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds), and compares the live site with its build after each release and every 6 hours ([workflow](.github/workflows/verify.yml)):
 

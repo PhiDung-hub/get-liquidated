@@ -94,7 +94,7 @@ function exitLine(p: Position, px: number, dec: number | undefined, existing?: O
 function extremeLines(p: Position, dec: number | undefined): Line[] {
   const side = Math.sign(p.szi);
   const { mfe, mae } = extremes;
-  if (!extremes.key.startsWith(`${p.coin}:${side}:`) || !mfe || !mae) return [];
+  if (!settings.chart.indicators.extremes.on || !extremes.key.startsWith(`${p.coin}:${side}:`) || !mfe || !mae) return [];
   const away = (o: OpenOrder) => Math.abs(o.triggerPx - p.entryPx);
   const sl = openOrders.list.filter((o) => o.coin === p.coin && o.isTrigger && o.reduceOnly && o.orderType.startsWith('Stop') && (o.side === 'B') !== side > 0).sort((a, b) => away(a) - away(b))[0];
   const risk = sl ? Math.abs(p.szi) * (p.entryPx - sl.triggerPx) * side : 0;

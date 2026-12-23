@@ -7,7 +7,7 @@ import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { orderInfo } from '$lib/transport/info';
 import { inventory, positionOf } from '$lib/account/inventory.svelte';
-import { filledSizeOf, fills } from '$lib/account/fills.svelte';
+import { filledSizeOf, fillEvents, fills } from '$lib/account/fills.svelte';
 import { isTrailing, openCount, openOrders, unlisted, type OpenOrder } from '$lib/account/orders.svelte';
 import { grow, near, reprove, spotFree } from '$lib/account/spotPending';
 import { settings } from '$lib/settings/settings.svelte';
@@ -170,7 +170,7 @@ export async function place(kind: OrderKind, coin: string, drafts: Draft[], grou
   const a = asset(coin);
   const group = newCloid();
   const specs = drafts.map((d) => ({ ...d, asset: a.index, cloid: newCloid() }));
-  track(specs.map((x) => ({ cloid: x.cloid, coin, asset: a.index, isBuy: x.isBuy, sz: x.sz, px: x.px, reduceOnly: x.reduceOnly, trigger: !isLimit(x), ioc: isLimit(x) && x.type.tif === 'Ioc', kind, group })));
+  track(specs.map((x) => ({ cloid: x.cloid, coin, asset: a.index, isBuy: x.isBuy, sz: x.sz, px: x.px, reduceOnly: x.reduceOnly, trigger: !isLimit(x), ioc: isLimit(x) && x.type.tif === 'Ioc', exit: x.reduceOnly && 'trigger' in x.type ? x.type.trigger.tpsl : undefined, kind, group })));
   const lead = drafts[0];
   // A bracket's reduce-only legs are its exits; its entry may itself be a trigger.
   const counted = grouping === 'na' ? drafts : drafts.filter((d) => !d.reduceOnly);
@@ -222,12 +222,38 @@ function leftBy(coin: string): number {
   const after = fills.list.filter((f) => f.coin === coin && f.time === last.time).map((f) => (f.startPosition ?? 0) + (f.side === 'B' ? f.sz : -f.sz));
   return after.every((x) => Math.abs(x) > 1e-9) ? after[0] : 0;
 }
-const got = (o: OpenOrder) => Math.max(o.origSz - o.sz, filledSizeOf(o));
+type Part = Pick<OpenOrder, 'coin' | 'side' | 'oid' | 'sz' | 'origSz' | 'tp' | 'sl'>;
+/** What filled of it, before and after any move, which gives an order a new oid. */
+function got(o: Part): number {
+  const now = liveOid(o.oid);
+  const oids = [now, ...[...movedTo.keys()].filter((was) => liveOid(was) === now)];
+  return Math.max(o.origSz - o.sz, oids.reduce((t, oid) => t + filledSizeOf({ coin: o.coin, oid }), 0));
+}
 
-/** HL cancels a part-filled order's TP/SL with it. `rows` are read before the cancel; silent while another exit of the kind that went still covers the position. */
-function tellBare(rows: OpenOrder[]) {
+/** An order about to be cancelled: its open-order row, or what this tab sent while the feed does not list it. */
+function partOf({ oid, cloid }: { oid?: number; cloid?: string }): Part[] {
+  const row = openOrders.list.find((o) => o.oid === oid || (!!cloid && o.cloid === cloid));
+  const e = !row && cloid ? entryOf(cloid) : undefined;
+  if (!e?.oid || e.reduceOnly) return row ? [row] : [];
+  const exit = (kind: 'tp' | 'sl') => ledger.entries.find((x) => x.group === e.group && x.exit === kind)?.px;
+  return [{ coin: e.coin, side: e.isBuy ? 'B' : 'A', oid: e.oid, sz: e.sz, origSz: e.sz, tp: exit('tp'), sl: exit('sl') }];
+}
+
+/** HL cancels a part-filled order's TP/SL with it, and can hold the fill back for some 5 s. `rows` are read before the cancel. */
+function watchBare(rows: Part[]) {
+  let left = rows.filter((o) => o.tp || o.sl);
+  const look = () => {
+    const filled = left.filter((o) => got(o) > 0);
+    left = left.filter((o) => !filled.includes(o));
+    tellBare(filled);
+  };
+  look();
+  if (left.length) setTimeout(fillEvents.on(look), 10_000);
+}
+
+/** Silent while another exit of the kind that went still covers the position. */
+function tellBare(rows: Part[]) {
   const bare = rows.filter((o) => {
-    if (!(o.tp || o.sl) || !(got(o) > 0)) return false;
     const [isBuy, szi] = [o.side === 'B', positionOf(o.coin)?.szi || leftBy(o.coin)];
     const covered = openOrders.list.some((x) => x.coin === o.coin && x.reduceOnly && (x.side === 'B') !== isBuy && x.orderType.includes(o.sl ? 'Stop' : 'Take Profit'))
       || unlisted().some((e) => e.coin === o.coin && e.trigger && e.reduceOnly && e.isBuy !== isBuy);
@@ -255,14 +281,14 @@ export async function cancelCloids(coin: string, cloids: string[], rest = false,
   if (first) toast.error(`${first} order(s) filled before the cancel. Check Positions`, undefined, true);
   if (!live.length) return rest || !!first || toast.error('nothing live to cancel');
   const a = asset(coin);
-  const rows = openOrders.list.filter((o) => o.cloid && live.includes(o.cloid));
+  const parts = live.map((cloid) => partOf({ cloid }));
   markOwnCancel(live, true);
   try {
     const statuses = await sendCancels(signer(), live, (part) => cancelByCloidAction(part.map((cloid) => ({ asset: a.index, cloid }))));
     const answers = statuses.map(statusError);
     const exit = (c: string) => !!entryOf(c)?.reduceOnly;
     const entryGone = live.some((c, i) => !answers[i] && !exit(c));
-    if (!everything) tellBare(rows.filter((o) => !answers[live.indexOf(o.cloid!)]));
+    if (!everything) watchBare(parts.filter((_, i) => !answers[i]).flat());
     markOwnCancel(live.filter((_, i) => answers[i] && !lost(answers[i])), false);
     // An error answer proves nothing about an unconfirmed order (it may have filled); reconcile settles those.
     applyStatuses(live, statuses.map((st) => (statusError(st) ? undefined : st)) as Status[]);
@@ -324,7 +350,7 @@ export async function cancelOrders(all: { coin: string; oid: number; cloid?: str
   const held = list.filter((o) => moving.has(o.oid));
   const sent = [...list.filter((o) => !moving.has(o.oid)), ...held];
   const own = (part: typeof list, on: boolean) => markOwnCancel(part.flatMap((o) => o.cloid ?? []), on);
-  const rows = everything ? [] : openOrders.list.filter((o) => sent.some((x) => x.oid === o.oid));
+  const parts = everything ? [] : sent.map(partOf);
   own(sent, true);
   try {
     const cancel = async (part: typeof list) => (part.length ? sendCancels(signer(), part, (some) => cancelAction(some.map((o) => ({ a: asset(o.coin).index, o: liveOid(o.oid) })))) : []);
@@ -335,7 +361,7 @@ export async function cancelOrders(all: { coin: string; oid: number; cloid?: str
     const byCloid = async () => sendCancels(signer(), again, (part) => cancelByCloidAction(part.map((i) => ({ asset: asset(sent[i].coin).index, cloid: sent[i].cloid! }))));
     const second = again.length ? await byCloid().catch((e) => again.map(() => ({ error: `${unproven(e) ? `${UNCONFIRMED}: ` : ''}${failure(e)}` }))) : [];
     second.forEach((s, k) => (statuses[again[k]] = statusError(s)));
-    tellBare(rows.filter((o) => !statuses[sent.findIndex((x) => x.oid === o.oid)]));
+    watchBare(parts.filter((_, i) => !statuses[i]).flat());
     own(sent.filter((_, i) => statuses[i] && !lost(statuses[i]) && !BENIGN_CANCEL.test(statuses[i])), false);
     const answers = statuses.filter(Boolean) as string[];
     const unsure = answers.filter(lost), errors = answers.filter((e) => !BENIGN_CANCEL.test(e) && !lost(e));

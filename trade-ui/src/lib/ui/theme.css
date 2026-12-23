@@ -58,7 +58,7 @@
 ::-webkit-scrollbar-thumb:hover { background: var(--dim); }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 40%, transparent) transparent; } }
-/* A pull down past the top would reload the page on Android and lose the typed order. */
+/* PullReload does this on every phone; the browser's own would reload during a flick on the chart. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior-y: none; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: var(--fs)/1.4 var(--sans); font-variant-numeric: tabular-nums; }
 /* iOS draws the Home Screen app's clock and battery in white over the page, whatever the theme. */

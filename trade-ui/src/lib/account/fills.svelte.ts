@@ -18,7 +18,9 @@ export const fillEvents = emitter<Fill[]>();
 /** Fills the user feed pushed after its snapshot, for the account being viewed. */
 export const liveFills = emitter<Fill[]>();
 // A spot buy's fee is charged in the coin bought, so it is priced at the fill, as Hyperliquid does.
-export const netPnl = (f: Fill) => f.closedPnl - (isSpot(f.coin) && f.side === 'B' && f.feeToken !== quoteOf(f.coin) ? f.fee * f.px : f.fee);
+/** A spot buy's fee is taken out of the coins it brought. */
+export const feeInCoin = (f: Fill) => isSpot(f.coin) && f.side === 'B' && f.feeToken !== quoteOf(f.coin);
+export const netPnl = (f: Fill) => f.closedPnl - (feeInCoin(f) ? f.fee * f.px : f.fee);
 const filledByOrder = $derived.by(() => {
   const totals = new Map<string, number>();
   for (const f of fills.list) {

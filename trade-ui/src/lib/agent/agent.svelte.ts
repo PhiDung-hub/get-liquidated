@@ -3,7 +3,7 @@ import { MediaQuery } from 'svelte/reactivity';
 import { viewAddress } from '$lib/session/session.svelte';
 import { takeFragment } from '$lib/session/link';
 import { market } from '$lib/market/market.svelte';
-import { settings } from '$lib/settings/settings.svelte';
+import { extremesOn, settings } from '$lib/settings/settings.svelte';
 import { studyLabel } from '$lib/market/studies';
 import { ACTIONS, bindingsFor, keyLabel } from '$lib/hotkeys/keymap';
 import { toast } from '$lib/ui/toast.svelte';
@@ -531,7 +531,7 @@ async function shareContext() {
     coin: market.coin, interval: settings.chart.interval,
     timezone: settings.chart.timezone === 'local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : settings.chart.timezone,
     ...(viewAddress() ? { account: viewAddress() } : {}),
-    indicators: [...Object.entries(settings.chart.indicators).filter(([, value]) => value.on).map(([key]) => key), ...settings.chart.studies.filter((s) => !s.hidden).map(studyLabel)].slice(0, 20),
+    indicators: [...Object.entries(settings.chart.indicators).filter(([key, value]) => (key === 'extremes' ? extremesOn() : value.on)).map(([key]) => key), ...settings.chart.studies.filter((s) => !s.hidden).map(studyLabel)].slice(0, 20),
     aiMarks: settings.chart.indicators.ai.on, adviceNotifications: mentoring.notifications,
     hotkeys: ACTIONS.map(({ id, label, gate }) => ({ id, label, gate, keys: bindingsFor(id).map(keyLabel) }))
   });

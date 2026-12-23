@@ -113,7 +113,7 @@
 </div>
 
 <style>
-  .slider { display: grid; grid-template-columns: 1fr minmax(calc(var(--fs) * 5), auto); gap: 10px; align-items: center; }
+  .slider { isolation: isolate; display: grid; grid-template-columns: 1fr minmax(calc(var(--fs) * 5), auto); gap: 10px; align-items: center; }
   .track { position: relative; height: 8px; margin: 0 9px; border-radius: var(--radius); background: var(--surface); cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; outline: none; }
   .track::after { content: ''; position: absolute; inset: -8px -9px; }
   .fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 15%, var(--bg)); }

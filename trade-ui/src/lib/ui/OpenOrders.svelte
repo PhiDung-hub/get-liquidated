@@ -236,7 +236,7 @@
   .field .value.trigger { color: var(--warn-text); }
   .field .value.market { color: var(--dim); }
   .order-fields .label { font-size: max(10px, calc(var(--fs) * 0.857)); }
-  .order-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; gap: 4px 8px; }
+  .order-fields { font-size: min(var(--fs), 4.6cqi); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; gap: 4px 8px; }
   .order-fields .field:nth-child(3n+2) { align-items: center; text-align: center; }
   .order-fields .field:nth-child(3n) { align-items: flex-end; text-align: right; }
   .card .actions { display: flex; justify-content: flex-end; gap: 0 8px; margin-left: auto; }

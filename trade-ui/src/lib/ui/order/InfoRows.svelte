@@ -60,6 +60,6 @@
   .short { display: none; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .full { display: none; }
-    .short { display: inline; white-space: nowrap; }
+    .short { display: inline; }
   }
 </style>

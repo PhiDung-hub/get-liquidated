@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte';
   import { ACTIONS, GROUPS, SIDE, bindingsFor, checkCapture, dropShadowed, keyLabel, sameKey, type ActionId, type Group } from './keymap';
   import Sided from '$lib/ui/Sided.svelte';
-  import { settings, persist, exportJson, importJson, resetSettings, DEFAULTS, RANGES, type Binding, type HotkeyType, type SizeUnit } from '$lib/settings/settings.svelte';
+  import { extremesOn, settings, persist, exportJson, importJson, resetSettings, DEFAULTS, RANGES, type Binding, type HotkeyType, type SizeUnit } from '$lib/settings/settings.svelte';
   import { THEMES } from '$lib/settings/themes';
   import { market } from '$lib/market/market.svelte';
   import { meta, symOf } from '$lib/market/meta.svelte';
@@ -251,7 +251,7 @@
         </section>
         <section>
           <h4>Cancel</h4>
-          {#each [['cancelMarket', 'This market (keeps TP/SL)'], ['cancelLast', 'Last placement here'], ['cancelAll', 'All orders, every market']] as [id, label] (id)}
+          {#each [['cancelMarket', 'This market (keeps stops and TP/SL)'], ['cancelLast', 'Last placement here'], ['cancelAll', 'All orders, every market']] as [id, label] (id)}
             <div class="keyrow" data-testid="exec-key-{id}"><span class="keys">{keysOf(id as ActionId)}</span><span>{label}</span></div>
           {/each}
         </section>
@@ -300,11 +300,11 @@
           </select>
         </label>
         <label>Text size (px) <input type="number" {...bound('display.fs')} step="1" bind:value={settings.display.fs} /></label>
-        <label title="Sounds, close and liquidation animations, the big-win popup and Pepe on liquidated fills, all together">LOL mode <input type="checkbox" data-testid="settings-lol" bind:checked={settings.display.lol} /></label>
       </section>
       <section class="display-options" aria-labelledby="display-chart">
         <h4 id="display-chart">Chart & markets</h4>
         <label>Show buy/sell markers <input type="checkbox" bind:checked={settings.chart.indicators.fills.on} /></label>
+        <label title="Your open position's best and worst PnL so far, as dotted lines on the chart, with Positions & orders on">Show MFE & MAE lines{settings.chart.indicators.positions.on ? '' : ' (needs Positions & orders)'} <input type="checkbox" disabled={!settings.chart.indicators.positions.on} bind:checked={extremesOn, (on) => (settings.chart.indicators.extremes.on = on)} /></label>
         <label title="Previous and next favourite shortcuts cycle only through the markets in the pinned section">Cycle pinned markets only <input type="checkbox" data-testid="settings-superstar" bind:checked={settings.display.superstar} /></label>
       </section>
     </div>

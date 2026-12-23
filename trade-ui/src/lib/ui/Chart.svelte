@@ -12,13 +12,13 @@
   import Coin from './Coin.svelte';
   import MarketPicker from './MarketPicker.svelte';
   import { market } from '$lib/market/market.svelte';
-  import { meta, nameOf, isSpot } from '$lib/market/meta.svelte';
+  import { meta, nameOf, isSpot, quoteOf } from '$lib/market/meta.svelte';
   import { ALL_INTERVALS, MS, barOffset, barStart, candleFeed, candleSnapshot, ivGroup, ivLabel, ivName, snapshotFrom, type Bar, type Interval } from '$lib/market/candles';
   import { withHistory } from '$lib/market/flow';
   import { CHUNK, oldestChunk, fundingHistory, fundingValues, publishedHour, type FundingHistory } from '$lib/market/fundingHistory';
   import { flow } from '$lib/market/watch.svelte';
-  import { settings, persist } from '$lib/settings/settings.svelte';
-  import { fmtCompact, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
+  import { extremesOn, settings, persist } from '$lib/settings/settings.svelte';
+  import { fmtCompact, fmtIn, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
   import { toast } from './toast.svelte';
   import { phone as narrow } from './touch';
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
@@ -44,7 +44,7 @@
   import { coach, demoLevels } from './ai/setups.svelte';
   import { collectSelection } from './chart/selection';
   import { css, onTheme } from './chart/theme.svelte';
-  import { fillHover, fillMarkers } from './chart/fillMarkers.svelte';
+  import { fillHover, fillMarkers, netOf } from './chart/fillMarkers.svelte';
   import { DEFS, inputsText, plotName, plotStyle, type Study } from '$lib/market/studies';
   import { buildStudies, drawFlowStudy, drawStudy, removeStudies, styleStudy, valueDigits, volumeAxis, type Inst } from './chart/studyLayer';
   import Indicators, { addStudy, removeStudy, toggleStudy } from './chart/Indicators.svelte';
@@ -267,6 +267,16 @@
   let kickLines = () => {};
   let legendH = $state(0);
   let ohlcH = $state(0);
+  let fillCardH = $state(0);
+  let fillCardW = $state(0);
+  /** How many fills the card lists: on a short chart, only what its totals leave room for. */
+  const fillRows = (fills: number, sides: number) => {
+    const line = Math.max(8, settings.display.fs * 0.786) * 1.5 + 1;
+    const totals = fills > 1 ? 1 + sides + (sides > 1 ? 3 : 0) : 0;
+    // Besides them: its padding and rule, a heading and the '+N more' line.
+    return Math.max(fills > 1 ? 0 : 1, Math.min(narrow.current ? 5 : 8, Math.floor((chartHeight - 30) / line) - totals - 2));
+  };
+  let chartHeight = $state(0);
   $effect(() => {
     if (legendH >= 0) untrack(kickLines);
   });
@@ -402,6 +412,8 @@
   });
   let legendOpen = $state(!narrow.current);
   let studyActions = $state<string | null>(null);
+  /** The press now ending was a drawing tool's, which is put away before that press's click. */
+  let toolPress = false;
   // Rows past the price pane would cover the volume and pane legends, so they fold into the ▾ +N count, as Hyperliquid's legend does.
   let legendBox = $state<HTMLElement>();
   let cut = $state(0);
@@ -417,6 +429,11 @@
       const rows = [...box.children].slice(1) as HTMLElement[];
       for (const r of rows) r.style.display = '';
       const over = legendAll ? [] : rows.filter((r) => r.offsetTop + r.offsetHeight > room);
+      const opened = over.find((r) => r.dataset.id === studyActions);
+      if (opened) {
+        legendAll = true;
+        tick().then(() => (box.scrollTop = opened.offsetTop + opened.offsetHeight - box.clientHeight));
+      }
       for (const r of over) r.style.display = 'none';
       cut = over.length;
     });
@@ -465,6 +482,8 @@
     else if (funding.length) toggleStudy(funding[0].id);
     else { const why = addStudy('Funding'); if (why) toast.error(why); }
   }
+  /** A phone's closed row names only the numbers set; opening it lists every setting. */
+  const numbersOf = (s: Study) => DEFS[s.type].inputs.filter((i) => i.kind !== 'enum' && !(i.id === 'offset' && !s.inputs.offset)).map((i) => s.inputs[i.id]).join(' ');
   const openStudy = (id: string) => (ui.overlay = { kind: 'study', id });
   const toggleIndicators = () => (ui.overlay = ui.overlay === 'indicators' ? null : 'indicators');
   const studyId = $derived.by(() => { const m = modal(); return m?.kind === 'study' ? m.id : null; });
@@ -833,6 +852,18 @@
       setRange(c.priceScale('right'), { from: mid - half, to: mid + half });
       readRanges();
     }, { capture: true, passive: false });
+    // The candle card lets a touch through to the chart, which closes it, but not to a label or button it covers.
+    let covered = false;
+    for (const type of ['pointerdown', 'touchstart', 'mousedown', 'click'] as const) el.addEventListener(type, (e) => {
+      if (e instanceof PointerEvent && type === 'pointerdown') {
+        const r = e.pointerType === 'touch' ? el.querySelector('.fill-card')?.getBoundingClientRect() : undefined;
+        covered = !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      }
+      // A key's click has no detail.
+      if (covered && (type !== 'click' || (e as MouseEvent).detail) && !(e.target as Element).closest('.tv-lightweight-charts')) e.stopPropagation();
+    }, true);
+    // Before the tools' own listener, which can put the tool away.
+    el.addEventListener('pointerdown', () => void (toolPress = !!drawings.tool), true);
     const tools = chartTools(c, candles, el, () => bars, barTimes, () => MS[settings.chart.interval], () => legendH + 4);
     const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4);
     const offCompare = compareLines(c, candles, () => bars, () => canCompare, el, readRanges);
@@ -877,12 +908,12 @@
       if (onAxis(e)) autoscale();
     });
     // Touch has no reliable dblclick: two taps within 300 ms and 30 px, each moving under 10 px, reset the price axis or, on the plot, toggle fullscreen.
-    let press = { x: 0, y: 0 }, tap = { t: 0, x: 0, y: 0 };
-    // A second finger voids the first one's tap, so a pinch is never half of a double tap.
-    el.addEventListener('pointerdown', (e) => void (press = e.isPrimary ? { x: e.clientX, y: e.clientY } : { x: Infinity, y: Infinity }));
+    let press = { t: 0, x: 0, y: 0 }, tap = { t: 0, x: 0, y: 0 };
+    // A second finger voids the first one's tap, and holding is no tap, so neither is ever half of a double tap.
+    el.addEventListener('pointerdown', (e) => void (press = { t: e.timeStamp, x: e.isPrimary ? e.clientX : Infinity, y: e.clientY }));
     el.addEventListener('pointerup', (e) => {
       if (e.pointerType !== 'touch' || !e.isPrimary || drawings.tool || (e.target as Element).closest('button, input, textarea, .tag, .legends, .annotation-chat')) return;
-      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 10) return void (tap.t = 0);
+      if (e.timeStamp - press.t > 400 || Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 10) return void (tap.t = 0);
       const second = e.timeStamp - tap.t < 300 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
       tap = second ? { t: 0, x: 0, y: 0 } : { t: e.timeStamp, x: e.clientX, y: e.clientY };
       if (second) void (onAxis(e) ? autoscale() : toggleFullscreen());
@@ -1235,25 +1266,25 @@
   {@const flowKey = r.def.flow}
   {@const expanded = studyActions === r.s.id}
   {#snippet name()}
-    <span class:name={!flowKey} data-testid={flowKey ? `legend-${flowKey}` : undefined}>{r.def.short}{#if flowKey}{' '}{since(merged.first[flowKey])}{/if}</span>
+    <span class="name" data-testid={flowKey ? `legend-${flowKey}` : undefined}>{narrow.current && r.def.name ? r.def.name(r.s.inputs, 0).split(' ')[0] : r.def.short}{#if flowKey && (!narrow.current || expanded)}{' '}{since(merged.first[flowKey])}{/if}</span>
   {/snippet}
-  <div class="ind study" class:off={r.s.hidden} class:rates={!!r.def.data} data-testid="legend-study" data-id={r.s.id} data-type={r.s.type} role="group" aria-label={r.s.type} ondblclick={() => !narrow.current && !flowKey && openStudy(r.s.id)}>
+  <div class="ind study" class:off={r.s.hidden} class:open={narrow.current && expanded} class:rates={!!r.def.data} data-testid="legend-study" data-id={r.s.id} data-type={r.s.type} role="group" aria-label={r.s.type} ondblclick={() => !narrow.current && !flowKey && openStudy(r.s.id)}>
     {#if narrow.current}
-      <button class="study-toggle" data-testid="legend-study-toggle" aria-expanded={expanded} aria-label="{expanded ? 'Collapse' : 'Expand'} {r.s.type} actions" onclick={(e) => (e.detail && e.currentTarget.blur(), (studyActions = expanded ? null : r.s.id))}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{@render name()}</button>
+      <button class="study-toggle" data-testid="legend-study-toggle" aria-expanded={expanded} aria-label="{expanded ? 'Collapse' : 'Expand'} {r.s.type} actions" style:pointer-events={drawings.tool ? 'none' : null} onclick={(e) => { if (e.detail) { e.currentTarget.blur(); if (toolPress) return; } studyActions = expanded ? null : r.s.id; }}>{@render name()}</button>
     {:else}{@render name()}{/if}
     {#if flowKey}
-      {#if !r.s.hidden}<b class="val" data-testid="value-{flowKey}">{legend?.vals[flowKey] ?? ''}</b>{/if}
+      {#if !r.s.hidden && !expanded}<b class="val" data-testid="value-{flowKey}">{legend?.vals[flowKey] ?? ''}</b>{/if}
       {#if merged.first[flowKey] === null && flow.hist.status !== 'loading'}<span class="hist" data-testid="hist-{flowKey}" title={flow.hist.note || 'not recorded for this coin'}>live only</span>{/if}
     {:else}
       {#if r.def.inputs.length && !r.def.data}
-        {#if narrow.current}<span class="inputs" data-testid="legend-inputs">{inputsText(r.s)}</span>
+        {#if narrow.current}<span class="inputs" data-testid="legend-inputs">{expanded ? inputsText(r.s) : numbersOf(r.s)}</span>
         {:else}<button class="inputs" data-testid="legend-inputs" title="{r.s.type} settings" onclick={(e) => (e.currentTarget.blur(), openStudy(r.s.id))}>{inputsText(r.s)}</button>{/if}
       {/if}
-      {#if r.def.data}<span class="hist" data-testid="rate-status">{rateStatus}</span>{/if}
-      {#if !r.s.hidden}
-        {#each r.def.plots as p, n}
-          {#if r.plots[n].on}<b class="val" style:color={legend?.cols[`${r.s.id}-${n}`] || r.plots[n].color.slice(0, 7)} data-testid="value-{r.s.id}-{n}" title={p.title}>{legend?.vals[`${r.s.id}-${n}`] ?? '∅'}</b>{/if}
-        {/each}
+      {#if r.def.data && (!narrow.current || expanded)}<span class="hist" data-testid="rate-status">{rateStatus}</span>{/if}
+      {#if !r.s.hidden && !expanded}
+        <span class="vals">{#each r.def.plots as p, n}
+          {#if r.plots[n].on}<b class="val" style:--plot={legend?.cols[`${r.s.id}-${n}`] || r.plots[n].color.slice(0, 7)} data-testid="value-{r.s.id}-{n}" title={p.title}>{legend?.vals[`${r.s.id}-${n}`] ?? '∅'}</b>{/if}
+        {/each}</span>
         {#if r.def.data && r.s.inputs.live !== 'Hide'}<span class="hist" data-testid="rate-live">Live {pctRate(r.def.data === 'funding' ? market.ctx?.funding : livePremium)}{r.def.data === 'funding' ? '/h' : ''}</span>{/if}
       {/if}
     {/if}
@@ -1289,33 +1320,49 @@
     {/each}
     {#if railFit > 0 && railFit < railItems.length}{@render moreTools()}{/if}
   </div>{/if}
-  <div class="chart" bind:this={el} bind:clientWidth={chartWidth} style:--cw={dock.w ? `${dock.w}px` : null} style:--ch={dock.h ? `${dock.h}px` : null} onwheelcapture={() => (resetShown = true)}>
+  <div class="chart" bind:this={el} bind:clientWidth={chartWidth} bind:clientHeight={chartHeight} style:--cw={dock.w ? `${dock.w}px` : null} style:--ch={dock.h ? `${dock.h}px` : null} onwheelcapture={() => (resetShown = true)}>
     <div class="chart-refresh" class:shown={resetShown || away} style:top="{priceH - 28}px" style:left="{axisL + (chartWidth - axisL - axisW) / 2}px"><button data-testid="chart-reset" title="Reset chart: auto-scale, default zoom, one-third blank space ({keys('chartReset')})" aria-label="Reset chart" onclick={(e) => (e.currentTarget.blur(), command('reset'))}>⟲</button></div>
     {#if retrying}<div class="retrying" data-testid="chart-retrying">retrying…</div>
     {:else if empty || !barCount}<div class="retrying" data-testid="chart-status">{empty ? `No candles for ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)} yet` : `Loading ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)}…`}</div>{/if}
     {#if fillHover.at}
       {@const d = meta.byName.get(market.coin)?.szDecimals}
-      {@const right = fillHover.at.x > chartWidth / 2}
-      <div class="fill-card" data-testid="fill-card" style:top="{fillHover.at.y + 14}px" style:left={right ? null : `${fillHover.at.x + 14}px`} style:right={right ? `${chartWidth - fillHover.at.x + 14}px` : null}>
-        {#each fillHover.fills.slice(0, 8) as f (`${f.tid}:${f.oid}`)}
-          <span class="dim">{zoneFormats.seconds.format(f.time)}</span><span class:buy={f.side === 'B'} class:sell={f.side === 'A'}>{f.side === 'B' ? 'Buy' : 'Sell'}</span><span>{fmtSz(f.sz, d)}</span><span>@ {fmtPx(f.px, d ?? 0, isSpot(f.coin))}</span>
+      {@const x = fillHover.at.x > chartWidth / 2 ? fillHover.at.x - 14 - fillCardW : fillHover.at.x + 14}
+      {@const most = fillRows(fillHover.fills.length, fillHover.sides.length)}
+      <div class="fill-card" data-testid="fill-card" bind:offsetHeight={fillCardH} bind:offsetWidth={fillCardW} style:top="{Math.max(4, Math.min(fillHover.at.y + 14, chartHeight - fillCardH - 4))}px" style:left="{Math.max(4, Math.min(x, chartWidth - (narrow.current ? 14 : 4) - fillCardW))}px">
+        {#if most}<span></span><span></span><span class="dim">Size</span><span class="dim">Price</span>{/if}
+        {#each fillHover.fills.slice(0, most) as f (`${f.tid}:${f.oid}`)}
+          <span class="dim">{zoneFormats.seconds.format(f.time)}</span><span class:buy={f.side === 'B'} class:sell={f.side === 'A'}>{f.side === 'B' ? 'Buy' : 'Sell'}</span><span>{fmtSz(f.sz, d)}</span><span>{fmtPx(f.px, d ?? 0, isSpot(f.coin))}</span>
         {/each}
-        {#if fillHover.fills.length > 8}<span class="more dim">+{fillHover.fills.length - 8} more · {fillHover.fills.length} fills</span>{/if}
+        {#if most && fillHover.fills.length > most}<div class="more dim">+{fillHover.fills.length - most} more</div>{/if}
+        {#if fillHover.fills.length > 1}
+          {#if most}<hr />{/if}
+          <span></span><span></span><span class="dim">Total</span><span class="dim">Avg. price</span>
+          {#each fillHover.sides.filter((g) => g.n > 1 || fillHover.fills.length > most) as g (g.buy)}
+            <div data-testid="fill-total"><span class="dim">{g.n === 1 ? '1 fill' : `${g.n} fills`}</span><span class:buy={g.buy} class:sell={!g.buy}>{g.buy ? 'Buy' : 'Sell'}</span><b>{fmtSz(g.sz, d)}</b><b>{fmtPx(g.notional / g.sz, d ?? 0, isSpot(market.coin))}</b></div>
+          {/each}
+          {#if fillHover.sides.length > 1}
+            {@const net = netOf(fillHover.sides, 10 ** -(d ?? 8))}
+            <div data-testid="fill-net"><span class="dim">Net</span>{#if net.sz}<span class:buy={net.sz > 0} class:sell={net.sz < 0}>{net.sz > 0 ? 'Buy' : 'Sell'}</span><b>{fmtSz(Math.abs(net.sz), d)}</b><b></b>{:else}<span>Flat</span><b></b><b></b>{/if}</div>
+            {#if net.sz}<div data-testid="fill-even"><span class="dim wide">Break-even after fees</span><b>{net.px > 0 ? fmtPx(net.px, d ?? 0, isSpot(market.coin)) : net.sz > 0 ? 'any price' : 'none'}</b></div>{/if}
+            <div data-testid="fill-pnl"><span class="dim wide">Round trip after fees</span><b class:buy={net.pnl > 0} class:sell={net.pnl < 0}>{net.pnl > 0 ? '+' : ''}{fmtIn(net.pnl, quoteOf(market.coin))}</b></div>
+          {/if}
+        {/if}
       </div>
     {/if}
     {#if legend}
       {@const b = legend.bar}
-      {@const sp = legendOpen ? ' ' : ''}
+      {@const full = legendOpen && !narrow.current}
+      {@const sp = full ? ' ' : ''}
       {@const hidden = priceRows.length + compareView.rows.length + (biases.length ? 1 : 0)}
-      <div class="legends" class:all={legendAll} bind:this={legendBox} bind:clientHeight={legendH} style:max-height={legendAll ? `${legendRoom}px` : null} style:left="{axisL + 8}px" style:right="{axisW + 8}px">
-        <div class="ohlc" class:down={b.close < b.open} class:short={!legendOpen} class:idle={!legendOpen && !legend.focused} bind:clientHeight={ohlcH} data-testid="chart-legend" data-time={b.time}>
+      <div class="legends" class:all={legendAll} bind:this={legendBox} bind:clientHeight={legendH} style:max-height={legendAll ? `${legendRoom}px` : null} style:left="{axisL + 8}px" style:right="{axisW + (narrow.current ? 0 : 8)}px">
+        <div class="ohlc" class:down={b.close < b.open} class:short={!full} class:idle={!legendOpen && !legend.focused} bind:clientHeight={ohlcH} data-testid="chart-legend" data-time={b.time}>
           <button class="fold" data-testid="legend-toggle" aria-expanded={legendOpen} title={legendOpen ? 'Collapse legend' : 'Expand legend'} onclick={(e) => (e.currentTarget.blur(), legendOpen && cut && !legendAll ? (legendAll = true) : ((legendOpen = !legendOpen), (legendAll = false)))}>{legendOpen ? `▾${cut ? ` +${cut}` : ''}` : `▸${hidden ? ` +${hidden}` : ''}`}</button>
-          {#if legendOpen}<span class="legend-market">{nameOf(market.coin)} · {ivLabel(settings.chart.interval)}</span>{/if}
+          {#if legendOpen && !narrow.current}<span class="legend-market">{nameOf(market.coin)} · {ivLabel(settings.chart.interval)}</span>{/if}
           <span>O{sp}<b>{px(b.open)}</b></span>
           <span>H{sp}<b>{px(b.high)}</b></span>
           <span>L{sp}<b>{px(b.low)}</b></span>
           <span>C{sp}<b data-testid="legend-close">{px(b.close)}</b></span>
-          <b>{#if legendOpen}{b.close >= b.open ? '+' : ''}{px(b.close - b.open)} ({fmtPct((b.close - b.open) / b.open)}){:else}{fmtPct((b.close - b.open) / b.open)}{/if}</b>
+          <b>{#if full}{b.close >= b.open ? '+' : ''}{px(b.close - b.open)} ({fmtPct((b.close - b.open) / b.open)}){:else}{fmtPct((b.close - b.open) / b.open)}{/if}</b>
           {#if legendOpen && !(narrow.current && settings.chart.volume)}<span class="ohlc-volume">Vol <b>{fmtCompact(b.volume)}</b> <b>{usdVol(b)}</b></span>{/if}
           {#if legendOpen && !narrow.current}<span class="timestamp" data-testid="chart-timestamp">{barTime(b.time)}</span>{/if}
         </div>
@@ -1335,7 +1382,7 @@
         {/each}
       </div>
     {/if}
-    {#if settings.chart.volume}<div class="legends" style:top="{(paneTop.volume ?? 0) + 4}px" style:left="{axisL + 8}px" style:right="{axisW + 8}px"><div class="ind" data-testid="legend-volume">Volume <b data-testid="value-volume">{legend ? fmtCompact(legend.bar.volume) : '—'}</b> <b data-testid="value-volume-usd">{legend ? usdVol(legend.bar) : ''}</b></div></div>{/if}
+    {#if settings.chart.volume}<div class="legends" style:top="{(paneTop.volume ?? 0) + 4}px" style:left="{axisL + 8}px" style:right="{axisW + 8}px"><div class="ind" data-testid="legend-volume"><span class="name">Volume</span> <b data-testid="value-volume">{legend ? fmtCompact(legend.bar.volume) : '—'}</b> <b data-testid="value-volume-usd">{legend ? usdVol(legend.bar) : ''}</b></div></div>{/if}
     {#each rows.filter((r) => r.def.pane === 'own') as r (r.s.id)}
       <div class="legends" style:top="{(paneTop[r.s.id] ?? 0) + 4}px" style:left="{axisL + 8}px" style:right="{axisW + 8}px">{@render studyRow(r)}</div>
     {/each}
@@ -1359,7 +1406,7 @@
     {#each lineLabels.list.filter((t) => !t.group) as t (t.key)}
       {@const quiet = t.kind === 'mfe' || t.kind === 'mae'}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="tag" class:buy={t.buy} class:fill={t.tag} class:under={t.under} class:drag={t.drag} class:quiet class:over={t.over} class:still={!t.tag && !t.drag && !t.x} class:shown={t.kind === 'position' && revealed > 0} onclick={t.kind === 'position' ? showClose : undefined} hidden={t.y < 0} title={t.hint} data-help={t.kind === 'liq' && t.hint ? '' : undefined} data-testid={quiet ? 'extreme-tag' : 'line-tag'} data-kind={t.kind} data-key={t.key} data-tag={t.o?.oid} style:left="{t.left}px" style:transform="translate3d(0,{t.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width={lineLabels.max <= 0 ? null : `${t.cap || lineLabels.max}px`} bind:offsetWidth={t.w}>
+      <div class="tag" class:buy={t.buy} class:fill={t.tag} class:under={t.under} class:drag={t.drag} class:quiet class:over={t.over} class:still={!t.tag && !t.drag && !t.x} class:shown={t.kind === 'position' && revealed > 0} onclick={t.kind === 'position' ? showClose : undefined} hidden={t.y < 0} title={t.hint} data-help={t.kind === 'liq' && t.hint ? '' : undefined} data-testid={quiet ? 'extreme-tag' : 'line-tag'} data-kind={t.kind} data-key={t.key} data-tag={t.o?.oid} style:left="{t.left}px" style:transform="translate3d(0,{t.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width={lineLabels.max <= 0 ? null : `${t.cap || lineLabels.max}px`} style:visibility={quiet && (t.over || t.under) && t.y - lineLabels.size / 2 < legendH + 4 && narrow.current && legendOpen ? 'hidden' : null} bind:offsetWidth={t.w}>
         {#if t.drag && !t.tag}<span class="grip" data-testid="line-grip" title={t.o ? 'Drag to move this order' : 'Drag to place or move a TP or SL'}>⋮</span>{' '}{/if}
         {#each t.parts as part, i}
           {@const est = !!t.est && part === t.est}
@@ -1413,8 +1460,8 @@
       {#if scaleMenu}
         {@const regular = scale.mode === PriceScaleMode.Normal}
         <div class="ui-menu scale-menu" role="menu" tabindex="-1" aria-label="Chart scale settings" data-testid="scale-settings" onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); scaleMenu = false; } }} {@attach () => menuOpen(() => (scaleMenu = false))}>
-          {#snippet item(id: string, label: string, on: boolean, run: () => void, key = '')}
-            <button role="menuitemcheckbox" aria-checked={on} data-testid="scale-item-{id}" onclick={() => { run(); scaleMenu = false; }}><span class="tick" aria-hidden="true">{on ? '✓' : ''}</span><span>{label}</span><span class="key">{key}</span></button>
+          {#snippet item(id: string, label: string, on: boolean, run: () => void, key = '', disabled = false)}
+            <button role="menuitemcheckbox" aria-checked={on} {disabled} data-testid="scale-item-{id}" onclick={() => { run(); scaleMenu = false; }}><span class="tick" aria-hidden="true">{on ? '✓' : ''}</span><span>{label}</span><span class="key">{key}</span></button>
           {/snippet}
           {@render item('auto', 'Auto (fits data to screen)', autoOn, () => command('reset'), keys('chartReset'))}
           {@render item('invert', 'Invert scale', scale.invert, () => command('invert'), keys('chartInvert'))}
@@ -1423,6 +1470,7 @@
           {@render item('percent', 'Percent', scale.mode === MODES.percent, () => regularOr('percent'), keys('chartPercent'))}
           {@render item('log', 'Logarithmic', scale.mode === MODES.log, () => regularOr('log'), keys('chartLog'))}
           <hr />
+          {@render item('extremes', 'MFE & MAE lines', extremesOn(), () => { settings.chart.indicators.extremes.on = !settings.chart.indicators.extremes.on; persist(); }, '', !settings.chart.indicators.positions.on)}
           {@render item('fills', 'Buy/sell markers', settings.chart.indicators.fills.on, () => { settings.chart.indicators.fills.on = !settings.chart.indicators.fills.on; persist(); })}
           {#if !noAi()}{@render item('ai', 'AI annotations', settings.chart.indicators.ai.on, () => { settings.chart.indicators.ai.on = !settings.chart.indicators.ai.on; persist(); })}{/if}
           <hr />
@@ -1489,12 +1537,12 @@
   .rm { min-width: 0; min-height: 0; padding: 0 4px; background: none; color: var(--dim); font: inherit; pointer-events: auto; }
   .chart { grid-area: 2 / 2; position: relative; min-width: 0; width: 100%; max-width: 100%; min-height: 0; overflow: hidden; contain: strict; }
   .chart :global(.tv-lightweight-charts) { position: relative; z-index: 0; }
-  .legends { position: absolute; top: 4px; left: 8px; z-index: 4; color: var(--dim); font-family: var(--mono); pointer-events: none; }
+  .legends { position: absolute; top: 4px; left: 8px; z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 1px; color: var(--dim); font: max(8px, calc(var(--fs) * 0.929))/1.4 var(--mono); pointer-events: none; }
+  .legends > * { max-width: 100%; margin-left: -4px; padding: 0 4px; background: color-mix(in srgb, var(--bg) 88%, transparent); border-radius: var(--radius); }
   .ohlc, .ind { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
-  .legends > * { text-shadow: 0 0 3px var(--bg), 0 0 2px var(--bg); }
-  .ohlc span, .ohlc > b, .ind > * { white-space: nowrap; }
+  .ohlc span, .ohlc > b, .ind > *, .vals > * { white-space: nowrap; }
   .ohlc .legend-market, .ohlc .timestamp, .ohlc .ohlc-volume { min-width: 0; white-space: normal; }
-  .ohlc .legend-market { overflow-wrap: anywhere; }
+  .ohlc .legend-market { overflow-wrap: anywhere; color: var(--text); }
   .ohlc .ohlc-volume b { white-space: nowrap; }
   .ohlc.short { gap: 0 8px; }
   .legends.all { overflow-y: auto; pointer-events: auto; }
@@ -1503,23 +1551,34 @@
   .fold:hover { color: var(--bright); }
   .ohlc.down b { color: var(--sell); }
   .ind { gap: 0 6px; }
-  .ind .val { font-weight: 400; color: var(--bright); }
-  .study { pointer-events: auto; width: fit-content; max-width: 100%; }
-  .study .name { color: var(--text); }
-  .study-toggle { display: inline-flex; align-items: center; gap: 4px; min-width: 32px; min-height: 32px; padding: 0; background: none; color: var(--dim); }
+  .ind b { font-weight: 400; color: var(--bright); }
+  .ind .name { color: var(--text); font-weight: 500; }
+  .vals { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; }
+  /* A plot's colour is picked for its line; as text it is moved toward the text colour to stay readable in every theme. */
+  .ind .vals .val { color: color-mix(in oklab, var(--plot) 60%, var(--text)); }
+  .study > .name { min-width: 0; white-space: normal; }
+  .study { position: relative; pointer-events: auto; }
   .study .inputs { min-width: 0; min-height: 0; padding: 0; background: none; border: 0; color: var(--dim); font: inherit; }
-  .study.off :is(.name, .inputs, span) { opacity: 0.5; }
+  .study.off > :not(.acts) { opacity: 0.5; }
   .acts { display: none; gap: 2px; align-self: center; }
   .study:hover .acts, .study:focus-within .acts, .acts.shown { display: inline-flex; }
   .study .acts[hidden] { display: none; }
   .acts button { display: grid; place-items: center; width: 22px; height: 18px; min-width: 0; min-height: 0; padding: 0; background: none; color: var(--dim); border-radius: var(--radius); }
-  .acts.shown button { width: 34px; height: 34px; }
+  .acts.shown button { position: relative; z-index: 1; width: 34px; height: 34px; }
   .acts button:hover { color: var(--bright); background: var(--surface); }
+  /* The whole row opens a phone's actions, so the rows can sit close together. */
+  .study-toggle { min-width: 0; min-height: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; }
+  .study-toggle::after { content: ''; position: absolute; inset: 0; }
   .hist { color: var(--dim); }
-  .fill-card { position: absolute; z-index: 5; display: grid; grid-template-columns: repeat(4, auto); gap: 1px 10px; padding: 6px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font: max(8px, calc(var(--fs) * 0.786))/1.4 var(--mono); white-space: nowrap; pointer-events: none; }
+  .fill-card { position: absolute; z-index: 7; display: grid; grid-template-columns: repeat(4, auto); gap: 1px 12px; padding: 6px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font: max(8px, calc(var(--fs) * 0.786))/1.5 var(--mono); white-space: nowrap; pointer-events: none; }
+  .fill-card > div:not(.more) { display: contents; }
+  .fill-card span:is(:nth-of-type(4n), :nth-of-type(4n - 1)), .fill-card b { text-align: right; }
+  .fill-card b { color: var(--bright); font-weight: 600; }
   .fill-card .buy { color: var(--buy-text); }
   .fill-card .sell { color: var(--sell-text); }
+  .fill-card hr { grid-column: 1 / -1; width: 100%; margin: 3px 0; border: 0; border-top: 1px solid var(--line); }
   .fill-card .more { grid-column: 1 / -1; }
+  .fill-card .wide { grid-column: 1 / 4; text-align: left; }
   .retrying { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; color: var(--dim); font-family: var(--mono); pointer-events: none; }
   .tag { --side: var(--sell); --ink: var(--sell-text); position: absolute; top: 0; z-index: 3; display: flex; box-sizing: border-box; will-change: transform; font: max(8px, calc(var(--fs) * 0.92))/1.2 var(--mono); white-space: nowrap; color: var(--text); background: color-mix(in srgb, var(--panel) 92%, transparent); }
   .tag[hidden] { display: none; }
@@ -1645,6 +1704,17 @@
     .tag .x::after { content: ''; position: absolute; inset: 0 0 0 -8px; }
     .wrap { overflow: hidden; }
     .chart { margin-right: calc(-1 * var(--axis-trim, 10px)); }
+    .legends { font-size: max(8px, calc(var(--fs) * 0.857)); }
+    .study { align-items: center; min-height: 24px; }
+    .study.open > *, .study.open .name { white-space: normal; text-align: left; }
+    .study.open .inputs { flex: 1 1 0; }
+    .study-toggle .name { text-decoration: underline dashed var(--faint); text-underline-offset: 3px; }
+    .ohlc { gap: 0 4px; font-size: max(8px, calc(var(--fs) * 0.786)); }
+    .ohlc.short { gap: 0 4px; }
+    .fold { position: relative; min-width: 16px; min-height: 24px; text-align: left; }
+    .idle .fold { min-width: 24px; }
+    /* A larger tap area, no further right than where an order label starts. */
+    .fold::after { content: ''; position: absolute; inset: -4px -4px -4px -8px; }
     /* A collapsed phone legend shows a candle's OHLC only while one is under the crosshair. */
     .ohlc.idle > :not(.fold) { display: none; }
     .chart-footer { flex-wrap: nowrap; align-items: center; gap: 0; padding: 0 4px; border-top: 0; }

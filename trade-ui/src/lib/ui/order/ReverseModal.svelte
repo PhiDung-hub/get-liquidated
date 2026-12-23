@@ -6,12 +6,12 @@
   import { openOrders } from '$lib/account/orders.svelte';
   import { asset, meta, quoteOf, symOf } from '$lib/market/meta.svelte';
   import { watchBbo } from '$lib/market/book.svelte';
-  import { reversePosition } from '$lib/orders/execute';
+  import { reversePosition, underMin } from '$lib/orders/execute';
   import { settings } from '$lib/settings/settings.svelte';
   import { viewAddress } from '$lib/session/session.svelte';
   import { MIN_NOTIONAL, roundSz } from '$lib/signing/wire';
   import { net } from '$lib/transport/network';
-  import { fmtSz, fmtUsd } from '$lib/util/format';
+  import { fmtSz } from '$lib/util/format';
   import { confirming, dialogKeys } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
   import Dialog from './Dialog.svelte';
@@ -32,7 +32,7 @@
   const short = $derived(assetData.coin === coin && sz > assetData.maxTradeSzs[long ? 1 : 0]);
   const error = $derived(
     !(px > 0) ? 'No mark price yet.'
-    : sz * px < MIN_NOTIONAL ? `Below HL's $${MIN_NOTIONAL} minimum: ${fmtUsd(sz * px)}.`
+    : sz * px < MIN_NOTIONAL ? `Below HL's $${MIN_NOTIONAL} minimum: ${underMin(coin, sz * px)}.`
     : meta.capped.has(coin) ? `${coin} is at its open-interest cap: HL refuses a flip.`
     : ''
   );

@@ -229,7 +229,7 @@
   .card:not(.open) .head { flex-basis: 100%; }
   .cols { flex: 1 1 0; }
   /* A field that reacts to a press keeps its own tap: the browser otherwise hands a near miss to the closest button, such as Cancel. */
-  .cols > .field:active { opacity: 0.6; }
+  :is(.cols, .order-fields) > .field:active, .time > .num:active { opacity: 0.6; }
   /* Edit's room is kept when a card has only Cancel, so the columns line up from card to card. */
   .card:not(.open) .actions { min-width: 5.6em; }
   .wide { grid-column: span 2; }

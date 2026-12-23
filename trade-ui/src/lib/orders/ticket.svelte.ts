@@ -10,6 +10,9 @@ export const ticket = $state({
   px: '', trigger: '', tif: 'Gtc' as Tif, reduceOnly: false, tpsl: false, tp: '', sl: '', scaleCount: '', scaleSkew: ''
 });
 
+/** The limit price the ticket filled in by itself, '' once another is picked. */
+export const autoPx = { text: '' };
+
 /** The ticket's send in flight and its last error. */
 export const placing = $state({ busy: false, error: '' });
 /** Sends confirmed in a position dialog and still in flight. */

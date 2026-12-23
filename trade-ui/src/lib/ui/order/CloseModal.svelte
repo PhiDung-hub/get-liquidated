@@ -6,7 +6,7 @@
   import { asset, quoteOf, symOf } from '$lib/market/meta.svelte';
   import { bbo, watchBbo } from '$lib/market/book.svelte';
   import { market } from '$lib/market/market.svelte';
-  import { closePart } from '$lib/orders/execute';
+  import { closePart, underMin } from '$lib/orders/execute';
   import type { Tif } from '$lib/exchange/actions';
   import { MIN_NOTIONAL, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
   import { fmtSz, fmtUsd } from '$lib/util/format';
@@ -65,7 +65,7 @@
     : !(sz > 0) ? `Size rounds to 0 at ${d} decimals.`
     : typed > held + 1e-12 ? `More than the ${fmtSz(held, d)} position.`
     : !(px > 0) ? (limit ? 'Enter a price.' : 'No mark price yet.')
-    : sz < held && sz * px < MIN_NOTIONAL ? `Below HL's $${MIN_NOTIONAL} minimum: ${fmtUsd(sz * px)}.`
+    : sz < held && sz * px < MIN_NOTIONAL ? `Below HL's $${MIN_NOTIONAL} minimum: ${underMin(coin, sz * px)}.`
     : ''
   );
   const pnl = $derived(p && px > 0 ? sz * (px - p.entryPx) * (long ? 1 : -1) : NaN);

@@ -48,6 +48,8 @@ export function assertPerp(coin: string) {
 }
 /** What an order is paid in: USDC on perps, the quote on spot. HL's minimum is 10 of it. */
 export const quoteIn = (coin: string) => (isSpot(coin) ? quoteOf(coin) : 'USDC');
+/** A value under the minimum, cut to cents so it never reads as the minimum itself. */
+export const underMin = (coin: string, value: number) => fmtIn(Math.floor(value * 100 + 1e-6) / 100, quoteIn(coin));
 export const minLabel = (coin: string) => (quoteIn(coin) === 'USDC' ? `$${MIN_NOTIONAL}` : `${MIN_NOTIONAL} ${quoteIn(coin)}`);
 
 /** Why a ladder of `n` would leave no room for closes, or ''. Three or fewer may be a bracket, and an account already past HL's base limit has a higher one: a small ladder there is left to HL. */
@@ -68,7 +70,7 @@ export function validate(coin: string, drafts: Draft[]) {
   drafts.forEach((d, i) => {
     const tag = drafts.length > 1 ? ` (order ${i + 1})` : '';
     if (!(d.sz > 0)) throw new Error(`size rounds to 0${tag}`);
-    if (!d.reduceOnly && d.px * d.sz < MIN_NOTIONAL) throw new Error(`below ${minLabel(coin)} minimum${tag}: ${fmtIn(d.px * d.sz, quoteIn(coin))}`);
+    if (!d.reduceOnly && d.px * d.sz < MIN_NOTIONAL) throw new Error(`below ${minLabel(coin)} minimum${tag}: ${underMin(coin, d.px * d.sz)}`);
   });
   if (drafts.length > BATCH) assertOrdersLoaded();
   const over = overRoom(drafts.length);

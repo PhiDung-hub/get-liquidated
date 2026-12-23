@@ -1,7 +1,7 @@
 import { ticketText } from '$lib/ui/order/OrderPanel.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
-import { dexOf, isSpot, meta } from '$lib/market/meta.svelte';
+import { dexOf, isSpot, meta, nameOf } from '$lib/market/meta.svelte';
 import { lastGroup, ledger } from '$lib/exchange/ledger.svelte';
 import { BATCH } from '$lib/exchange/send';
 import { balanceOf, nextFeed, positionOf } from '$lib/account/inventory.svelte';
@@ -183,7 +183,7 @@ async function start(q: Queued) {
 function enqueue(a: ActionDef) {
   const coin = market.coin;
   const q = queues.get(coin) ?? [];
-  if (q.length >= QUEUE_CAP) return void toast.error(`${coin}: ${QUEUE_CAP} actions already queued (${a.label})`);
+  if (q.length >= QUEUE_CAP) return void toast.error(`${nameOf(coin)}: ${QUEUE_CAP} actions already queued (${a.label})`);
   if (!q.length) since.set(coin, Date.now());
   const press: Queued = { a, coin, user: viewAddress(), ticket: uses(a), barrier: barrierOf(a), started: false, running: false };
   queues.set(coin, [...q, press]);

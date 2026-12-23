@@ -73,7 +73,7 @@ const firstBbo = (coin: string) => {
   const cached = coin === market.coin && bbo.bid > 0 && bbo.ask > 0 && Date.now() - bbo.seen < 3000;
   if (cached) return Promise.resolve({ bid: bbo.bid, ask: bbo.ask });
   return new Promise<Book>((resolve, reject) => {
-    const timer = setTimeout(() => (off(), reject(new Error(`no ${coin} book within 3s`))), 3000);
+    const timer = setTimeout(() => (off(), reject(new Error(`no ${nameOf(coin)} book within 3s`))), 3000);
     const off = watchBbo(coin, (b) => {
       if (!(b.bid > 0 && b.ask > 0)) return;
       clearTimeout(timer);

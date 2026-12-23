@@ -496,7 +496,7 @@
       {/if}
       <!-- One panel stays mounted on every tab: its coin-switch clear and typed scale/chase/TP-SL text live in the component. -->
       <div class="mobile-trade" class:shown={tab === 'trade'}>
-        <section class="trade-form">{#if quickRow && tab === 'trade'}<QuickMarkets coins={quickCoins} />{/if}<OrderPanel /></section>
+        <section class="trade-form">{#if quickRow && tab === 'trade'}<QuickMarkets coins={quickCoins} />{/if}<OrderPanel shown={tab === 'trade'} /></section>
         {#if tab === 'trade'}<section class="trade-book"><OrderBook rowRange={[7, MAX_ROWS]} /></section>{/if}
       </div>
       {#if tab === 'trade'}<section class="positions" data-testid="phone-positions" class:minimized={settings.display.minimized.positions}><AccountTabs /></section>{/if}
@@ -529,7 +529,7 @@
           <button class="minimize" data-testid="minimize-trade" aria-label={`${settings.display.minimized.trade ? 'Expand' : 'Minimize'} ${tall ? 'trade' : 'trade and account'}`} aria-expanded={!settings.display.minimized.trade} onclick={() => { settings.display.minimized.trade = !settings.display.minimized.trade; persist(); }}>{settings.display.minimized.trade ? '+' : '−'}{#if settings.display.minimized.trade}<span class="fold-label">Trade</span>{/if}</button>
         </nav>
         <div class="trade-body" hidden={settings.display.minimized.trade}>
-        <OrderPanel />
+        <OrderPanel shown={shown.panel && !min.trade} />
         </div></div>
         <div class="account-summary" class:minimized={tall && settings.display.minimized.account} hidden={settings.display.minimized.trade && !tall}>
           {#if tall}<button class="account-heading" data-testid="minimize-account" aria-expanded={!settings.display.minimized.account} onclick={() => { settings.display.minimized.account = !settings.display.minimized.account; persist(); }}><span>Account</span><span>{settings.display.minimized.account ? '+' : '−'}</span></button>{:else}<div class="account-heading">Account</div>{/if}

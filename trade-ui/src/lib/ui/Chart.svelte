@@ -1381,7 +1381,7 @@
             <span style:color={r.color}>{nameOf(r.coin)}</span>
             <b class="val" data-testid="compare-value">{r.value}</b>
             {#if r.pct}<b class="val" style:color={r.color} data-testid="compare-pct">{r.pct}</b>{/if}
-            <button class="rm" data-testid="compare-remove" title="Stop comparing {r.coin}" aria-label="Stop comparing {r.coin}" onclick={(e) => (e.currentTarget.blur(), toggleCompare(r.coin))}>×</button>
+            <button class="rm" data-testid="compare-remove" title="Stop comparing {nameOf(r.coin)}" aria-label="Stop comparing {nameOf(r.coin)}" onclick={(e) => (e.currentTarget.blur(), toggleCompare(r.coin))}>×</button>
           </div>
         {/each}
       </div>
@@ -1642,6 +1642,8 @@
   .sheet-rows .group-heading > span, .sheet-rows .row > * { box-sizing: border-box; min-height: 44px; }
   .sheet-rows .row > span:not(.detail) { white-space: nowrap; overflow-wrap: normal; }
   .sheet-rows .row > .cumulative { min-width: auto; }
+  /* As on order cards: a near miss stays off the row's ✕. */
+  .sheet-rows .row > .cumulative:active { opacity: 0.6; }
   @media (max-width: 399px) { .sheet-rows :is(.group-heading, .row) > span { padding-inline: 3px; } }
   .sheet-rows .group-heading > span, .sheet-rows .group-totals > span { font-size: 13px; }
   .sheet-rows .group-totals b { font-size: 15px; }

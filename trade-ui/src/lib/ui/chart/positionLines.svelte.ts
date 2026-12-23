@@ -358,13 +358,14 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const single = lineLabels.list.filter((t) => !t.group);
     const digits = axisDigits();
     const close = new Set<Label>();
-    // Side and kind, all that tells two labels apart but their sizes; sorted, so only neighbours are compared.
-    const orders = single.filter((t) => t.o && t.y >= 0).map((t) => ({ t, y: t.y, named: t.named, like: `${t.buy}${t.tag ? '' : t.parts[0].split(' ')[0]}` })).sort((a, b) => a.like.localeCompare(b.like) || a.y - b.y);
+    // The price scale's tags show only a side's colour, and overlapping ones are pushed up to two labels off their lines; sorted, so only neighbours are compared.
+    const orders = lineLabels.list.filter((t) => t.o).map((t) => ({ t, y: series.priceToCoordinate(t.price) ?? NaN, named: t.named, buy: Number(t.buy) })).filter((o) => o.y === o.y).sort((a, b) => a.buy - b.buy || a.y - b.y);
     orders.forEach((b, i) => {
       const a = orders[i - 1];
-      if (a?.like === b.like && b.y - a.y < h * (a.named && b.named ? 1.25 : 1)) close.add(a.t).add(b.t);
+      if (a?.buy === b.buy && b.y - a.y < h * (a.named && b.named ? 2.5 : 2.25)) close.add(a.t).add(b.t);
     });
-    for (const t of single) t.named = !!t.px && t.y >= 0 && (close.has(t) || (digits !== undefined && Number(t.price.toFixed(digits)) !== t.price));
+    const dragged = held?.key === 'position' ? 'exit' : held?.key;
+    for (const t of lineLabels.list) t.named = !!t.px && (t.key === dragged || close.has(t) || (digits !== undefined && Number(t.price.toFixed(digits)) !== t.price));
     const boxes = (on: (t: Label) => boolean): Box[] => single.filter((t) => t.y >= 0 && on(t)).map((t) => ({ top: t.y - h / 2, bot: t.y + h / 2, left: home, w: t.w }));
     const [position, others] = [boxes((t) => t.kind === 'position'), boxes((t) => t.kind !== 'position' && !quiet(t))];
     // Legend text sits only above the price pane's first labels and under its bottom edge (the volume legend), so it is measured only when a label is there.

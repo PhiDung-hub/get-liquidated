@@ -5,7 +5,7 @@
   import { isSpot, meta, quoteOf, symOf } from '$lib/market/meta.svelte';
   import { persist, settings } from '$lib/settings/settings.svelte';
   import { fmtCompact, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
-  import { ticket } from '$lib/orders/ticket.svelte';
+  import { autoPx, ticket } from '$lib/orders/ticket.svelte';
   import Menu from './order/Menu.svelte';
   import { phone } from './touch';
 
@@ -94,6 +94,7 @@
 
   function pick(px: number) {
     ticket.px = String(px);
+    autoPx.text = '';
     if (ticket.kind === 'market') {
       ticket.kind = settings.panel.kind = 'limit';
       persist();

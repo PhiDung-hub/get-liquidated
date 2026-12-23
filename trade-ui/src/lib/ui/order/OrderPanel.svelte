@@ -20,7 +20,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { market } from '$lib/market/market.svelte';
-  import { isolatedOnly, isSpot, listed, meta, quoteOf, symOf } from '$lib/market/meta.svelte';
+  import { isolatedOnly, isSpot, listed, meta, nameOf, quoteOf, symOf } from '$lib/market/meta.svelte';
   import { bbo, watchBbo } from '$lib/market/book.svelte';
   import { assetData } from '$lib/account/assetData.svelte';
   import { balanceOf, freeOf, inventory, modeOf, positionOf } from '$lib/account/inventory.svelte';
@@ -33,12 +33,12 @@
   import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
   import { isTrigger } from '$lib/orders/trigger';
   import { ticketDrafts } from '$lib/orders/entry';
-  import { assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, readable } from '$lib/orders/execute';
+  import { assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, readable, underMin } from '$lib/orders/execute';
   import { startChase, capFromPct } from '$lib/orders/chase.svelte';
   import type { Grouping, Tif } from '$lib/exchange/actions';
   import { MIN_NOTIONAL, cutDecimals, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
   import { fmtIn, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
-  import { placing, ticket, type TicketKind } from '$lib/orders/ticket.svelte';
+  import { autoPx, placing, ticket, type TicketKind } from '$lib/orders/ticket.svelte';
   import { toast } from '$lib/ui/toast.svelte';
   import { openSettings, ui } from '$lib/ui/state.svelte';
   import Menu from './Menu.svelte';
@@ -47,6 +47,8 @@
   import TypeTabs from './TypeTabs.svelte';
   import SizeSlider from './SizeSlider.svelte';
   import InfoRows from './InfoRows.svelte';
+
+  let { shown = true }: { shown?: boolean } = $props();
 
   type Leg = 'tp' | 'sl';
   const TIFS = [
@@ -91,10 +93,12 @@
   // Typed prices belong to the coin and account they were typed for. The new coin's own bbo (tagged by coin, unlike the global one for a tick after a switch) fills the limit price once.
   let prevCoin = market.coin;
   let prevUser = viewAddress();
-  let own = $state({ coin: '', bid: 0, ask: 0 });
+  let own = $state({ coin: '', bid: 0, ask: 0, time: 0 });
   let seededFor = '';
+  let due = $state(0);
   function clearTyped() {
-    seededFor = '';
+    seededFor = autoPx.text = '';
+    due = 0;
     Object.assign(ticket, { px: '', trigger: '', tp: '', sl: '' });
     if (ticket.unit === 'coin') ticket.size = 0;
     sizeText = scaleFrom = scaleTo = '';
@@ -114,17 +118,30 @@
       clearTyped();
     });
     // untrack: subscribe reads the socket's reactive state, which must not re-run this effect.
-    return untrack(() => watchBbo(c, (b) => (own = { coin: c, bid: b.bid, ask: b.ask })));
+    return untrack(() => watchBbo(c, (b) => (own = { coin: c, bid: b.bid, ask: b.ask, time: b.time })));
   });
-  // Filled when a priced tab is shown, so a later switch from Market never shows the mid from page load.
+  /** The box holds nothing, or the app's own price with no TP or SL set against it. */
+  const fillable = () => ticket.px === autoPx.text && !placing.busy && !(ticket.px && ticket.tpsl && (ticket.tp || ticket.sl));
+  // Filled each time the box comes into view, unless a price was typed or picked, so it never holds an old mid.
   $effect(() => {
     const a = meta.byName.get(coin);
-    if (!priced || seededFor === coin || own.coin !== coin || !a || !(own.bid > 0 && own.ask > 0)) return;
+    if (!priced || !shown) return void (seededFor = '');
+    if (own.time < due || own.coin !== coin || seededFor === coin || !a || !(own.bid > 0 && own.ask > 0)) return;
     seededFor = coin;
     untrack(() => {
-      if (!ticket.px) ticket.px = String(roundPx((own.bid + own.ask) / 2, a, ticket.isBuy));
+      if (fillable()) ticket.px = autoPx.text = String(roundPx((own.bid + own.ask) / 2, a, ticket.isBuy));
     });
   });
+  // Back after a minute or more, the box is empty until a fresh quote, so an old price is never sent and one on screen never changes. Quotes queued up during a sleep are older than half of it.
+  let left = { at: globalThis.document?.hidden ? Date.now() : Infinity, time: 0 };
+  function onVisibility() {
+    if (document.hidden) return void (left = { at: Date.now(), time: own.time });
+    const away = Date.now() - left.at;
+    if (away < 60_000) return;
+    if (fillable()) ticket.px = autoPx.text = '';
+    seededFor = '';
+    due = left.time + away / 2;
+  }
 
   // Reduce Only and a Stop/Take kind carry over from a perp; spot has neither, so they drop (unsaved) on a spot pair. TP/SL stays for the next perp: spot orders never attach it.
   $effect(() => {
@@ -290,12 +307,13 @@
     blur(e);
     try {
       ticket.px = String(price(ticket.isBuy));
+      autoPx.text = '';
     } catch (err) {
       placing.error = (err as Error).message;
     }
   };
   function best(isBuy: boolean) {
-    if (own.coin !== coin) throw new Error(`no ${coin} book yet`);
+    if (own.coin !== coin) throw new Error(`no ${nameOf(coin)} book yet`);
     return bestPx(isBuy);
   }
 
@@ -355,7 +373,7 @@
     }
     const exits = () => JSON.stringify([ticket.reduceOnly, ticket.tpsl, ticket.tp, ticket.sl]), was = exits();
     const [drafts, grouping]: [Draft[], Grouping] = k === 'scale' ? [scaleOf(size), 'na'] : await ticketDrafts(c, isBuy, k, size);
-    if (market.coin !== c) throw new Error(`market switched from ${c}, nothing sent`);
+    if (market.coin !== c) throw new Error(`market switched from ${nameOf(c)}, nothing sent`);
     if (exits() !== was) throw new Error('ticket changed, nothing sent');
     precheck(c, drafts);
     return async () => {
@@ -434,6 +452,7 @@
 {/snippet}
 
 <svelte:window onpointerdown={(e) => { if (tifHelpOpen && !(e.target as Element).closest?.('.help')) tifHelpOpen = false; }} />
+<svelte:document onvisibilitychange={onVisibility} />
 
 <div class="panel" data-testid="panel">
   <div class="form">
@@ -468,7 +487,7 @@
       <Field label="Trigger Price ({quote})" short="Trigger" bind:value={ticket.trigger} cut={typePx} testid="panel-trigger" />
     {/if}
     {#if priced}
-      <Field label="Price ({quote})" short="Price" bind:value={ticket.px} cut={typePx} testid="panel-px">
+      <Field label="Price ({quote})" short="Price" bind:value={() => ticket.px, (v) => { ticket.px = v; autoPx.text = ''; }} cut={typePx} testid="panel-px">
         {#snippet suffix()}<button class="mid" data-testid="panel-mid" onclick={setPx(midPx)}>Mid</button>{#if kind === 'limit' && ticket.tif === 'Alo'}<button class="mid" data-testid="panel-best" title="Best maker price: the {ticket.isBuy ? 'bid' : 'ask'}" onclick={setPx(best)}>Best</button>{/if}{/snippet}
       </Field>
     {/if}
@@ -493,7 +512,7 @@
         </div>
         {#if perOrder}
           <p class="dim" data-testid="scale-each">{perOrder.n} orders · ≈ {fmtNum(perOrder.sz, szDec)} {symOf(coin)} ({quoteIn(coin) === 'USDC' ? '$' : ''}{fmtNum(perOrder.usd, perOrder.usd < 100 ? 2 : 0)}{quoteIn(coin) === 'USDC' ? '' : ` ${quoteIn(coin)}`}) each</p>
-          {#if perOrder.min < MIN_NOTIONAL}<p class="warn" data-testid="scale-min">An order is {fmtIn(perOrder.min, quoteIn(coin))}, under Hyperliquid's {minLabel(coin)} minimum</p>{/if}
+          {#if perOrder.min < MIN_NOTIONAL}<p class="warn" data-testid="scale-min">An order is {underMin(coin, perOrder.min)}, under Hyperliquid's {minLabel(coin)} minimum</p>{/if}
           {#if overRoom(perOrder.n)}<p class="warn" data-testid="scale-room">O{overRoom(perOrder.n).slice(1)}</p>{/if}
         {/if}
       </div>
@@ -643,7 +662,7 @@
     .scale-options :global(.field:first-child input) { min-width: 2ch; }
     /* The pair stacks once a price and a gain no longer fit side by side; the px floors match the 16px input text. */
     .leg { display: flex; flex-wrap: wrap; gap: 4px; }
-    .leg :global(.field) { flex: 1 1 max(96px, 6.8em); min-width: 0; gap: 3px; }
+    .leg :global(.field) { flex: 1 1 max(96px, 6.8em, calc(var(--typed) * 9.4px + 37px)); min-width: 0; gap: 3px; }
     .leg :global(.field + .field) { flex-basis: max(100px, 7.2em); gap: 0; }
     .leg :global(.field:first-child .label) { min-width: 1.4em; }
     .leg :global(.field + .field:has(.tight) input::placeholder) { color: var(--dim); }

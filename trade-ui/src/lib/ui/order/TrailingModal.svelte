@@ -4,12 +4,12 @@
   import { positionOf } from '$lib/account/inventory.svelte';
   import type { Retracement } from '$lib/exchange/actions';
   import { asset, quoteOf, symOf } from '$lib/market/meta.svelte';
-  import { placeTrailing } from '$lib/orders/execute';
+  import { placeTrailing, underMin } from '$lib/orders/execute';
   import { markOf } from '$lib/orders/size';
   import { viewAddress } from '$lib/session/session.svelte';
   import { MIN_NOTIONAL, cutDecimals, cutPx, maxDecimals, priceDecimals, roundPx, roundSz } from '$lib/signing/wire';
   import { net } from '$lib/transport/network';
-  import { fmtPx, fmtSz, fmtUsd } from '$lib/util/format';
+  import { fmtPx, fmtSz } from '$lib/util/format';
   import { confirming, dialogKeys } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
   import Dialog from './Dialog.svelte';
@@ -49,7 +49,7 @@
     : activation !== null && !(activation > 0) ? 'Enter a valid activation price, or leave it empty.'
     : activation !== null && (long ? activation <= mark : activation >= mark) ? `Activation must be ${long ? 'above' : 'below'} the ${fmtPx(mark, d)} mark.`
     : !(sz > 0) ? `Size rounds to 0 at ${d} decimals.`
-    : sz < held && sz * mark < MIN_NOTIONAL ? `Below HL's $${MIN_NOTIONAL} minimum: ${fmtUsd(sz * mark)}.`
+    : sz < held && sz * mark < MIN_NOTIONAL ? `Below HL's $${MIN_NOTIONAL} minimum: ${underMin(coin, sz * mark)}.`
     : ''
   );
 

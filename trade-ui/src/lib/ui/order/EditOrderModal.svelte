@@ -15,10 +15,10 @@
   import { untrack } from 'svelte';
   import { filledSizeOf } from '$lib/account/fills.svelte';
   import { positionOf } from '$lib/account/inventory.svelte';
-  import { asset, symOf } from '$lib/market/meta.svelte';
+  import { asset, nameOf, symOf } from '$lib/market/meta.svelte';
   import { bbo, watchBbo } from '$lib/market/book.svelte';
   import { market } from '$lib/market/market.svelte';
-  import { minLabel, moveOrder, quoteIn, spotGrowth } from '$lib/orders/execute';
+  import { minLabel, moveOrder, quoteIn, spotGrowth, underMin } from '$lib/orders/execute';
   import { MIN_NOTIONAL, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
   import { fmtIn, fmtPx, fmtSz } from '$lib/util/format';
   import { toast } from '$lib/ui/toast.svelte';
@@ -56,11 +56,11 @@
     : !(px > 0) ? 'Enter a price.'
     : !(Number(sizeText) > 0) ? 'Enter a size.'
     : !(sz > 0) ? `Size rounds to 0 at ${d} decimals.`
-    : !(top.bid > 0 && top.ask > 0) ? `No ${coin} book yet.`
+    : !(top.bid > 0 && top.ask > 0) ? `No ${nameOf(coin)} book yet.`
     : isBuy && px >= top.ask ? `A buy at or above the ask (${fmtPx(top.ask, d, t.spot)}) would fill.`
     : !isBuy && px <= top.bid ? `A sell at or below the bid (${fmtPx(top.bid, d, t.spot)}) would fill.`
     : order.reduceOnly && sz > held + 1e-12 ? `Reduce-only: more than the ${fmtSz(held, d)} position.`
-    : !order.reduceOnly && sz * px < MIN_NOTIONAL ? `Below HL's ${minLabel(coin)} minimum: ${fmtIn(sz * px, quoteIn(coin))}.`
+    : !order.reduceOnly && sz * px < MIN_NOTIONAL ? `Below HL's ${minLabel(coin)} minimum: ${underMin(coin, sz * px)}.`
     : short ? short
     : px === order.limitPx && sz === order.sz ? 'No change.'
     : ''

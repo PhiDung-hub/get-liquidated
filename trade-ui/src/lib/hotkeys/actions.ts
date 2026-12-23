@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import { market, selectCoin } from '$lib/market/market.svelte';
-import { isSpot, listed, meta } from '$lib/market/meta.svelte';
+import { isSpot, listed, meta, nameOf } from '$lib/market/meta.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { positionOf } from '$lib/account/inventory.svelte';
 import { lastGroup } from '$lib/exchange/ledger.svelte';
@@ -62,7 +62,7 @@ async function entry(kind: 'market' | 'limit', isBuy: boolean, held?: number) {
   const c = coin();
   const sz = kind === 'market' ? size(isBuy, 'market', held, isSpot(c) ? marketBuyPx(c) : undefined) : size(isBuy, 'alo', held, isSpot(c) ? undefined : bestPx(isBuy));
   const d = kind === 'market' ? await marketEntry(c, isBuy, sz) : limitDraft(c, isBuy, bestPx(isBuy), sz, 'Alo', ticket.reduceOnly);
-  if (coin() !== c) throw new Error(`market switched from ${c}, nothing sent`);
+  if (coin() !== c) throw new Error(`market switched from ${nameOf(c)}, nothing sent`);
   return place(kind, c, ...withExits(c, isBuy, kind, d));
 }
 
@@ -88,7 +88,7 @@ function scale(isBuy: boolean, held?: number) {
 /** A live chase is stopped (it cancels its own order); a stopped chase's resting order or any other group is cancelled by cloid. An entry goes alone: Hyperliquid cancels an unfilled one's TP/SL with it, and a filled one's guard the position. */
 function cancelLast() {
   const group = lastGroup(coin());
-  if (!group.length) throw new Error(`nothing placed on ${coin()} yet`);
+  if (!group.length) throw new Error(`nothing placed on ${nameOf(coin())} yet`);
   const c = chaseOwning(coin(), group[0].isBuy, group[0].cloid);
   const entries = group.filter((e) => !e.reduceOnly);
   return c ? stopChase(c.id, 'cancelled') : cancelCloids(coin(), (entries.length ? entries : group).map((e) => e.cloid));
@@ -96,7 +96,7 @@ function cancelLast() {
 
 async function cancelSide(isBuy: boolean) {
   const here = coin();
-  if (!(await stopThenCancel((c) => c === here, false, isBuy))) toast.error(`no ${isBuy ? 'buy' : 'sell'} orders on ${here}`, sideOf(isBuy));
+  if (!(await stopThenCancel((c) => c === here, false, isBuy))) toast.error(`no ${isBuy ? 'buy' : 'sell'} orders on ${nameOf(here)}`, sideOf(isBuy));
 }
 
 function closeLimit(held?: number) {

@@ -2,7 +2,7 @@ import { untrack } from 'svelte';
 import { LineSeries, PriceScaleMode, type DataChangedScope, type IChartApi, type ISeriesApi, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
 import { MS, barStart, candleFeed, candleSnapshot, dailySource, snapshotFrom, type Bar, type Interval } from '$lib/market/candles';
 import { market } from '$lib/market/market.svelte';
-import { kindOf, listState, meta } from '$lib/market/meta.svelte';
+import { kindOf, listState, meta, nameOf } from '$lib/market/meta.svelte';
 import { socket } from '$lib/transport/ws.svelte';
 import { MAX_COMPARE, persist, settings } from '$lib/settings/settings.svelte';
 import { fmtNum, fmtPct, pxDecimals } from '$lib/util/format';
@@ -161,7 +161,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     failed.add(coin);
     if (keep) unloaded.add(coin);
     remove(coin);
-    toast.error(`compare ${coin}: ${why} — ${keep ? 'not loaded, change the interval to retry' : 'dropped from the chart'}`);
+    toast.error(`compare ${nameOf(coin)}: ${why} — ${keep ? 'not loaded, change the interval to retry' : 'dropped from the chart'}`);
     layout();
   }
 

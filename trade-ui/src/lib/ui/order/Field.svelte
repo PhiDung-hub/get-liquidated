@@ -45,7 +45,7 @@
   }
 </script>
 
-<label class="ui-field field" class:readonly>
+<label class="ui-field field" class:readonly style:--typed={text.length}>
   <span class="label" class:tight={tight && !!short} data-short={short} {@attach short && fitLabel}>{label}</span>
   {#if readonly}
     <span class="value" data-testid={testid} aria-label={ariaLabel ?? label}>{value}</span>

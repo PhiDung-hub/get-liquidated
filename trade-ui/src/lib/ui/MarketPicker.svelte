@@ -152,10 +152,10 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={() => (ui.overlay = null)}></div>
-<div class="picker" role="dialog" aria-label={compare ? `Compare with ${market.coin}` : 'Markets'} data-mode={compare ? 'compare' : 'select'} style:--picker-top={pickerTop}>
+<div class="picker" role="dialog" aria-label={compare ? `Compare with ${nameOf(market.coin)}` : 'Markets'} data-mode={compare ? 'compare' : 'select'} style:--picker-top={pickerTop}>
   {#if compare}
     <div class="cmp" data-testid="compare-list">
-      <span class="dim">Compare {market.coin} with ({compared().length}/{MAX_COMPARE})</span>
+      <span class="dim">Compare {nameOf(market.coin)} with ({compared().length}/{MAX_COMPARE})</span>
       {#each compared() as c (c)}
         <button class="chip" data-testid="compare-chip" data-coin={c} title="Remove {nameOf(c)}" onclick={() => toggleCompare(c)}>{nameOf(c)} ×</button>
       {/each}

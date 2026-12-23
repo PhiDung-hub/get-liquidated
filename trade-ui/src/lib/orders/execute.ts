@@ -1,18 +1,20 @@
 import { orderAction, orderWire, cancelAction, cancelByCloidAction, batchModifyAction, trailingStopAction, updateLeverageAction, updateIsolatedMarginAction, type Grouping, type Retracement, type Tif } from '$lib/exchange/actions';
 import { BATCH, UNCONFIRMED, batches, sendAction, sendCancels, ExchangeError, statusError, unproven, type Status } from '$lib/exchange/send';
 import { applyStatuses, changed, entryOf, ledger, markError, markOwnCancel, markUnknown, newCloid, notFound, track, unsettled, waitAck, type Entry, type OrderKind } from '$lib/exchange/ledger.svelte';
-import { refreshAgentExpiry, signer, viewAddress } from '$lib/session/session.svelte';
+import { refreshAgentExpiry, session, signer, viewAddress } from '$lib/session/session.svelte';
 import { asset, dexOf, isSpot, kindOf, listed, meta, nameOf, quoteOf } from '$lib/market/meta.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { orderInfo } from '$lib/transport/info';
 import { inventory, positionOf } from '$lib/account/inventory.svelte';
-import { isTrailing, openCount, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
+import { filledSizeOf, fills } from '$lib/account/fills.svelte';
+import { isTrailing, openCount, openOrders, unlisted, type OpenOrder } from '$lib/account/orders.svelte';
 import { grow, near, reprove, spotFree } from '$lib/account/spotPending';
 import { settings } from '$lib/settings/settings.svelte';
 import { MAX_OPEN, MAX_SCALE, MIN_NOTIONAL, tickSize } from '$lib/signing/wire';
 import { fmtIn, fmtNum, fmtSz } from '$lib/util/format';
 import { arr, num, str } from '$lib/util/parse';
+import { ui } from '$lib/ui/state.svelte';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
 import { markOf } from './size';
 import { marketDraft, type Draft } from './market';
@@ -213,8 +215,31 @@ const cancelable = (c: string) => {
 const lost = (error: string) => error.startsWith(UNCONFIRMED);
 const lostText = (errors: string[]) => `${errors.length} cancel(s) ${errors[0]}. Check Open orders`;
 
+/** What the newest fill on `coin` left open, or 0 once it is 10 s old: the fill feed can be ahead of the position feed. */
+function leftBy(coin: string): number {
+  const last = fills.list.find((f) => f.coin === coin);
+  if (!last || Date.now() - last.time > 10_000) return 0;
+  const after = fills.list.filter((f) => f.coin === coin && f.time === last.time).map((f) => (f.startPosition ?? 0) + (f.side === 'B' ? f.sz : -f.sz));
+  return after.every((x) => Math.abs(x) > 1e-9) ? after[0] : 0;
+}
+const got = (o: OpenOrder) => Math.max(o.origSz - o.sz, filledSizeOf(o));
+
+/** HL cancels a part-filled order's TP/SL with it. `rows` are read before the cancel; silent while another exit of the kind that went still covers the position. */
+function tellBare(rows: OpenOrder[]) {
+  const bare = rows.filter((o) => {
+    if (!(o.tp || o.sl) || !(got(o) > 0)) return false;
+    const [isBuy, szi] = [o.side === 'B', positionOf(o.coin)?.szi || leftBy(o.coin)];
+    const covered = openOrders.list.some((x) => x.coin === o.coin && x.reduceOnly && (x.side === 'B') !== isBuy && x.orderType.includes(o.sl ? 'Stop' : 'Take Profit'))
+      || unlisted().some((e) => e.coin === o.coin && e.trigger && e.reduceOnly && e.isBuy !== isBuy);
+    return (isBuy ? szi > 0 : szi < 0) && !covered;
+  });
+  if (!bare.length) return;
+  const what = bare.map((o) => `${fmtSz(got(o), meta.byName.get(o.coin)?.szDecimals)} ${nameOf(o.coin)}`).join(', ');
+  toast.sticky(`${what} had filled. Hyperliquid cancelled its TP/SL with the rest of the order: check your TP/SL`, { label: 'Add TP/SL', run: () => (ui.overlay = { kind: 'positionTpsl', coin: bare[0].coin, focus: 'SL' }) });
+}
+
 /** `rest`: the others of its group are being cancelled already. */
-export async function cancelCloids(coin: string, cloids: string[], rest = false): Promise<unknown> {
+export async function cancelCloids(coin: string, cloids: string[], rest = false, everything = false): Promise<unknown> {
   const pending = (c: string) => entryOf(c)?.state === 'pending';
   const waiting = cloids.filter(pending);
   if (waiting.length && cloids.length > BATCH) {
@@ -230,15 +255,20 @@ export async function cancelCloids(coin: string, cloids: string[], rest = false)
   if (first) toast.error(`${first} order(s) filled before the cancel. Check Positions`, undefined, true);
   if (!live.length) return rest || !!first || toast.error('nothing live to cancel');
   const a = asset(coin);
+  const rows = openOrders.list.filter((o) => o.cloid && live.includes(o.cloid));
   markOwnCancel(live, true);
   try {
     const statuses = await sendCancels(signer(), live, (part) => cancelByCloidAction(part.map((cloid) => ({ asset: a.index, cloid }))));
     const answers = statuses.map(statusError);
+    const exit = (c: string) => !!entryOf(c)?.reduceOnly;
+    const entryGone = live.some((c, i) => !answers[i] && !exit(c));
+    if (!everything) tellBare(rows.filter((o) => !answers[live.indexOf(o.cloid!)]));
     markOwnCancel(live.filter((_, i) => answers[i] && !lost(answers[i])), false);
     // An error answer proves nothing about an unconfirmed order (it may have filled); reconcile settles those.
     applyStatuses(live, statuses.map((st) => (statusError(st) ? undefined : st)) as Status[]);
     // Filled between its ack and the cancel: HL answers 'never placed, already canceled, or filled'.
-    const errors = answers.filter((e) => e !== null);
+    // An entry takes its exits with it, so theirs find nothing left.
+    const errors = answers.filter((e, i) => e !== null && !(entryGone && exit(live[i]) && BENIGN_CANCEL.test(e))) as string[];
     const unsure = errors.filter(lost);
     const err = errors.find((e) => !BENIGN_CANCEL.test(e) && !lost(e));
     if (unsure.length) toast.error(lostText(unsure), undefined, true);
@@ -271,8 +301,8 @@ function liveOid(oid: number): number {
 /** Also while HL has not answered the move. */
 export const replaced = (oid: number) => moving.has(oid) || movedTo.has(oid);
 
-/** Toasts the outcome unless `quiet`; either way returns how many the exchange confirmed cancelled and the first real failure. */
-export async function cancelOrders(all: { coin: string; oid: number; cloid?: string }[], quiet = false): Promise<{ n: number; error: string }> {
+/** Toasts the outcome unless `quiet`; either way returns how many the exchange confirmed cancelled and the first real failure. `everything`: the stops were asked to go too. */
+export async function cancelOrders(all: { coin: string; oid: number; cloid?: string }[], quiet = false, everything = quiet): Promise<{ n: number; error: string }> {
   const say = (f: (t: string) => void, t: string) => void (quiet || f(t));
   if (all.length && !meta.loaded) return say(toast.error, 'cancel failed: market list not loaded'), { n: 0, error: 'market list not loaded' };
   const list = all.filter((o) => listed(o.coin));
@@ -294,11 +324,18 @@ export async function cancelOrders(all: { coin: string; oid: number; cloid?: str
   const held = list.filter((o) => moving.has(o.oid));
   const sent = [...list.filter((o) => !moving.has(o.oid)), ...held];
   const own = (part: typeof list, on: boolean) => markOwnCancel(part.flatMap((o) => o.cloid ?? []), on);
+  const rows = everything ? [] : openOrders.list.filter((o) => sent.some((x) => x.oid === o.oid));
   own(sent, true);
   try {
     const cancel = async (part: typeof list) => (part.length ? sendCancels(signer(), part, (some) => cancelAction(some.map((o) => ({ a: asset(o.coin).index, o: liveOid(o.oid) })))) : []);
     const late = Promise.all(held.map((o) => moving.get(o.oid))).then(() => cancel(held));
     const statuses = (await Promise.all([cancel(sent.slice(0, sent.length - held.length)), late])).flat().map(statusError);
+    // Another device's chase or edit may have re-placed it a moment ago: the cloid still names the order when that oid is gone.
+    const again = sent.map((_, i) => i).filter((i) => sent[i].cloid && BENIGN_CANCEL.test(statuses[i] ?? ''));
+    const byCloid = async () => sendCancels(signer(), again, (part) => cancelByCloidAction(part.map((i) => ({ asset: asset(sent[i].coin).index, cloid: sent[i].cloid! }))));
+    const second = again.length ? await byCloid().catch((e) => again.map(() => ({ error: `${unproven(e) ? `${UNCONFIRMED}: ` : ''}${failure(e)}` }))) : [];
+    second.forEach((s, k) => (statuses[again[k]] = statusError(s)));
+    tellBare(rows.filter((o) => !statuses[sent.findIndex((x) => x.oid === o.oid)]));
     own(sent.filter((_, i) => statuses[i] && !lost(statuses[i]) && !BENIGN_CANCEL.test(statuses[i])), false);
     const answers = statuses.filter(Boolean) as string[];
     const unsure = answers.filter(lost), errors = answers.filter((e) => !BENIGN_CANCEL.test(e) && !lost(e));
@@ -448,10 +485,21 @@ async function passivePx(coin: string, isBuy: boolean): Promise<number> {
   return px;
 }
 
+/** Perp coins this tab may hold before the position feed lists them: their last fill, or market order not answered yet, was an entry. Only for a list the exchange's own positions then cut down. */
+export function justOpened(): string[] {
+  const last = new Map<string, Entry>();
+  for (const e of ledger.entries) {
+    const moved = e.state === 'filled' ? Date.now() - (e.movedAt ?? e.t) < 10_000 : e.ioc && unsettled(e) && !e.stale;
+    if (moved && e.user === session.master && !isSpot(e.coin) && !last.has(e.coin)) last.set(e.coin, e);
+  }
+  const left = [...new Set(fills.list.slice(0, 200).map((f) => f.coin))].filter((c) => !isSpot(c) && leftBy(c));
+  return [...[...last.values()].filter((e) => !e.reduceOnly).map((e) => e.coin), ...left];
+}
+
 /** Every perp position closed at once as `c` (market) or Shift+C (reduce-only ALO at its best price) would close it; orders are left alone. */
 export async function closeAll(mode: 'market' | 'limit') {
   if (!inventory.loaded) throw new Error('positions not loaded yet');
-  const coins = inventory.positions.filter((p) => p.szi !== 0 && !isSpot(p.coin)).map((p) => p.coin);
+  const coins = [...new Set([...inventory.positions.filter((p) => p.szi !== 0 && !isSpot(p.coin)).map((p) => p.coin), ...justOpened()])];
   if (!coins.length) return void toast.error('no positions to close');
   closing.n++;
   try {

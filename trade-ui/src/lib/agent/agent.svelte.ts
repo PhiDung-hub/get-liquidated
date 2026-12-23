@@ -9,7 +9,7 @@ import { ACTIONS, bindingsFor, keyLabel } from '$lib/hotkeys/keymap';
 import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
 import { phone } from '$lib/ui/touch';
-import { load, save } from '$lib/util/storage';
+import { fresh, keep, load, save } from '$lib/util/storage';
 import connector from './connector.json';
 import type { Action, AnnotationChat, Attachment, ClientSession, Mark, SelectionContext, Suggestion, TerminalCommand, TerminalInput, UserMarkInput } from '../../../../agent/src/wire.ts';
 
@@ -26,6 +26,8 @@ export type ToolCall = { id: number; at: number; tool: string; status: 'ok' | 'e
 export const connection = $state({ sessions: [] as ClientSession[], calls: [] as ToolCall[], hubPid: null as number | null, error: '', now: Date.now() });
 export const annotationChat = $state({ markId: null as string | null, pending: null as Selection | null });
 const SHARE_KEY = 'trade-ui:share-chart', NOTIFY_KEY = 'trade-ui:advice-notifications';
+/** Two windows can both be visible: the one used last shares its chart. */
+const PAGE_KEY = 'trade-ui:share-page', PAGE = String(Math.random());
 export const mentoring = $state({ shareChart: load(SHARE_KEY, false), notifications: load(NOTIFY_KEY, true) });
 
 export const agent = $state({
@@ -481,8 +483,13 @@ export function startAgent(): () => void {
       untrack(() => Object.assign(connection, { sessions: [], calls: [], hubPid: null, error: '' }));
     });
   });
-  const heartbeat = setInterval(() => void shareContext(), 15_000);
-  const visible = () => (void shareContext(), void connectionRead());
+  const heartbeat = setInterval(() => (load<{ v?: string } | null>(PAGE_KEY, null)?.v === PAGE ? claim() : void shareContext()), 15_000);
+  const claim = () => (keep(PAGE_KEY, PAGE), void shareContext());
+  const release = () => void (sharer() === PAGE && save(PAGE_KEY, null));
+  if (document.hasFocus()) claim();
+  addEventListener('focus', claim);
+  addEventListener('pagehide', release);
+  const visible = () => (document.visibilityState === 'hidden' && release(), void shareContext(), void connectionRead());
   document.addEventListener('visibilitychange', visible);
   return () => {
     removeEventListener('storage', follow);
@@ -490,6 +497,9 @@ export function startAgent(): () => void {
     clearInterval(heartbeat);
     stopSharing();
     document.removeEventListener('visibilitychange', visible);
+    removeEventListener('focus', claim);
+    removeEventListener('pagehide', release);
+    release();
     stopLive();
     clearTimeout(expiry);
   };
@@ -514,8 +524,9 @@ function publishContext(context: object | null) {
   return contextWrite;
 }
 
+const sharer = () => fresh<string>(PAGE_KEY, 45_000);
 async function shareContext() {
-  if (!agent.address || document.visibilityState !== 'visible' || !mentoring.shareChart) return;
+  if (!agent.address || document.visibilityState !== 'visible' || !mentoring.shareChart || (sharer() ?? PAGE) !== PAGE) return;
   await publishContext({
     coin: market.coin, interval: settings.chart.interval,
     timezone: settings.chart.timezone === 'local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : settings.chart.timezone,

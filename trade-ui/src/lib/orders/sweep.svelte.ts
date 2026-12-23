@@ -5,7 +5,7 @@ import { ledger, unsettled, type Entry } from '$lib/exchange/ledger.svelte';
 import { session } from '$lib/session/session.svelte';
 import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
-import { assertOrdersLoaded, cancelCloids, cancelOrders, flattenCoins, warnIfNotFlat } from './execute';
+import { assertOrdersLoaded, cancelCloids, cancelOrders, flattenCoins, justOpened, warnIfNotFlat } from './execute';
 import { chaseOwning, chases, stopChase } from './chase.svelte';
 import { clearQueued } from '$lib/hotkeys/armed.svelte';
 
@@ -39,10 +39,10 @@ function unsureGroups(pick: (e: Entry) => boolean) {
   return [...new Set(picked.map((e) => e.group))].map((g) => (picked.find((e) => e.group === g)!.kind === 'scale' ? ledger.entries : picked).filter((e) => e.group === g));
 }
 /** By cloid, each batch once its ack comes; not waited for, as a lost one takes 8 s, and each says its own errors. `late` keeps the signer till then. */
-const cancelGroups = (groups: Entry[][]) =>
+const cancelGroups = (groups: Entry[][], everything = true) =>
   groups.forEach((s) => {
     sweep.late++;
-    cancelCloids(s[0].coin, s.map((e) => e.cloid), true).catch((e) => toast.error(e.message)).finally(() => sweep.late--);
+    cancelCloids(s[0].coin, s.map((e) => e.cloid), true, everything).catch((e) => toast.error(e.message)).finally(() => sweep.late--);
   });
 
 /** Cancels at once beside the chase stops; only a chase order whose own cancel the exchange confirmed is left out. With `isBuy`, only that side, and false when it had nothing. `stopped`: the caller already stopped a chase, so nothing left is no error. */
@@ -58,8 +58,8 @@ export async function stopThenCancel(inScope: (coin: string) => boolean, include
     (o) => inScope(o.coin) && (includeTriggers || (!o.isTrigger && !isTrailing(o))) && onSide(isBuy, o.side === 'B') && !(o.cloid && (cleared.has(o.cloid) || apart.has(o.cloid)))
   );
   if (isBuy !== undefined && !rest.length && !stopping.length && !groups.length) return false;
-  cancelGroups(groups);
-  if (rest.length || !(stopping.length || stopped || groups.length)) await cancelOrders(rest);
+  cancelGroups(groups, includeTriggers);
+  if (rest.length || !(stopping.length || stopped || groups.length)) await cancelOrders(rest, false, includeTriggers);
   await Promise.all(stopping);
   return true;
 }
@@ -84,7 +84,7 @@ export function openSweep(kind: SweepKind, scope: SweepScope | null = null) {
     const any = liveOrders().some((o) => inSweepScope(scope, o.coin, o.side === 'B')) || chases.list.some((c) => c.state !== 'stopped' && inSweepScope(scope, c.coin, c.isBuy));
     if (!any) return void toast.error('nothing to cancel');
   } else {
-    const held = kind === 'flatten' ? inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin) : [];
+    const held = kind === 'flatten' ? [...inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin), ...justOpened()] : [];
     const running = chases.list.filter((c) => c.state !== 'stopped' && (kind === 'cancel' || !spotName(c.coin))).map((c) => c.coin);
     const ordered = liveOrders().map((o) => o.coin).filter((c) => !spotName(c) || (kind === 'cancel' && listed(c)));
     coins = [...new Set([...held, ...ordered, ...running])];

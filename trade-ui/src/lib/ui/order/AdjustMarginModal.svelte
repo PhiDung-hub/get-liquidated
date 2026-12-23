@@ -20,6 +20,7 @@
   const p = $derived(positionOf(coin));
   let tab = $state<'add' | 'remove'>('add');
   let amount = $state('');
+  let all = $state(false);
   let busy = $state(false);
   let own = $state<number[] | null>(null);
 
@@ -42,7 +43,9 @@
   // HL's transfer requirement: the position keeps max(initial margin, 10% of its value).
   const keep = $derived(p ? Math.max(p.positionValue / p.leverage.value, 0.1 * p.positionValue) : 0);
   const max = $derived(tab === 'add' ? (avail === null ? null : cents(avail)) : cents((p?.marginUsed ?? 0) - keep));
-  const n = $derived(Number(amount));
+  // Max follows the price until a key is typed.
+  const text = $derived(all && max !== null ? max.toFixed(2) : amount);
+  const n = $derived(Number(text));
   const next = $derived(n > 0 && p ? p.marginUsed + (tab === 'add' ? n : -n) : null);
   const error = $derived(
     tab === 'remove' && strict ? STRICT : max === null ? 'Available to trade not loaded yet.' : n > max ? `More than the max ${fmtUsd(max)}.` : ''
@@ -64,6 +67,7 @@
     (e.currentTarget as HTMLElement).blur();
     tab = t;
     amount = '';
+    all = false;
   }
   async function confirm(e: MouseEvent) {
     (e.currentTarget as HTMLElement).blur();
@@ -88,9 +92,9 @@
   </div>
   {#if strict}<p class="dim" data-testid="margin-strict-note">{STRICT}</p>{/if}
   <label class="ui-field box">
-    <input inputmode="decimal" autocomplete="off" placeholder="Amount" aria-label="amount" data-testid="margin-amount" value={amount} oninput={(e) => (e.currentTarget.value = amount = cutDecimals(e.currentTarget.value, 6))} />
+    <input inputmode="decimal" autocomplete="off" placeholder="Amount" aria-label="amount" data-testid="margin-amount" value={text} onfocus={() => all && ((amount = text), (all = false))} oninput={(e) => ((all = false), (e.currentTarget.value = amount = cutDecimals(e.currentTarget.value, 6)))} />
     <span class="dim">USDC</span>
-    <button class="max" data-testid="margin-max" disabled={max === null} onclick={(e) => (e.currentTarget.blur(), (amount = max!.toFixed(2)))}>Max</button>
+    <button class="max" data-testid="margin-max" disabled={max === null} onclick={(e) => (e.currentTarget.blur(), (amount = max!.toFixed(2)), (all = true))}>Max</button>
   </label>
   <div class="rows">
     <div><span>Margin</span><span><span data-testid="margin-current">{fmtUsd(p?.marginUsed ?? NaN)}</span>{#if next !== null} → <span class:up={tab === 'add'} class:down={tab === 'remove'} data-testid="margin-next">{fmtUsd(next)}</span>{/if}</span></div>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { THEMES, type ThemeId } from '$lib/settings/themes';
+  import { menuOpen } from './order/Menu.svelte';
   let { value, onchange }: { value: string; onchange: (value: ThemeId) => void } = $props();
   let open = $state(false), top = $state(48), root: HTMLDetailsElement;
   const current = $derived(THEMES.find(theme => theme.id === value) ?? THEMES[0]);
@@ -16,7 +17,7 @@
     <span class="swatches" aria-hidden="true">{#each current.colors as color}<i style:background={color}></i>{/each}</span>
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
   </summary>
-  {#if open}<div class="ui-menu theme-menu" role="group" aria-label="Theme choices">
+  {#if open}<div class="ui-menu theme-menu" role="group" aria-label="Theme choices" {@attach () => menuOpen(() => (open = false))}>
     {#each THEMES as theme}<button class="ui-tab" aria-pressed={value === theme.id} onclick={() => choose(theme.id)}>
       <span class="swatches" aria-hidden="true">{#each theme.colors as color}<i style:background={color}></i>{/each}</span>
       <span>{theme.name}</span><span class="check" aria-hidden="true">{value === theme.id ? '✓' : ''}</span>

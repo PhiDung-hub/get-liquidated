@@ -151,14 +151,15 @@
 
 {#if tip}
   <!-- Kept on the screen and out of the notch. clamp() applies its minimum last, so a tip taller than the screen shows its start. -->
-  <div bind:this={box} bind:offsetWidth={width} bind:offsetHeight={height} class="help-tip" role="tooltip" data-testid="help-tip"
+  <!-- A popover, so it shows over the fullscreen chart and its order lists, which are in the top layer. -->
+  <div bind:this={box} popover="manual" {@attach (n) => n.showPopover?.()} bind:offsetWidth={width} bind:offsetHeight={height} class="help-tip" role="tooltip" data-testid="help-tip"
     style:left="clamp(8px + env(safe-area-inset-left), {tip.x - width / 2}px, 100% - {width + 8}px - env(safe-area-inset-right))"
     style:top="clamp(8px + env(safe-area-inset-top), {tip.above ? tip.y - height : tip.y}px, 100% - {height + 8}px - env(safe-area-inset-bottom))">{#if tip.emphasizeNumbers}{#each tip.text.split(/(-?\d[\d,]*(?:\.\d+)?)/) as part, i}{#if i % 2}<strong class="num">{part}</strong>{:else}{part}{/if}{/each}{:else}{tip.text}{/if}</div>
 {/if}
 
 <style>
   .help-tip {
-    position: fixed; z-index: 50; width: max-content; max-width: min(360px, calc(100vw - 16px)); padding: 8px 11px;
+    position: fixed; right: auto; bottom: auto; margin: 0; z-index: 50; width: max-content; max-width: min(360px, calc(100vw - 16px)); padding: 8px 11px;
     background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);
     box-shadow: 0 6px 20px #0006; font-size: max(8px, calc(var(--fs) * 0.95)); line-height: 1.45; white-space: pre-line; pointer-events: none;
   }

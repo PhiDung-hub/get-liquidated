@@ -219,26 +219,27 @@
 
 <style>
   .scrim { position: fixed; inset: 0; background: #000b; z-index: 10; }
-  .picker { position: fixed; top: var(--picker-top, calc(var(--fs) * 4)); left: 12px; width: min(920px, calc(100vw - 24px)); max-height: min(80vh, calc(100dvh - var(--picker-top, var(--fs) * 4) - 8px)); display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 1px solid var(--line); z-index: 11; padding: 8px; }
+  .picker { position: fixed; top: var(--picker-top, calc(var(--fs) * 4)); left: 12px; width: min(1080px, calc(100vw - 24px)); max-height: min(88vh, calc(100dvh - var(--picker-top, var(--fs) * 4) - 8px)); display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border: 1px solid var(--line); z-index: 11; padding: 8px; }
   .picker > * { flex: none; }
   .search { display: flex; gap: 6px; margin-bottom: 6px; }
-  .search input { flex: 1; min-width: 0; }
+  .search input { flex: 1; min-width: 0; padding-block: 9px; font-size: max(16px, calc(var(--fs) * 1.167)); }
+  table { font-size: calc(var(--fs) * 1.083); }
   .x { background: none; color: var(--dim); }
   .x:hover { color: var(--bright); }
   .picker > .rows { flex: 0 1 auto; min-height: 0; overflow: auto; }
   thead th { position: sticky; top: 0; z-index: 1; background: var(--panel); }
   tbody tr { scroll-margin-top: 2.2em; }
   .tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--gutter); }
-  .tabs button { flex: none; padding: 5px 10px; }
+  .tabs button { flex: none; padding: 7px clamp(8px, 2.6vw, 12px); }
   .subs { border-bottom: 0; margin-bottom: 4px; }
   .subs button { font-size: max(8px, calc(var(--fs) * 0.917)); padding: 3px 8px; }
   p { margin: 8px; }
   th.num, td.num { text-align: right; }
   tr { cursor: pointer; }
   tr:hover td, tr.hi td { background: var(--surface); }
-  .star { display: block; background: none; padding: 0 4px; color: var(--faint); line-height: 1.2; }
+  .star { display: block; background: none; padding: 4px 6px; color: var(--faint); line-height: 1.2; }
   .stars { width: 1px; text-align: center; }
-  th, td { padding: 4px 8px; white-space: nowrap; }
+  th, td { padding: 6px 10px; white-space: nowrap; }
   .mobile-sort { display: none; }
   .line2 { display: none; font-size: max(8px, calc(var(--fs) * 0.857)); }
   .star.on { color: var(--warn); }
@@ -252,7 +253,9 @@
     .mobile-sort button { padding: 5px 8px; }
     .wide { display: none; }
     .line2 { display: block; }
-    th, td { padding: 4px; }
+    table { font-size: min(calc(var(--fs) * 1.167), 6vw); }
+    .line2 { font-size: min(var(--fs), 3.7vw); }
+    th, td { padding: 8px 4px; }
     td { white-space: normal; }
   }
 </style>

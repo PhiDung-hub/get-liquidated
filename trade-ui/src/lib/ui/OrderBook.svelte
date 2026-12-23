@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { MediaQuery } from 'svelte/reactivity';
   import { book, currentBins, MAX_ROWS, type Level } from '$lib/market/book.svelte';
   import { fmtStep } from '$lib/market/bins';
   import { market } from '$lib/market/market.svelte';
@@ -8,6 +7,7 @@
   import { fmtCompact, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
   import { ticket } from '$lib/orders/ticket.svelte';
   import Menu from './order/Menu.svelte';
+  import { phone } from './touch';
 
   /** totals: the Total column shows on a phone too (the full-width Market book). onpick: runs after a row tap sets the ticket price. */
   let { rowRange = [3, MAX_ROWS], totals = false, onpick }: { rowRange?: [number, number]; totals?: boolean; onpick?: () => void } = $props();
@@ -15,10 +15,9 @@
   let spreadRow = $state<HTMLDivElement>();
   let w = $state(11);
   let width = $state(0);
-  const narrow = new MediaQuery('max-width: 900px');
   // A slim desktop column (under 240px) drops Total too, so the book can give the chart its width.
-  const full = $derived(totals || (!narrow.current && (!width || width >= 240)));
-  const compact = $derived(!narrow.current && width > 0 && width < 270);
+  const full = $derived(totals || (!phone.current && (!width || width >= 240)));
+  const compact = $derived(!phone.current && width > 0 && width < 270);
   const quoteSize = $derived(settings.book.sizeUnit === 'usd');
   const sizeUnit = $derived(quoteSize ? quoteOf(market.coin) : symOf(market.coin));
   const dec = $derived(meta.byName.get(market.coin)?.szDecimals);
@@ -43,7 +42,7 @@
   const asks = $derived(withTotals(book.asks, true));
   const bids = $derived(withTotals(book.bids));
   const amount = (level: (typeof bids)[number], cumulative = false) => quoteSize ? Number((cumulative ? level.notional : level.px * level.sz).toFixed(isSpot(market.coin) ? 8 : 6)) : cumulative ? level.total : level.sz;
-  const formatAmount = (n: number) => quoteSize ? quoteDepth(n) : compact && Math.abs(n) >= 100000 ? fmtCompact(n) : depth(n);
+  const formatAmount = (n: number) => quoteSize ? quoteDepth(n) : (compact && Math.abs(n) >= 100000) || (phone.current && !full && Math.abs(n) >= 1e6) ? fmtCompact(n) : depth(n);
   const hasRows = $derived(asks.length + bids.length > 0);
   const max = $derived(Math.max(asks[0] ? amount(asks[0], true) : 0, bids.at(-1) ? amount(bids.at(-1)!, true) : 0) || 1);
   // Grouped buckets floor bids and ceil asks, so the live bbo inside the best bucket is the active price that row shows.
@@ -169,7 +168,7 @@
   .compact :is(.bins, .cols, .row) { padding-inline: 5px; }
   .compact :is(.cols, .row) { column-gap: 4px; }
   .compact .spread { gap: 8px; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .ob { font-size: max(8px, calc(var(--fs) * 0.833)); }
     .cols, .row { column-gap: 6px; padding-inline: 4px; }
     .bins { padding: 0 4px; }

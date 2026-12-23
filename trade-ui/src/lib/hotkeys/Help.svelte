@@ -148,7 +148,7 @@
     .row > span:nth-child(2) { grid-column: 1; grid-row: 1; }
     .gate { grid-column: 1 / -1; grid-row: 2; }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .help { inset: 0; transform: none; width: auto; max-height: none; border: 0; }
     .cols { grid-template-columns: minmax(0, 1fr); }
   }

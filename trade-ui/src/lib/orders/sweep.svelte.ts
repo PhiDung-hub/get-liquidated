@@ -14,20 +14,23 @@ const onSide = (isBuy: boolean | undefined, buy: boolean) => isBuy === undefined
 const stopChases = (inScope: (coin: string) => boolean, isBuy?: boolean) =>
   chases.list.filter((c) => c.state !== 'stopped' && inScope(c.coin) && onSide(isBuy, c.isBuy)).map((c) => stopChase(c.id, 'cancelled', true));
 
-/** Orders acked as resting in the last 2 s that the open-order feed does not list yet; triggers and a running chase's order (its stop cancels it) are left out. */
+/** Orders acked as resting that the open-order feed does not list yet: acked since its last push (long ago while the socket is down), or in the last 2 s, as a push can come after an ack it was read before. A running chase's order is left out: its stop cancels it. */
 const unlisted = () =>
   ledger.entries
-    .filter((e) => e.state === 'resting' && e.oid !== undefined && !e.trigger && (e.movedAt ?? e.t) >= Date.now() - 2000)
-    .filter((e) => !openOrders.list.some((o) => o.oid === e.oid) && !chaseOwning(e.coin, e.isBuy, e.cloid))
-    .map((e) => ({ coin: e.coin, oid: e.oid!, cloid: e.cloid, side: e.isBuy ? 'B' : 'A', isTrigger: false }));
+    .filter((e) => e.state === 'resting' && e.oid !== undefined && (e.movedAt ?? e.t) >= Math.min(openOrders.at, Date.now() - 2000))
+    .filter((e) => !openOrders.list.some((o) => o.oid === e.oid || o.cloid === e.cloid) && !chaseOwning(e.coin, e.isBuy, e.cloid))
+    .map((e) => ({ coin: e.coin, oid: e.oid!, cloid: e.cloid, side: e.isBuy ? 'B' : 'A', isTrigger: !!e.trigger }));
+/** Every order a cancel has to reach. */
+export const restingOrders = () => [...openOrders.list, ...unlisted()];
 
-/** Cancels at once beside the chase stops; only a chase order whose own cancel the exchange confirmed is left out. With `isBuy`, only that side, and false when it had nothing. With `acked`, also what the exchange acked but the feed does not list yet. */
-export async function stopThenCancel(inScope: (coin: string) => boolean, includeTriggers: boolean, isBuy?: boolean, acked = false) {
-  const early = acked ? unlisted() : [];
+/** Cancels at once beside the chase stops; only a chase order whose own cancel the exchange confirmed is left out. With `isBuy`, only that side, and false when it had nothing. */
+export async function stopThenCancel(inScope: (coin: string) => boolean, includeTriggers: boolean, isBuy?: boolean) {
+  // Read before the stops, which end a chase's claim on its order.
+  const orders = restingOrders();
   const stopping = stopChases(inScope, isBuy);
   assertOrdersLoaded();
   const cleared = new Set(chases.list.filter((c) => c.cleared).map((c) => c.cloid));
-  const rest = [...openOrders.list, ...early].filter(
+  const rest = orders.filter(
     (o) => inScope(o.coin) && (includeTriggers || (!o.isTrigger && !isTrailing(o))) && onSide(isBuy, o.side === 'B') && !(o.cloid && cleared.has(o.cloid))
   );
   if (isBuy !== undefined && !rest.length && !stopping.length) return false;
@@ -53,12 +56,12 @@ export function openSweep(kind: SweepKind, scope: SweepScope | null = null) {
   let coins: string[] = [];
   // With a scope there is no checklist: exactly what the filter shows is cancelled, and only its chases stop.
   if (scope) {
-    const any = openOrders.list.some((o) => inSweepScope(scope, o.coin, o.side === 'B')) || chases.list.some((c) => c.state !== 'stopped' && inSweepScope(scope, c.coin, c.isBuy));
+    const any = restingOrders().some((o) => inSweepScope(scope, o.coin, o.side === 'B')) || chases.list.some((c) => c.state !== 'stopped' && inSweepScope(scope, c.coin, c.isBuy));
     if (!any) return void toast.error('nothing to cancel');
   } else {
     const held = kind === 'flatten' ? inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin) : [];
     const running = chases.list.filter((c) => c.state !== 'stopped' && (kind === 'cancel' || !spotName(c.coin))).map((c) => c.coin);
-    const ordered = openOrders.list.map((o) => o.coin).filter((c) => !spotName(c) || (kind === 'cancel' && listed(c)));
+    const ordered = restingOrders().map((o) => o.coin).filter((c) => !spotName(c) || (kind === 'cancel' && listed(c)));
     coins = [...new Set([...held, ...ordered, ...running])];
     if (!coins.length) return void toast.error(`nothing to ${kind}`);
   }
@@ -84,7 +87,7 @@ export async function runSweep() {
   try {
     if (scope) await stopThenCancel((c) => inSweepScope(scope, c), true, scope.isBuy);
     else if (sweep.kind === 'cancel') await stopThenCancel((c) => coins.includes(c), true);
-    else await flattenCoins(coins);
+    else await flattenCoins(coins, restingOrders);
     await Promise.all(waits);
     if (sweep.kind === 'flatten' && waits.length) await warnIfNotFlat(coins);
   } catch (e) {

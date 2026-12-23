@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { agent, companion, DESKTOP_ONLY, handheld, mentoring, pair, retryNow, SESSION_NEEDS, setAutoCompact, setChartSharing, setAdviceNotifications, SETUP_COMMAND, CONNECTOR_SOURCE, CONNECTOR_VERSION, connectorUpdate, updateConnector, signOut, stopAnswers, terminalSessions } from '$lib/agent/agent.svelte';
+  import { agent, companion, mentoring, pair, retryNow, SESSION_NEEDS, setAutoCompact, setChartSharing, setAdviceNotifications, SETUP_COMMAND, CONNECTOR_SOURCE, CONNECTOR_VERSION, connectorUpdate, updateConnector, signOut, stopAnswers, terminalSessions } from '$lib/agent/agent.svelte';
   import { settings, persist } from '$lib/settings/settings.svelte';
   import { ui } from '$lib/ui/state.svelte';
   import { menus } from '$lib/ui/order/Menu.svelte';
@@ -26,7 +26,7 @@
     const picked = load<{ client?: unknown }>('trade-ui:ai-connect', {}).client;
     return copySetup(setupPrompt(typeof picked === 'string' && Object.hasOwn(CLIENTS, picked) ? (picked as Client) : 'claude'), 'prompt');
   }
-  const paired = $derived(!handheld.current && !!agent.address);
+  const paired = $derived(!!agent.address);
   const update = $derived(agent.status === 'live' ? connectorUpdate() : '');
   const stop = () => stopAnswers().catch((err: Error) => (agent.error = `Could not turn off answers: ${err.message}`));
   /** The persistent conversation, only from a getliq that keeps one (0.8.0). */
@@ -95,14 +95,12 @@
 
 {#snippet notices()}
   {#if companion.waiting}<p class="dim" data-testid="ai-permission-hint">Allow access to apps on this device (Chrome/Edge) or local network access (Firefox).</p>{/if}
-  {#if agent.error && !handheld.current}<p class="err" data-testid="ai-error">{agent.error}</p>{/if}
+  {#if agent.error}<p class="err" data-testid="ai-error">{agent.error}</p>{/if}
   {#if agent.error && (agent.status === 'offline' || companion.retryPair)}<button class="open" data-testid="ai-retry" onclick={tap(retryNow)}>Retry</button>{/if}
 {/snippet}
 
 <div class="ai" class:paired data-testid="ai-panel" data-status={agent.status}>
-  {#if handheld.current}
-    <p data-testid="ai-desktop-only">{DESKTOP_ONLY}</p>
-  {:else if agent.address}
+  {#if agent.address}
     <div class="head">
       <span title="Your own AI (Claude Code, Codex or another MCP client) is paired with this browser">AI co-pilot <span class="dim">· MCP</span></span>
       <span class="state" class:live={agent.status === 'live'} data-testid="ai-status">{agent.status === 'live' ? 'Workspace live' : 'reconnecting…'}</span>

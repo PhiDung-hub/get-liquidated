@@ -98,7 +98,7 @@ select { appearance: none; padding-right: 26px; background-image: url("data:imag
 table { width: 100%; border-collapse: collapse; }
 th { color: var(--dim); font-weight: 400; text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--gutter); }
 td { padding: 3px 8px; white-space: nowrap; }
-@media (max-width: 900px) {
+@media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
   :root { --ctl: max(40px, calc(var(--fs) * 2.75)); }
   .ui-tab { min-height: 36px; }
   /* A phone account section's title bar, in the colour of what it holds. The doubled attribute outweighs a component's own h4 rule. */

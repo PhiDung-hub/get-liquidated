@@ -1,3 +1,7 @@
+import { MediaQuery } from 'svelte/reactivity';
+
+/** The phone layout: up to 900px wide, or a phone held sideways, which can be wider. The stylesheets repeat this condition. */
+export const phone = new MediaQuery('(max-width: 900px), (pointer: coarse) and (max-height: 500px)');
 export const isTouch = (): boolean => matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
 
 const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'password', 'tel', 'url', 'range', 'date', 'time']);
@@ -34,6 +38,9 @@ export function tabNavigation(e: KeyboardEvent) {
   tabs[index].click();
 }
 
+/** The open dialog a key belongs to. The annotation chat and chart coach are aria-modal="false" panels beside the page, not over it. */
+export const openDialog = () => document.querySelector('[role=dialog][aria-modal=true]') ?? document.querySelector('[role=dialog]:not([aria-modal=false])');
+
 let pressed: EventTarget[] = [];
 /** Panel buttons blur themselves on click, so Tab from body starts where the last press was (its first part still on the page: a picked menu option is gone). */
 export const notePress = (e: PointerEvent) => (pressed = e.composedPath());
@@ -41,7 +48,7 @@ export const notePress = (e: PointerEvent) => (pressed = e.composedPath());
 /** Tab stays inside an open dialog (its fields, then its buttons) and, in the order panel, moves between its typed fields only. */
 export function tabStops(e: KeyboardEvent) {
   if (e.key !== 'Tab' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-  const dialog = document.querySelector('[role=dialog][aria-modal=true]') ?? document.querySelector('[role=dialog]');
+  const dialog = openDialog() ?? document.activeElement?.closest('[role=dialog]');
   if (dialog) return step(e, [...all(dialog, 'input, select, textarea, a[href]'), ...all(dialog, 'button')]);
   const active = document.activeElement;
   const at = active && active !== document.body ? active : pressed.find((t): t is Element => t instanceof Element && t.isConnected);

@@ -3,6 +3,7 @@ import { untrack } from 'svelte';
 import { agent, noAi, type Mark } from '$lib/agent/agent.svelte';
 import { meta } from '$lib/market/meta.svelte';
 import { settings } from '$lib/settings/settings.svelte';
+import { phone } from '$lib/ui/touch';
 import { fmtPx } from '$lib/util/format';
 import { css, onTheme } from './theme.svelte';
 import { legendBoxes, lineLabels, meets, type Box } from './positionLines.svelte';
@@ -54,7 +55,7 @@ export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getC
   let [base, width] = [0, 0];
   const measure = () => {
     width = el.clientWidth;
-    base = Math.max(28, matchMedia('(max-width: 900px)').matches ? 36 : 0, Math.ceil(parseFloat(getComputedStyle(el).fontSize) * 1.6));
+    base = Math.max(28, phone.current ? 36 : 0, Math.ceil(parseFloat(getComputedStyle(el).fontSize) * 1.6));
   };
   measure();
   const place = (paneH: number) => {

@@ -25,7 +25,7 @@
   import { assetData } from '$lib/account/assetData.svelte';
   import { balanceOf, freeOf, inventory, modeOf, positionOf } from '$lib/account/inventory.svelte';
   import { session, connectWallet, enableTrading, viewAddress } from '$lib/session/session.svelte';
-  import { persist, settings } from '$lib/settings/settings.svelte';
+  import { persist, settings, type Sizing } from '$lib/settings/settings.svelte';
   import { convertSize, estFill, marketBuyPx, midPx, maxSize, refPx, resolveSize, ticketSizing } from '$lib/orders/size';
   import type { Draft } from '$lib/orders/market';
   import { bestPx, limitDraft } from '$lib/orders/limit';
@@ -153,9 +153,12 @@
     capFor = k;
   });
 
+  // A USDC size buys that much at the order's own limit, as on Hyperliquid.
+  const limitPx = $derived((priced && Number(ticket.px)) || undefined);
+  const sizing = (): Sizing => (ticket.unit === 'usd' && limitPx ? { value: ticket.size / limitPx, unit: 'coin', basis: ticket.basis } : ticketSizing());
   // A % of balance must fit at the order's own price: a spot buy's held quote, a limit's price.
   const orderPx = $derived(kind === 'market' ? (spot ? tryOr(() => marketBuyPx(coin), undefined) : undefined) : (kind === 'limit' && Number(ticket.px)) || undefined);
-  const sized = $derived(tryOr<number | null>(() => resolveSize(coin, ticket.isBuy, ticketSizing(), undefined, orderPx), null));
+  const sized = $derived(tryOr<number | null>(() => resolveSize(coin, ticket.isBuy, sizing(), undefined, orderPx), null));
   const sz = $derived(sized ?? 0);
   const maxSz = $derived(tryOr(() => maxSize(coin, ticket.isBuy, ticket.reduceOnly, undefined, orderPx), 0));
   const hint = $derived(
@@ -171,7 +174,7 @@
   const sizeShown = $derived.by(() => {
     if (ticket.unit === unit) return sizeText.trim() && (Number(sizeText) || 0) === ticket.size ? sizeText : ticket.size ? String(ticket.size) : '';
     if (!(sz > 0)) return '';
-    const shown = unit === 'coin' ? sz : tryOr(() => convertSize(coin, sz, 'usd'), 0);
+    const shown = unit === 'coin' ? sz : tryOr(() => convertSize(coin, sz, 'usd', limitPx), 0);
     return shown > 0 ? String(shown) : '';
   });
 
@@ -257,7 +260,7 @@
     const typed = ticket.unit === 'coin' || ticket.unit === 'usd';
     let n = 0;
     try {
-      if (typed && ticket.size > 0) n = ticket.unit === to ? ticket.size : convertSize(coin, ticket.size, to);
+      if (typed && ticket.size > 0) n = ticket.unit === to ? ticket.size : convertSize(coin, ticket.size, to, limitPx);
     } catch (err) {
       // No book or mark to convert at: the number stays in the unit it was typed in rather than turn into a wrong one.
       return void (placing.error = (err as Error).message);
@@ -321,7 +324,7 @@
   /** Coin, side and kind are read once: a market switch during the price lookup must not carry this order onto another coin. Reduce Only and the exits are read after it, so an edit meanwhile sends nothing. */
   async function build(): Promise<() => Promise<void>> {
     const [c, isBuy, k] = [coin, ticket.isBuy, ticket.kind];
-    const size = resolveSize(c, isBuy, ticketSizing(), undefined, orderPx);
+    const size = resolveSize(c, isBuy, sizing(), undefined, orderPx);
     if (ticket.reduceOnly) {
       const maximum = maxSize(c, isBuy);
       if (!(maximum > 0)) {
@@ -611,7 +614,7 @@
     .panel :global(.field) { padding-inline: 6px; }
     .panel :global(.field .label) { min-width: 0; white-space: normal; line-height: 1.1; }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .panel { --ctl: max(40px, calc(var(--fs) * 2.4)); }
     .acct { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
     .acct button { min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

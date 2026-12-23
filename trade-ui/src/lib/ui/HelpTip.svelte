@@ -20,6 +20,7 @@
       const title = native.target.getAttribute('title');
       if (title === '') return;
       native.title = title;
+      if (title === null && native.target === el) delete el.dataset.helpText;
       native.target.setAttribute('title', '');
     });
     const restoreNative = () => {
@@ -46,16 +47,22 @@
         hit.dataset.helpText = hit.getAttribute('title') ?? '';
         hit.removeAttribute('title');
       }
+      updates = new MutationObserver(() => {
+        const own = hit.getAttribute('title');
+        const title = own || (native?.target === hit && native.title);
+        if (title) hit.dataset.helpText = title;
+        if (own) hit.removeAttribute('title');
+        const text = hit.dataset.helpDetail ?? hit.dataset.helpText;
+        if (tip && text) tip.text = text;
+        else tip = null;
+      });
+      updates.observe(hit, { attributes: true, attributeFilter: ['title', 'data-help-detail'] });
       timer = setTimeout(() => {
         const text = hit.dataset.helpDetail ?? hit.dataset.helpText;
         if (!text || !hit.isConnected || document.querySelector('[role=tooltip]:not(.help-tip)')) return;
         const r = hit.getBoundingClientRect();
         tip = { text, x: r.left + r.width / 2, y: r.bottom + 6, above: r.bottom + 120 > innerHeight || !!hit.closest('[role="dialog"]'), emphasizeNumbers: hit.hasAttribute('data-help-numbers') };
         if (tip.above) tip.y = r.top - 6;
-        if (hit.matches(DETAIL)) {
-          updates = new MutationObserver(() => { if (tip) tip.text = hit.dataset.helpDetail ?? ''; });
-          updates.observe(hit, { attributes: true, attributeFilter: ['data-help-detail'] });
-        }
       }, delay);
     };
     const hover = (target: Element | null) => {

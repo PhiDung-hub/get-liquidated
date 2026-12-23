@@ -102,7 +102,7 @@ export function rsi(closes: Num[], n: number): Num[] {
   });
 }
 
-/** 100·(x − lowest low)/(highest high − lowest low) over n bars; null on a flat window, as Pine's ta.stoch. */
+/** 100·(x − lowest low)/(highest high − lowest low) over n bars; null on a window flat but for rounding, as Pine's ta.stoch. */
 export function stoch(xs: Num[], high: Num[], low: Num[], n: number): Num[] {
   return xs.map((x, i) => {
     if (x === null || i < n - 1) return null;
@@ -112,7 +112,7 @@ export function stoch(xs: Num[], high: Num[], low: Num[], n: number): Num[] {
       hh = Math.max(hh, high[j]!);
       ll = Math.min(ll, low[j]!);
     }
-    return hh === ll ? null : (100 * (x - ll)) / (hh - ll);
+    return hh - ll <= 1e-9 * Math.abs(hh) ? null : (100 * (x - ll)) / (hh - ll);
   });
 }
 

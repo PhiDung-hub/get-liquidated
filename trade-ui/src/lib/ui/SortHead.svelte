@@ -13,5 +13,5 @@
 <style>
   .sort { background: none; color: inherit; font: inherit; padding: 0; white-space: nowrap; }
   .sort:hover, .sort.on { color: var(--bright); }
-  @media (max-width: 900px) { .sort { min-height: 32px; } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .sort { min-height: 32px; } }
 </style>

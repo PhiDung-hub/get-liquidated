@@ -373,7 +373,7 @@
     .appearance select { width: 100%; }
     .display-footer { align-items: stretch; flex-direction: column; }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .exec { grid-template-columns: 1fr; }
     label { min-height: 36px; }
     .io textarea { font-size: max(16px, 1em); }

@@ -46,11 +46,14 @@
     tab === 'remove' && strict ? STRICT : max === null ? 'Available to trade not loaded yet.' : n > max ? `More than the max ${fmtUsd(max)}.` : ''
   );
   const liq = $derived.by(() => {
-    if (!p?.liqPx) return null;
+    if (!p) return null;
     const delta = n > 0 ? (tab === 'add' ? n : -n) : 0;
-    const r = maintenance(a, p.positionValue).rate;
+    const { rate, deduction } = maintenance(a, p.positionValue);
+    const s = Math.sign(p.szi);
     // Isolated liq: margin + szi × (px − mark) = |szi| × px × rate − deduction, so each $ moves it by 1 / (|szi| × (side − rate)).
-    return p.liqPx - delta / (Math.abs(p.szi) * (Math.sign(p.szi) - r));
+    const perPx = Math.abs(p.szi) * (s - rate);
+    // HL reports none for a long whose margin covers it (at or below zero here), and removing margin can create one.
+    return (p.liqPx || (s * p.positionValue - p.marginUsed - deduction) / perPx) - delta / perPx;
   });
   const px = (x: number | null) => (x && x > 0 ? fmtPx(x, a.szDecimals) : '—');
   const dist = (x: number | null) => (p && x && x > 0 && p.szi ? `${((Math.abs(x - p.positionValue / Math.abs(p.szi)) / (p.positionValue / Math.abs(p.szi))) * 100).toFixed(2)}%` : '—');
@@ -74,7 +77,7 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" data-sheet aria-label="Adjust Margin" data-testid="margin-adjust-modal">
+<div class="modal" role="dialog" tabindex="-1" data-sheet aria-label="Adjust Margin" data-testid="margin-adjust-modal" {@attach (el) => el.focus()}>
   <button class="x" aria-label="Close" onclick={close}>✕</button>
   <h3 title="Decrease the chance of liquidation by adding margin, or remove excess margin to use elsewhere.">Adjust Margin <span class="dim"><Coin {coin} quote={dexOf(coin) ? quoteOf(coin) : 'USD'} /></span></h3>
   <div class="tabs">
@@ -105,7 +108,7 @@
 <style>
   .scrim { position: fixed; inset: 0; background: #000b; z-index: 20; }
   .modal {
-    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21;
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21; outline: none;
     width: min(440px, calc(100vw - 32px)); padding: 16px; display: flex; flex-direction: column; gap: 10px;
     background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius);
   }

@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { tick } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
+  import { phone } from '../touch';
 
   type Option = { value: string; label: string; testid?: string; description?: string; group?: string; pinned?: boolean; pinDisabled?: boolean };
   let { value, options, onpick, testid, text, align = 'right', ariaLabel, triggerLabel, dropdown = false, onpin, pinHint }: {
@@ -18,7 +18,6 @@
   let root = $state<HTMLDivElement>();
   let list = $state<HTMLUListElement>();
   let trigger = $state<HTMLButtonElement>();
-  const phone = new MediaQuery('(max-width: 900px), (pointer: coarse) and (max-height: 500px)');
   const anchored = $derived(dropdown || phone.current);
   let at = $state({ top: 0, left: 0, maxHeight: 320, maxWidth: 0 });
   const helpId = $props.id();

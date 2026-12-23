@@ -39,7 +39,7 @@
   .pro { display: flex; }
   .pro :global(.menu), .pro :global(.menu > button) { width: 100%; height: 100%; justify-content: center; }
   .pro :global(.menu > button) { gap: 12px; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .tabs:has(.pro.on) { grid-template-columns: repeat(3, auto); }
     .tabs:has(.pro.on) > :global(.ui-tab) { font-size: min(var(--fs), 3.6vw); }
     .pro :global(.menu > button) { gap: 4px; }

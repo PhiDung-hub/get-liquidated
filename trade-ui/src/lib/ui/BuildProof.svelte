@@ -68,5 +68,5 @@
   a, button { background: none; padding: 0; color: inherit; text-decoration: none; }
   a:hover, button:hover:not(:disabled) { color: var(--bright); }
   .bad { color: var(--warn); overflow: hidden; text-overflow: ellipsis; }
-  @media (max-width: 900px) { .hash, .bad { display: none; } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .hash, .bad { display: none; } }
 </style>

@@ -26,9 +26,9 @@ export function midPx(isBuy: boolean): number {
   return roundPx((bbo.bid + bbo.ask) / 2, asset(market.coin), isBuy);
 }
 
-/** Coin to USDC rounds to cents; USDC to coin floors to szDecimals. */
-export function convertSize(coin: string, v: number, to: 'coin' | 'usd'): number {
-  const ref = refPx(coin);
+/** At `px`, the order's own limit, else the live mid. Coin to USDC rounds to cents; USDC to coin floors to szDecimals. */
+export function convertSize(coin: string, v: number, to: 'coin' | 'usd', px?: number): number {
+  const ref = px || refPx(coin);
   return to === 'usd' ? Number((v * ref).toFixed(2)) : roundSz(v / ref, asset(coin).szDecimals);
 }
 

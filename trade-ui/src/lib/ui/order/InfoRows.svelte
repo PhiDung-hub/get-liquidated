@@ -58,7 +58,7 @@
   .row { display: flex; justify-content: space-between; gap: 8px; line-height: calc(var(--fs) * 1.25); }
   .v { color: var(--bright); text-align: right; }
   .short { display: none; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .full { display: none; }
     .short { display: inline; white-space: nowrap; }
   }

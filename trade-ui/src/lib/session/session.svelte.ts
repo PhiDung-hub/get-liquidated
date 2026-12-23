@@ -1,3 +1,4 @@
+import { createSubscriber } from 'svelte/reactivity';
 import { discoverWallets, selectedWallet, parseAccounts, walletChoices, wallets } from './wallet.svelte';
 import { ENDPOINTS, net, type Network } from '$lib/transport/network';
 import { inventory } from '$lib/account/inventory.svelte';
@@ -43,6 +44,16 @@ const storedAgent = (master: string, n?: Network) => load<StoredAgent | null>(st
 const linkedKey = (n: Network) => `trade-ui:linked:${n}`;
 const ADDR = /^0x[0-9a-f]{40}$/;
 export const viewAddress = () => session.master ?? session.watch;
+const hourly = createSubscriber((update) => {
+  const timer = setInterval(update, 3_600_000);
+  return () => clearInterval(timer);
+});
+/** Whole days left on the trading key, kept current in a tab left open for days. */
+export function agentDays(): number | null {
+  hourly();
+  const until = session.agent?.validUntil;
+  return until ? Math.max(0, Math.floor((until - Date.now()) / 86_400_000)) : null;
+}
 
 export type Account = { address: string; label: string };
 type SavedAccounts = { active?: unknown; list?: unknown };

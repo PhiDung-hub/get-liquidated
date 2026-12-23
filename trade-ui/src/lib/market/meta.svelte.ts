@@ -155,12 +155,37 @@ export function restoreMeta() {
   publish();
 }
 
+/** The saved spot list, whatever its age, so a spot page opens on its pair; loadSpot brings its prices and the list to sign from. */
+export function restoreSpot() {
+  try {
+    const c = load<{ v?: any } | null>(`trade-ui:spotList:${net.current}`, null);
+    if (!c?.v) return;
+    spot = spotAssets(c.v[0]);
+    stale.spot = true;
+    publish();
+  } catch (e) {
+    console.warn('cached spot list dropped', e);
+  }
+}
+
 /** Ends a warm load's skip, true when it had one: the lists are then read like a cold load's. */
 export function relist(): boolean {
   const was = warm;
   warm = false;
   return was;
 }
+
+let askedAt = 0;
+/** True, at most once per FRESH_MS, when the loaded perp and HIP-3 lists are due another read: over FRESH_MS old, or `missing` a market. */
+export function listsOld(missing = false): boolean {
+  if (!meta.loaded || meta.hip3 === 'loading' || recent(askedAt)) return false;
+  if (!missing && recent(stored.mainAt) && recent(stored.hip3At)) return false;
+  askedAt = Date.now();
+  return true;
+}
+
+/** A perp listed since the lists were read: on the main dex, or on a HIP-3 dex they hold. Dexes left out on purpose, spot pairs and HL's '#N' coins are not. */
+export const newPerp = (coin: string) => !meta.byName.has(coin) && (/^\w+$/.test(coin) || meta.dexes.some((d) => d.name === dexOf(coin)));
 
 export async function loadMeta() {
   if (warm) return;
@@ -203,7 +228,7 @@ function hip3Assets(dexes: unknown[], metas: any[]) {
 export const read = (payload: object, limits = 4): Promise<any> =>
   info(payload, 10_000).catch((e) => (rateLimited(e) && limits ? read(payload, limits - 1) : Promise.reject(e)));
 
-/** HIP-3 dexes load beside the main list; a failure leaves the main markets as they are and turns HIP-3 off, unless a list is already loaded and the new one never arrived. */
+/** HIP-3 dexes load beside the main list; a failure leaves the main markets as they are and turns HIP-3 off, unless a list was already read this session or, for the saved one, the new one never arrived. */
 export async function loadHip3() {
   if (warm) return;
   try {
@@ -217,7 +242,7 @@ export async function loadHip3() {
     meta.hip3 = 'on';
     stash({ dexes, metas, hip3At: Date.now() });
   } catch (e) {
-    if (hip3.length && e instanceof TransportError) throw e;
+    if (hip3.length && (!stale.hip3 || e instanceof TransportError)) throw e;
     [hip3, meta.dexes, stale.hip3] = [[], [], false];
     publish();
     meta.hip3 = 'off';

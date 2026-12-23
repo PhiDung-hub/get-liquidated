@@ -56,7 +56,12 @@
   // A modify rests the order under a new oid and keeps its cloid.
   const foldKey = (o: OpenOrder) => o.cloid ?? o.oid;
   folds.offer(() => list.map(foldKey));
-  const chaseList = $derived(chases.list.filter(matches).reverse());
+  // Of the finished ones only the last to finish: the rest would push the orders out of view.
+  const chaseList = $derived.by(() => {
+    const newest = chases.list.filter(matches).reverse();
+    const done = newest.filter((c) => c.ended).sort((a, b) => b.ended! - a.ended!)[0];
+    return newest.filter((c) => c.state !== 'stopped' || c === done);
+  });
   const act = (f: () => Promise<unknown>) => (e: MouseEvent) => {
     (e.currentTarget as HTMLElement).blur();
     f().catch((err) => toast.error(err?.message || 'failed'));

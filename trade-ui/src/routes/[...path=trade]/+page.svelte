@@ -5,21 +5,22 @@
   import { onMount, untrack, type Component } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
-  import { dexOf, isSpot, listed, loadHip3, loadMeta, loadSpot, meta, nameOf, relist, restoreMeta, spotOld, spotStale } from '$lib/market/meta.svelte';
+  import { dexOf, isSpot, listed, listsOld, loadHip3, loadMeta, loadSpot, meta, nameOf, newPerp, relist, restoreMeta, spotOld, spotStale } from '$lib/market/meta.svelte';
   import { startMarketFeeds } from '$lib/market/watch.svelte';
   import { startAccountFeeds } from '$lib/account/watch.svelte';
   import { inventory } from '$lib/account/inventory.svelte';
   import { openOrders } from '$lib/account/orders.svelte';
   import { initSession, session, startRecheck, viewAddress } from '$lib/session/session.svelte';
   import { takeLinkFragment } from '$lib/session/link';
-  import { address, market, readCoin, restoreCoin, startCoin } from '$lib/market/market.svelte';
+  import { address, keepUrl, market, readCoin, restoreCoin, startCoin } from '$lib/market/market.svelte';
   import { topChips } from '$lib/market/views.svelte';
   import { fmtPx } from '$lib/util/format';
   import { chases } from '$lib/orders/chase.svelte';
+  import { sweep } from '$lib/orders/sweep.svelte';
+  import { closing } from '$lib/orders/ticket.svelte';
   import { BOOK_MIN, DEFAULTS, PANEL_MIN, persist, settings, type Layout, type PhoneTab } from '$lib/settings/settings.svelte';
   import { toast } from '$lib/ui/toast.svelte';
   import { modal, ui } from '$lib/ui/state.svelte';
-  import { cards } from '$lib/ui/tables.svelte';
   import { applyDisplay } from '$lib/ui/display.svelte';
   import TopBar from '$lib/ui/TopBar.svelte';
   import QuickMarkets from '$lib/ui/QuickMarkets.svelte';
@@ -55,7 +56,9 @@
   import Divider from '$lib/ui/Divider.svelte';
   import ZenStrip from '$lib/ui/ZenStrip.svelte';
   import { inZen, setZen } from '$lib/ui/zen';
-  import { notePress, tabStops } from '$lib/ui/touch';
+  import { isTouch, notePress, phone, tabStops } from '$lib/ui/touch';
+  import { accountList } from '$lib/ui/AccountSwitch.svelte';
+  import { lineLabels } from '$lib/ui/chart/positionLines.svelte';
   import { startExtremes } from '$lib/ui/chart/extremes.svelte';
   import { noAi, startAgent } from '$lib/agent/agent.svelte';
 
@@ -96,6 +99,20 @@
   if (browser) startCoin();
   const report = (error: string | undefined) => { if (error) toast.error(error); };
   const followUrl = () => report(readCoin());
+  /** Closes the sheet on top; a dialog whose send is out stays. */
+  function closeSheet() {
+    if (!ui.overlay) return (lineLabels.open = ''), accountList.close?.();
+    if (!closing.n && !sweep.busy) ui.overlay = null;
+  }
+  let undo: ReturnType<typeof setTimeout> | undefined;
+  /** On a phone Back closes the open sheet and forward() returns to the market's own entry, so the typed order stays. Then its popstate, or the timer if nothing was ahead, puts the market on screen back in the URL: any other one would be switched to at the next Back. */
+  function onHistory() {
+    if (undo) return clearTimeout(undo), (undo = undefined), keepUrl();
+    if (!isTouch() || !(ui.overlay || lineLabels.open || accountList.close)) return followUrl();
+    closeSheet();
+    history.forward();
+    undo = setTimeout(() => ((undo = undefined), keepUrl()), 300);
+  }
 
   let retry: ReturnType<typeof setTimeout> | undefined;
   const listMarkets = (tries = 0): Promise<unknown> =>
@@ -104,6 +121,7 @@
       .catch((e) => {
         if (!tries && !rateLimited(e)) toast.error(`market list failed: ${e.message} (retrying)`);
         else console.warn(`market list retry ${tries} failed`, e);
+        clearTimeout(retry);
         retry = setTimeout(() => listMarkets(tries + 1), Math.min(60_000, 5_000 * 2 ** tries));
       });
   let spotRetry: ReturnType<typeof setTimeout> | undefined;
@@ -122,9 +140,12 @@
       .catch((e) => {
         if (!tries && !rateLimited(e)) toast.error(`${meta.hip3 === 'off' ? 'HIP-3 markets off' : 'HIP-3 list not updated'}: ${e.message}`);
         else console.warn(`HIP-3 list retry ${tries} failed`, e);
+        clearTimeout(hip3Retry);
         hip3Retry = setTimeout(() => listHip3(tries + 1), Math.min(60_000, 5_000 * 2 ** tries));
       })
       .finally(() => report(restoreCoin('hip3')));
+
+  const listPerps = () => (relist(), listMarkets(), listHip3());
 
   /** The on-screen keyboard's height: --kb lifts the phone's dialogs and Place clear of it, less --below, what sits under the order form's scroller. */
   function trackKeyboard() {
@@ -177,7 +198,7 @@
       }
       if (!noAi()) import('$lib/ui/ai/ChartCoach.svelte').catch(() => {});
     }, 3000);
-    const noPinch = (e: Event) => { if (cards.current) e.preventDefault(); };
+    const noPinch = (e: Event) => { if (phone.current) e.preventDefault(); };
     document.addEventListener('gesturestart', noPinch);
     const guard = (e: BeforeUnloadEvent) => chases.list.some((c) => c.state !== 'stopped') && e.preventDefault();
     addEventListener('beforeunload', guard);
@@ -189,6 +210,7 @@
       clearTimeout(retry);
       clearTimeout(spotRetry);
       clearTimeout(hip3Retry);
+      clearTimeout(undo);
       removeEventListener('beforeunload', guard);
       document.removeEventListener('gesturestart', noPinch);
       stops.forEach((stop) => stop());
@@ -247,16 +269,21 @@
 
   // A warm load shows its cached lists without reading them; a tab that can trade reads them, as an order is signed only from a list read this session.
   $effect(() => {
-    if (accountFirst && session.agent && session.holdsSigner && socket.state === 'open' && relist()) untrack(() => (listMarkets(), listHip3()));
+    if (accountFirst && session.agent && session.holdsSigner && socket.state === 'open' && relist()) untrack(listPerps);
   });
   $effect(() => {
     if (accountFirst && session.agent && session.holdsSigner && socket.state === 'open' && spotStale()) untrack(() => listSpot(true));
   });
   $effect(() => {
-    if ((ui.overlay === 'picker' || ui.overlay === 'compare') && spotOld()) untrack(() => listSpot(true));
+    if (ui.overlay !== 'picker' && ui.overlay !== 'compare') return;
+    if (spotOld()) untrack(() => listSpot(true));
+    if (listsOld()) untrack(listPerps);
+  });
+  // A coin can be listed while the tab is open: held or ordered elsewhere, it could not be closed or cancelled here.
+  $effect(() => {
+    if ([...inventory.positions, ...openOrders.list].some((x) => newPerp(x.coin)) && listsOld(true)) untrack(listPerps);
   });
 
-  const phone = new MediaQuery('max-width: 900px');
   const zen = $derived(inZen());
   const dex = $derived(dexOf(market.coin));
   const banner = $derived(!zen && !!dex && !settings.dismissedDexes.includes(dex));
@@ -385,7 +412,7 @@
 
 <svelte:head><title>{tabPrice ? `${tabPrice} | ` : ''}{tabTicker} | Get Liquidated</title></svelte:head>
 
-<svelte:window onpopstate={followUrl} onhashchange={takeLink} onkeydown={tabStops} onpointerdowncapture={notePress} bind:innerHeight={vh} />
+<svelte:window onpopstate={onHistory} onhashchange={takeLink} onkeydown={tabStops} onpointerdowncapture={notePress} bind:innerHeight={vh} />
 
 {#snippet hip3Notice()}
   {#if banner}
@@ -459,7 +486,7 @@
         </div></div>
         <div class="account-summary" class:minimized={tall && settings.display.minimized.account} hidden={settings.display.minimized.trade && !tall}>
           {#if tall}<button class="account-heading" data-testid="minimize-account" aria-expanded={!settings.display.minimized.account} onclick={() => { settings.display.minimized.account = !settings.display.minimized.account; persist(); }}><span>Account</span><span>{settings.display.minimized.account ? '+' : '−'}</span></button>{:else}<div class="account-heading">Account</div>{/if}
-          <div class="summary-body" hidden={tall && settings.display.minimized.account} {@attach fitSummary}><Account />{#if viewAddress() && (cards.current || isSpot(market.coin))}<Positions totalsOnly />{/if}</div>
+          <div class="summary-body" hidden={tall && settings.display.minimized.account} {@attach fitSummary}><Account />{#if viewAddress() && isSpot(market.coin)}<Positions totalsOnly />{/if}</div>
         </div>
         {#if !tall && !min.trade}<Divider axis="y" label="Resize trade and account" value={lay.sidebarTrade} style="top: {sidebarTradeH - 3}px; right: 0" start={begin} move={(d) => resize({ sidebarTrade: from.sidebarTrade + d })} end={persist} reset={() => reset('sidebarTrade')} />{/if}
       </section>
@@ -523,7 +550,7 @@
   }
   .app.banner { grid-template-rows: auto auto 1fr auto; }
   /* The prerendered page holds the desktop grid; a phone swaps it for its own layout once the app starts. */
-  @media (max-width: 900px) { .app[inert] > main, .app[inert] > :global(footer) { visibility: hidden; } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .app[inert] > main, .app[inert] > :global(footer) { visibility: hidden; } }
   .hip3 { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 0; padding: 3px 12px; border-bottom: 1px solid var(--line); color: var(--warn); font-size: max(8px, calc(var(--fs) * 0.917)); }
   .hip3 button { background: none; color: var(--dim); padding: 0 4px; }
   section { background: var(--panel); min-width: 0; min-height: 0; overflow: auto; }
@@ -556,13 +583,13 @@
   .side-tabs { display: flex; position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); }
   .side-tabs button { padding: 5px 8px; }
   .segments button { flex: 1; }
-  @media (max-width: 900px) { .app { height: 100dvh; padding-bottom: 0; } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .app { height: 100dvh; padding-bottom: 0; } }
   @media (max-height: 500px) { :global(html[data-keyboard]) .topbar { height: 0; overflow: hidden; visibility: hidden; } }
   .phone { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; background: var(--gutter); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     :global(html) { touch-action: pan-x pan-y; }
-    .phone, .trade-body { scroll-padding-bottom: calc(var(--ctl) + 20px + max(0px, var(--kb, 0px) - var(--below, 0px))); scrollbar-width: none; }
-    .phone::-webkit-scrollbar, .trade-body::-webkit-scrollbar { display: none; }
+    .phone { scroll-padding-bottom: calc(var(--ctl) + 20px + max(0px, var(--kb, 0px) - var(--below, 0px))); scrollbar-width: none; }
+    .phone::-webkit-scrollbar { display: none; }
   }
   .market { position: relative; flex: 0 0 clamp(300px, 62%, 600px); min-height: 0; display: flex; flex-direction: column; overflow: visible; }
   .market.full { flex: 1 1 0; }

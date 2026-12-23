@@ -92,7 +92,7 @@ function cancelLast() {
 
 async function cancelSide(isBuy: boolean) {
   const here = coin();
-  if (!(await stopThenCancel((c) => c === here, false, isBuy, true))) toast.error(`no ${isBuy ? 'buy' : 'sell'} orders on ${here}`, sideOf(isBuy));
+  if (!(await stopThenCancel((c) => c === here, false, isBuy))) toast.error(`no ${isBuy ? 'buy' : 'sell'} orders on ${here}`, sideOf(isBuy));
 }
 
 function closeLimit(held?: number) {
@@ -142,7 +142,7 @@ export const HANDLERS: Record<ActionId, (held?: number) => unknown> = {
   },
   cancelMarket: () => {
     const here = coin();
-    return stopThenCancel((c) => c === here, false, undefined, true);
+    return stopThenCancel((c) => c === here, false);
   },
   cancelBuys: () => cancelSide(true),
   cancelSells: () => cancelSide(false),

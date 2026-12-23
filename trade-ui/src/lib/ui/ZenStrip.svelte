@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { MediaQuery } from 'svelte/reactivity';
   import { market } from '$lib/market/market.svelte';
   import { isSpot, meta, quoteOf } from '$lib/market/meta.svelte';
   import { liqDist, positionOf } from '$lib/account/inventory.svelte';
@@ -9,6 +8,7 @@
   import { fmtIn, fmtPct, fmtPx, fmtSz, fmtUsd } from '$lib/util/format';
   import { settings } from '$lib/settings/settings.svelte';
   import { ui } from './state.svelte';
+  import { phone } from './touch';
   import { toggleZenPart } from './zen';
   import Coin from './Coin.svelte';
   import FundingRate from './FundingRate.svelte';
@@ -22,7 +22,6 @@
   const pos = $derived(positionOf(market.coin));
   const tap = (f: () => void) => (e: MouseEvent) => ((e.currentTarget as HTMLElement).blur(), f());
   const PARTS = [['order', 'Order', 'Ord'], ['positions', 'Positions', 'Pos'], ['book', 'Book', 'Book']] as const;
-  const phone = new MediaQuery('max-width: 900px');
 </script>
 
 <div class="zen" data-testid="zen-strip">
@@ -71,7 +70,7 @@
   .sock { color: var(--warn); }
   i { display: inline-block; width: 7px; height: 7px; border-radius: var(--radius); background: var(--sell); margin-right: 5px; }
   i.ok { background: var(--buy); }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .line { gap: 2px 4px; padding: 2px 8px; }
     .market-stats { order: 1; flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: 2px 8px; padding-bottom: 2px; }
     button { padding: 2px 4px; }

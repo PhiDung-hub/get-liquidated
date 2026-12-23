@@ -294,7 +294,9 @@ export class Socket {
     this.unanswered.clear();
     if (this.everOpened) this.reconnects++;
     this.everOpened = true;
-    for (const e of this.subs.values()) {
+    // HL answers in turn, so the 100 KB frame of every market's prices goes behind the book and the account.
+    const big = (e: { sub: Sub }) => Number(e.sub.type === 'allDexsAssetCtxs');
+    for (const e of [...this.subs.values()].sort((a, b) => big(a) - big(b))) {
       e.unacked = true;
       this.send({ method: 'subscribe', subscription: e.sub });
     }
@@ -340,10 +342,12 @@ export class Socket {
       e.unacked = false;
       e.fails.forEach((f) => f());
     }
-    if (this.openedAt && performance.now() - this.openedAt >= STABLE_MS) this.backoff = RECONNECT_MIN_MS;
+    const stable = this.openedAt > 0 && performance.now() - this.openedAt >= STABLE_MS;
     this.openedAt = 0;
+    if (stable) this.backoff = RECONNECT_MIN_MS;
     if (!this.wanted) return;
-    // HL allows 30 new connections/min: attempts are at least 2s apart, and the delay only resets after a connection stayed open 10s.
+    // HL allows 30 new connections/min: one that stayed open 10 s is replaced at once, any other after 2 s, doubling. Offline, a first try would only fail and its wait outlast the outage.
+    if (stable && navigator.onLine) return this.again(0);
     this.again(this.backoff);
     this.backoff = Math.min(this.backoff * 2, 15_000);
   }

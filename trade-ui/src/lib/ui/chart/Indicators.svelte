@@ -139,7 +139,7 @@
   .none { margin: 12px 16px; color: var(--dim); }
   footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: max(8px, calc(var(--fs) * 0.857)); }
   footer button { padding: 2px 6px; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .dialog { inset: auto 0 0; width: 100%; max-height: min(80vh, calc(100dvh - env(safe-area-inset-top))); padding-bottom: env(safe-area-inset-bottom); transform: none; border-width: 1px 0 0; border-radius: var(--radius) var(--radius) 0 0; }
     input { font-size: 16px; }
     .row button { min-height: 44px; }

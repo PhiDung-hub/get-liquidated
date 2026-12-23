@@ -23,5 +23,5 @@
 <style>
   th { position: sticky; top: 0; background: var(--panel); }
   th:not(:first-child), td:not(:first-child) { text-align: right; }
-  @media (max-width: 900px) { table { font-size: max(8px, calc(var(--fs) * 0.833)); } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { table { font-size: max(8px, calc(var(--fs) * 0.833)); } }
 </style>

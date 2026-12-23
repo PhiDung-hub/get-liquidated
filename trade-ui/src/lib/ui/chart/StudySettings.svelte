@@ -154,7 +154,7 @@
   footer span { flex: 1; }
   footer button { padding: 4px 12px; }
   .ok { background: var(--accent); color: var(--panel); border-color: var(--accent); }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .dialog { inset: auto 0 0; width: 100%; max-height: min(85vh, calc(100dvh - env(safe-area-inset-top))); padding-bottom: env(safe-area-inset-bottom); transform: none; border-width: 1px 0 0; border-radius: var(--radius) var(--radius) 0 0; }
     .field { min-height: 44px; }
     .field > input[type='number'], .field > select, .style select { font-size: 16px; min-height: 40px; }

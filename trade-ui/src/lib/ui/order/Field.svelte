@@ -40,7 +40,7 @@
 </script>
 
 <label class="ui-field field" class:readonly>
-  <span class="label" class:tight data-short={short} {@attach short && fitLabel}>{label}</span>
+  <span class="label" class:tight={tight && !!short} data-short={short} {@attach short && fitLabel}>{label}</span>
   {#if readonly}
     <span class="value" data-testid={testid} aria-label={ariaLabel ?? label}>{value}</span>
   {:else}
@@ -55,7 +55,7 @@
   input, .value { flex: 1; min-width: 0; text-align: right; color: var(--bright); font-variant-numeric: tabular-nums; }
   input { height: 100%; padding: 0; background: none; border: 0; border-radius: 0; outline: none; caret-color: var(--bright); }
   .suffix { display: inline-flex; align-items: center; align-self: stretch; color: var(--bright); white-space: nowrap; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .field { padding: 0 6px; }
     .label { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .label.tight { position: relative; color: transparent; }

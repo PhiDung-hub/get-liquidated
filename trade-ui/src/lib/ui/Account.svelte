@@ -1,16 +1,14 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
   import { inventory, summary, usdValue } from '$lib/account/inventory.svelte';
   import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
-  import { session, viewAddress } from '$lib/session/session.svelte';
+  import { agentDays, session, viewAddress } from '$lib/session/session.svelte';
   import { fees } from '$lib/account/fees.svelte';
   import { fmtNum, fmtUsd } from '$lib/util/format';
   import Coin from './Coin.svelte';
   import IdleYield from './IdleYield.svelte';
+  import { phone } from './touch';
 
-  const DAY = 86_400_000;
-  const phone = new MediaQuery('max-width: 900px');
   const loaded = $derived(inventory.loaded);
   const s = $derived(summary());
   const pct = (n: number) => (loaded && Number.isFinite(n) ? `${fmtNum(n * 100, 2)}%` : '—');
@@ -55,7 +53,7 @@
     const ratio = r.id === 'inv-ratio' ? s.ratio : r.id === 'inv-borrow' ? s.borrow : NaN;
     return Number.isFinite(ratio) ? ratio >= 1 ? 'sell' : ratio >= 0.8 ? 'warn' : ratio > 0 ? 'accent' : '' : '';
   }
-  const agentDays = $derived(session.agent?.validUntil ? (session.agent.validUntil - Date.now()) / DAY : null);
+  const keyDays = $derived(agentDays());
   const balances = $derived(inventory.balances.filter((b) => Math.abs(usdValue(b)) >= 0.1));
 
   const opening = (o: OpenOrder) => !o.reduceOnly && !o.isTrigger;
@@ -98,7 +96,7 @@
       <section class="wide group" aria-label="Trading">
         <h4 data-tone="access">Trading</h4>
         <span class="dim">Agent</span>
-        <span class="v" class:warn={agentDays !== null && agentDays < 7}>{agentDays === null ? '—' : `${Math.floor(agentDays)}d left`}</span>
+        <span class="v" class:warn={keyDays !== null && keyDays < 7}>{keyDays === null ? '—' : `${keyDays}d left`}</span>
         <span class="dim">Mode</span><span class="v">{inventory.abstraction || '—'}</span>
         <span class="dim">Orders</span><span class="v" class:warn={openOrders.list.length >= 900}>{openOrders.list.length} / 1000</span>
         <abbr class="dim" title={feeTitle}>Fees</abbr><span class="v" data-testid="inv-fees" data-help title="Perps taker / maker after staking and referral discounts. Staked HYPE is the fee-attributed amount, including confirmed staking links.">{feeTier}</span>
@@ -180,7 +178,7 @@
   th:first-child, td:first-child { width: 100%; min-width: 5ch; max-width: 0; padding-left: 0; overflow: hidden; text-overflow: ellipsis; }
   th:not(:first-child), td:not(:first-child) { text-align: right; }
   .balances th:not(:first-child), .balances td:not(:first-child) { padding-left: 5px; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .account-block { padding: 0; border-top-width: .5px; }
     .account-block > h4:first-child { display: none; }
     .account-block > p { padding: 8px; }

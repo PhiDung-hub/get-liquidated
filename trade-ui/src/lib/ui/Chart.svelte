@@ -7,7 +7,7 @@
 <script lang="ts">
   import { flushSync, onMount, tick, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { createChart, CandlestickSeries, CrosshairMode, HistogramSeries, PriceScaleMode, TickMarkType, type AutoscaleInfo, type Time, type IChartApi, type IPriceScaleApi, type ISeriesApi, type Logical, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
+  import { createChartEx, CandlestickSeries, CrosshairMode, HistogramSeries, PriceScaleMode, TickMarkType, type AutoscaleInfo, type Time, type IChartApi, type IPriceScaleApi, type ISeriesApi, type Logical, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
   import { positionOf } from '$lib/account/inventory.svelte';
   import Coin from './Coin.svelte';
   import MarketPicker from './MarketPicker.svelte';
@@ -20,10 +20,11 @@
   import { settings, persist } from '$lib/settings/settings.svelte';
   import { fmtCompact, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
   import { toast } from './toast.svelte';
+  import { phone as narrow } from './touch';
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
   import { modal, openSettings, ui } from './state.svelte';
   import { chartFont } from './display.svelte';
-  import Menu from './order/Menu.svelte';
+  import Menu, { menus } from './order/Menu.svelte';
   import { cancelLine, closeLine, lineLabels, positionLines, signed, toggleGroup } from './chart/positionLines.svelte';
   import { bindingsFor, keyLabel, type ActionId } from '$lib/hotkeys/keymap';
   import ZenToggle from './ZenToggle.svelte';
@@ -33,7 +34,7 @@
   import { timeToLogical } from './chart/geometry';
   import GoTo from './chart/GoTo.svelte';
   import Toasts from './Toasts.svelte';
-  import { RANGES, rangeInterval, reachInterval, today, zoned } from './chart/ranges';
+  import { RANGES, ZonedScale, rangeInterval, reachInterval, today, zoned } from './chart/ranges';
   import { compareLines, compareView, compared, leftWidth, toggleCompare } from './chart/compare.svelte';
   import { aiMarks, aiView } from './chart/aiMarks.svelte';
   import { agent, annotationChat, askBlocked, noAi, type Selection } from '$lib/agent/agent.svelte';
@@ -157,6 +158,7 @@
     return () => document.removeEventListener('fullscreenchange', changed);
   });
   let chart = $state<IChartApi>();
+  const timeAxis = new ZonedScale();
   let chartWidth = $state(0);
   let copilotButtonWidth = $state<number>();
   const DOCK = 'trade-ui:copilot-size';
@@ -176,27 +178,26 @@
     if (grip) saveDock(dock);
     grip = null;
   }
-  const mobileIv = new MediaQuery('(max-width: 900px), (pointer: coarse) and (max-height: 500px)');
   const unfolded = new MediaQuery('(min-width: 600px) and (min-height: 600px)');
-  const canCompare = $derived(!mobileIv.current || unfolded.current);
+  const canCompare = $derived(!narrow.current || unfolded.current);
   $effect(() => {
     if (!canCompare && ui.overlay === 'compare') ui.overlay = null;
   });
-  const pinnedIntervals = $derived(mobileIv.current ? settings.chart.pinnedIntervals : settings.chart.desktopPinnedIntervals);
+  const pinnedIntervals = $derived(narrow.current ? settings.chart.pinnedIntervals : settings.chart.desktopPinnedIntervals);
   let pinCapacity = $state(0);
   let candles: ISeriesApi<'Candlestick'>;
   const chooseInterval = (interval: Interval) => { settings.chart.interval = interval; persist(); };
   const pinInterval = (interval: Interval) => {
     const pins = pinnedIntervals;
-    if (mobileIv.current && !pins.includes(interval) && pins.length >= 9) return void toast.info('Unpin a timeframe before adding another (maximum 9).');
+    if (narrow.current && !pins.includes(interval) && pins.length >= 9) return void toast.info('Unpin a timeframe before adding another (maximum 9).');
     const next = ALL_INTERVALS.filter((i) => i === interval ? !pins.includes(i) : pins.includes(i));
-    if (mobileIv.current) settings.chart.pinnedIntervals = next;
+    if (narrow.current) settings.chart.pinnedIntervals = next;
     else settings.chart.desktopPinnedIntervals = next;
     persist();
   };
   const inlineIv = $derived(pinnedIntervals.slice(0, pinCapacity).includes(settings.chart.interval));
   function fitPinnedIntervals(toolbar: HTMLDivElement) {
-    void [pinnedIntervals, settings.chart.interval, mobileIv.current, compact, fullscreen, showZen];
+    void [pinnedIntervals, settings.chart.interval, narrow.current, compact, fullscreen, showZen];
     const measure = () => {
       const style = getComputedStyle(toolbar), gap = parseFloat(style.columnGap) || 0;
       const children = [...toolbar.children] as HTMLElement[];
@@ -301,7 +302,6 @@
   let applied = $state({ mode: '', invert: false });
   let legend = $state<{ bar: Bar; vals: Record<string, string>; cols: Record<string, string>; focused: boolean }>();
   const loadCoach = () => import('./ai/ChartCoach.svelte').then((m) => m.default).catch(() => { coach.open = false; toast.error('Chart coach could not load. Reload the page and try again.'); return null; });
-  const narrow = new MediaQuery('max-width: 900px');
   const showZen = $derived(!narrow.current && fullscreen);
   // The top bar's three widths, by the plot's own width (a desktop chart column can be narrow too) less the view controls.
   const compact = $derived(chartWidth > 0 && chartWidth < 560);
@@ -390,7 +390,7 @@
   $effect(() => {
     if (!chartWidth) untrack(() => (lineLabels.open = ''));
   });
-  let legendOpen = $state(typeof matchMedia === 'undefined' || !matchMedia('(max-width: 900px)').matches);
+  let legendOpen = $state(!narrow.current);
   let studyActions = $state<string | null>(null);
   // Rows past the price pane would cover the volume and pane legends, so they fold into the ▾ +N count, as Hyperliquid's legend does.
   let legendBox = $state<HTMLElement>();
@@ -735,9 +735,9 @@
     }
     el.dataset.flowDraws = String(Number(el.dataset.flowDraws ?? 0) + 1);
     merged = withHistory(flow.now, flow.hist);
-    const from = bars[0]?.time ?? Infinity;
-    if (cvd) drawFlowStudy(cvd, merged.cvd, from);
-    if (oid) drawFlowStudy(oid, merged.oid, from, (v) => (v < 0 ? sell : buy));
+    const at = new Set(barTimes());
+    if (cvd) drawFlowStudy(cvd, merged.cvd, at);
+    if (oid) drawFlowStudy(oid, merged.oid, at, (v) => (v < 0 ? sell : buy));
     cvdBars = cvd ? merged.cvd.length : 0;
     oidBars = oid ? merged.oid.length : 0;
     readRanges();
@@ -776,13 +776,13 @@
     [volUp, volDown] = volColours();
     buy = css('--buy');
     sell = css('--sell');
-    const c = createChart(el, {
+    const c = createChartEx<Time, ZonedScale>(el, timeAxis, {
       autoSize: true,
       layout: { fontSize: chartFont() },
       timeScale: { timeVisible: true, rightOffset: rightGap(), minBarSpacing: 0.2 },
       rightPriceScale: { entireTextOnly: true },
       crosshair: { mode: CrosshairMode.Normal }
-    });
+    }) as IChartApi;
     c.applyOptions(chartColours());
     crosshair = CrosshairMode[c.options().crosshair.mode];
     candles = c.addSeries(CandlestickSeries, { ...candleColours(), borderVisible: false });
@@ -955,6 +955,15 @@
         return (type === TickMarkType.TimeWithSeconds ? formats.seconds : formats.clock).format(at);
       } }
     });
+    if (!chart || timeAxis.zone === barZone) return;
+    timeAxis.setZone(barZone);
+    // lightweight-charts keeps the day marks of times it already holds, so a point before them all comes and goes.
+    untrack(() => {
+      const shown = bars.map(toCandle);
+      if (!shown.length) return;
+      candles.setData([{ time: 0 as UTCTimestamp }, ...shown]);
+      candles.setData(shown);
+    });
   });
 
   $effect(() => {
@@ -1048,11 +1057,12 @@
         retrying = false;
         exhausted ||= feed.exhausted;
         if (!snap.length) return void ((loaded = true), (goal = null), (empty = !bars.length));
-        format(snap[snap.length - 1].close);
         candles.setData(snap.map(toCandle));
         volume.setData(snap.map(toVol));
         bars = snap;
         loaded = true;
+        // After the data: with the pointer on the chart, lightweight-charts throws "Value is null" when setData moves the bars of a line just restyled.
+        format(snap[snap.length - 1].close);
         draw();
         drawFlowSoon();
         reveal();
@@ -1113,7 +1123,7 @@
         const from = Math.max(0, beginning);
         const end = timeToLogical(barTimes(), goal.to, MS[interval]);
         const span = interval === '1M' ? end - beginning : (goal.to - goal.from) / MS[interval];
-        const to = Math.max(from + span, end);
+        const to = beginning < 0 && end >= bars.length - 1 ? Math.min(end, bars.length * 1.03) : Math.max(from + span, end);
         goal = null;
         c.priceScale('right').setAutoScale(true);
         c.timeScale().setVisibleLogicalRange({ from, to });
@@ -1127,6 +1137,7 @@
         }
         // Before the candle, so the studies are drawn before the chart's own frame and share its paint.
         drawSoon();
+        if (b.time !== bars.at(-1)?.time) drawFlowSoon();
         candles.update(toCandle(b));
         volume.update(toVol(b));
         addBar(b);
@@ -1210,8 +1221,8 @@
   {#snippet name()}
     <span class:name={!flowKey} data-testid={flowKey ? `legend-${flowKey}` : undefined}>{r.def.short}{#if flowKey}{' '}{since(merged.first[flowKey])}{/if}</span>
   {/snippet}
-  <div class="ind study" class:off={r.s.hidden} class:rates={!!r.def.data} data-testid="legend-study" data-id={r.s.id} data-type={r.s.type} role="group" aria-label={r.s.type} ondblclick={() => !mobileIv.current && !flowKey && openStudy(r.s.id)}>
-    {#if mobileIv.current}
+  <div class="ind study" class:off={r.s.hidden} class:rates={!!r.def.data} data-testid="legend-study" data-id={r.s.id} data-type={r.s.type} role="group" aria-label={r.s.type} ondblclick={() => !narrow.current && !flowKey && openStudy(r.s.id)}>
+    {#if narrow.current}
       <button class="study-toggle" data-testid="legend-study-toggle" aria-expanded={expanded} aria-label="{expanded ? 'Collapse' : 'Expand'} {r.s.type} actions" onclick={(e) => (e.detail && e.currentTarget.blur(), (studyActions = expanded ? null : r.s.id))}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{@render name()}</button>
     {:else}{@render name()}{/if}
     {#if flowKey}
@@ -1219,7 +1230,7 @@
       {#if merged.first[flowKey] === null && flow.hist.status !== 'loading'}<span class="hist" data-testid="hist-{flowKey}" title={flow.hist.note || 'not recorded for this coin'}>live only</span>{/if}
     {:else}
       {#if r.def.inputs.length && !r.def.data}
-        {#if mobileIv.current}<span class="inputs" data-testid="legend-inputs">{inputsText(r.s)}</span>
+        {#if narrow.current}<span class="inputs" data-testid="legend-inputs">{inputsText(r.s)}</span>
         {:else}<button class="inputs" data-testid="legend-inputs" title="{r.s.type} settings" onclick={(e) => (e.currentTarget.blur(), openStudy(r.s.id))}>{inputsText(r.s)}</button>{/if}
       {/if}
       {#if r.def.data}<span class="hist" data-testid="rate-status">{rateStatus}</span>{/if}
@@ -1230,7 +1241,7 @@
         {#if r.def.data && r.s.inputs.live !== 'Hide'}<span class="hist" data-testid="rate-live">Live {pctRate(r.def.data === 'funding' ? market.ctx?.funding : livePremium)}{r.def.data === 'funding' ? '/h' : ''}</span>{/if}
       {/if}
     {/if}
-    <span class="acts" class:shown={mobileIv.current && expanded} hidden={mobileIv.current && !expanded}>
+    <span class="acts" class:shown={narrow.current && expanded} hidden={narrow.current && !expanded}>
       <button data-testid="legend-eye" title={r.s.hidden ? 'Show' : 'Hide'} aria-label="{r.s.hidden ? 'Show' : 'Hide'} {r.s.type}" aria-pressed={!!r.s.hidden} onclick={(e) => (e.currentTarget.blur(), toggleStudy(r.s.id))}>{@render icon(r.s.hidden ? 'M2 9s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5zM3 15 15 3' : 'M2 9s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5zm7 2.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z')}</button>
       {#if !flowKey}<button data-testid="legend-settings" title="Settings" aria-label="{r.s.type} settings" onclick={(e) => (e.currentTarget.blur(), openStudy(r.s.id))}>{@render icon('M9 2.5 14.6 5.7v6.6L9 15.5l-5.6-3.2V5.7zM9 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z')}</button>{/if}
       <button data-testid="legend-remove" title="Remove" aria-label="Remove {r.s.type}" onclick={(e) => (e.currentTarget.blur(), (studyActions = null), removeStudy(r.s.id))}>{@render icon('M3.5 5h11M7 5V3.5h4V5m-6 0 .7 9.5h6.6L13 5M7.8 7.5v5M10.2 7.5v5')}</button>
@@ -1241,9 +1252,9 @@
   <div class="intervals" {@attach fitPinnedIntervals}>
     {#if fullscreen}<button class="chart-coin" data-testid="chart-coin" aria-label="Markets" onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'picker'))}><Coin coin={market.coin} quote="" /></button>{/if}
     {#each pinnedIntervals as i, index (i)}
-      <button class="iv" class:overflow={index >= pinCapacity} class:mobile-pin={mobileIv.current} class:on={settings.chart.interval === i} aria-hidden={index >= pinCapacity ? true : undefined} aria-pressed={settings.chart.interval === i} data-testid={`timeframe-pin-${i}`} onclick={(e) => (chooseInterval(i), e.currentTarget.blur())}>{ivLabel(i)}</button>
+      <button class="iv" class:overflow={index >= pinCapacity} class:mobile-pin={narrow.current} class:on={settings.chart.interval === i} aria-hidden={index >= pinCapacity ? true : undefined} aria-pressed={settings.chart.interval === i} data-testid={`timeframe-pin-${i}`} onclick={(e) => (chooseInterval(i), e.currentTarget.blur())}>{ivLabel(i)}</button>
     {/each}
-    <span class="iv-menu" class:more={!compact && !mobileIv.current} class:on={!compact && !mobileIv.current && !inlineIv}><Menu value={settings.chart.interval} text={inlineIv ? '' : ivLabel(settings.chart.interval)} triggerLabel={`Interval: ${ivLabel(settings.chart.interval)}`} options={ALL_INTERVALS.map((i) => ({ value: i, label: ivName(i), group: ivGroup(i), testid: `interval-${i}`, pinned: pinnedIntervals.includes(i), pinDisabled: mobileIv.current && pinnedIntervals.length >= 9 && !pinnedIntervals.includes(i) }))} onpick={(i) => chooseInterval(i as Interval)} onpin={(i) => pinInterval(i as Interval)} pinHint={mobileIv.current ? `Pin up to 9 timeframes (${pinnedIntervals.length}/9)` : 'Pinned timeframes appear as space allows'} testid="interval-menu" align="left" ariaLabel="Interval" dropdown /></span>
+    <span class="iv-menu" class:more={!compact && !narrow.current} class:on={!compact && !narrow.current && !inlineIv}><Menu value={settings.chart.interval} text={inlineIv ? '' : ivLabel(settings.chart.interval)} triggerLabel={`Interval: ${ivLabel(settings.chart.interval)}`} options={ALL_INTERVALS.map((i) => ({ value: i, label: ivName(i), group: ivGroup(i), testid: `interval-${i}`, pinned: pinnedIntervals.includes(i), pinDisabled: narrow.current && pinnedIntervals.length >= 9 && !pinnedIntervals.includes(i) }))} onpick={(i) => chooseInterval(i as Interval)} onpin={(i) => pinInterval(i as Interval)} pinHint={narrow.current ? `Pin up to 9 timeframes (${pinnedIntervals.length}/9)` : 'Pinned timeframes appear as space allows'} testid="interval-menu" align="left" ariaLabel="Interval" dropdown /></span>
     <span class="tools">
       {#if canCompare}<button data-testid="compare-button" title="Compare markets on the left axis (up to 5)" aria-label={shortCompare ? 'Compare' : null} onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'compare'))}>{shortCompare ? '⇄' : 'Compare'}{compared().length ? ` ${compared().length}` : ''}</button>{/if}
       <button data-testid="chart-indicators" aria-haspopup="dialog" aria-expanded={ui.overlay === 'indicators'} aria-label="Indicators" title="Indicators ({keys('indicators')})" onclick={(e) => (e.currentTarget.blur(), toggleIndicators())}><span style="font-family: system-ui, sans-serif">ƒ</span>x</button>
@@ -1385,7 +1396,7 @@
       <button class="mode" class:on={scaleMenu} aria-expanded={scaleMenu} aria-label="Chart scale settings" title="Chart scale settings" data-testid="scale-menu" onclick={() => (scaleMenu = !scaleMenu)}><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 1.5 13.6 4.75v6.5L8 14.5l-5.6-3.25v-6.5z" /><circle cx="8" cy="8" r="2.1" /></svg></button>
       {#if scaleMenu}
         {@const regular = scale.mode === PriceScaleMode.Normal}
-        <div class="ui-menu scale-menu" role="menu" tabindex="-1" aria-label="Chart scale settings" data-testid="scale-settings" onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); scaleMenu = false; } }}>
+        <div class="ui-menu scale-menu" role="menu" tabindex="-1" aria-label="Chart scale settings" data-testid="scale-settings" onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); scaleMenu = false; } }} {@attach () => { menus.open++; return () => void menus.open--; }}>
           {#snippet item(id: string, label: string, on: boolean, run: () => void, key = '')}
             <button role="menuitemcheckbox" aria-checked={on} data-testid="scale-item-{id}" onclick={() => { run(); scaleMenu = false; }}><span class="tick" aria-hidden="true">{on ? '✓' : ''}</span><span>{label}</span><span class="key">{key}</span></button>
           {/snippet}
@@ -1590,7 +1601,7 @@
     .acts { display: inline-flex; }
     .acts button { width: 34px; height: 34px; }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .rail { width: 32px; padding: 2px 0; }
     .rail > button, .rail > .more > button { width: 28px; height: 28px; }
   }
@@ -1603,13 +1614,13 @@
   .iv-menu.more.on { color: var(--bright); background: var(--surface); }
   .iv-menu :global(.menu > button) { justify-content: center; padding: 0 6px; }
   /* Beside the gear, never over it: a second tap on the gear is what closes the menu on an iPhone. */
-  @media (max-width: 900px) and (max-height: 700px) {
+  @media (max-width: 900px) and (max-height: 700px), (pointer: coarse) and (max-height: 500px) {
     .scale-menu { position: fixed; inset: auto calc(44px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) auto; max-height: calc(100dvh - 16px); overflow-y: auto; }
   }
-  @media (width > 900px) {
+  @media (width > 900px) and (not ((pointer: coarse) and (max-height: 500px))) {
     .iv-menu :global(.menu > button) { min-width: 24px; min-height: 24px; }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .chart-full { margin-inline-start: auto; }
     .tools { margin-inline-start: 4px; }
     .chart-coin { max-width: 6ch; overflow: hidden; text-overflow: ellipsis; }

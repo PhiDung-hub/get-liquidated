@@ -1,21 +1,21 @@
 <script lang="ts">
   import { inventory } from '$lib/account/inventory.svelte';
-  import { openOrders } from '$lib/account/orders.svelte';
   import { meta } from '$lib/market/meta.svelte';
   import { chases } from '$lib/orders/chase.svelte';
-  import { closeSweep, inSweepScope, runSweep, sweep } from '$lib/orders/sweep.svelte';
+  import { closeSweep, inSweepScope, restingOrders, runSweep, sweep } from '$lib/orders/sweep.svelte';
   import { fmtSz, fmtUsdShort } from '$lib/util/format';
   import Coin from './Coin.svelte';
   import { dialogKeys } from './state.svelte';
 
   const flatten = $derived(sweep.kind === 'flatten');
+  const resting = $derived(restingOrders());
   const rows = $derived(
     sweep.coins.map((coin) => ({
-      coin, p: inventory.positions.find((x) => x.coin === coin && x.szi !== 0), n: openOrders.list.filter((o) => o.coin === coin).length
+      coin, p: inventory.positions.find((x) => x.coin === coin && x.szi !== 0), n: resting.filter((o) => o.coin === coin).length
     }))
   );
   const scope = $derived(sweep.scope);
-  const scoped = $derived(scope ? openOrders.list.filter((o) => inSweepScope(scope, o.coin, o.side === 'B')).length + chases.list.filter((c) => c.state === 'chasing' && inSweepScope(scope, c.coin, c.isBuy)).length : 0);
+  const scoped = $derived(scope ? resting.filter((o) => inSweepScope(scope, o.coin, o.side === 'B')).length + chases.list.filter((c) => c.state === 'chasing' && inSweepScope(scope, c.coin, c.isBuy)).length : 0);
   const all = $derived(sweep.ticked.length === sweep.coins.length);
   const toggle = (coin: string) => (sweep.ticked = sweep.ticked.includes(coin) ? sweep.ticked.filter((c) => c !== coin) : [...sweep.ticked, coin]);
   const tap = (f: () => unknown) => (e: MouseEvent) => ((e.currentTarget as HTMLElement).blur(), f());
@@ -80,7 +80,7 @@
   .actions button { height: var(--ctl); padding: 0 16px; border-radius: var(--radius); background: var(--surface); color: var(--bright); }
   .actions .go { background: var(--sell-action); color: var(--bg); }
   @media (pointer: coarse) { .hint, p.dim:not(:has(.stopped)) { display: none; } }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     table { font-size: clamp(8px, calc(var(--fs) * 0.917), 3.5vw); }
     th { padding-inline: 2px; }
     td { padding: 10px 2px; white-space: normal; }

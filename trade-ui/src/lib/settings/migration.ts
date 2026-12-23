@@ -1,7 +1,7 @@
 import { TICKET_KINDS, importJson, settings, validNum, validTimezone } from './settings.svelte';
 import { meta, nameOf } from '$lib/market/meta.svelte';
 import { maxDecimals } from '$lib/signing/wire';
-import { INTERVALS } from '$lib/market/candles';
+import { ALL_INTERVALS, type Interval } from '$lib/market/candles';
 import { DEFS, defaults, MAX_PANES, MAX_STUDIES, newId, ownPanes, validInput, type Study } from '$lib/market/studies';
 
 export const MIGRATION_LIMIT = 65_536;
@@ -55,7 +55,7 @@ Envelope: {"format":"hyperliquid-preferences","version":1,"preferences":{...}}
 Allowed preferences:
 - "favorite-coins": array of exact market ids/full spot pairs, at most 100.
 - "hyperliquid.max_slippage": fraction, not percentage (0.01 = 1%); destination accepts 0.0001–0.1, never clamp.
-- "chart": {"interval":"15", "style":1, "timezone":"Asia/Singapore"}. TradingView intervals: 1,5,15,60,240,720,1D,1W (or destination 1m,5m,15m,1h,4h,12h,1d,1w). Only candles (style 1) have an equivalent here; other types are skipped with a warning.
+- "chart": {"interval":"15", "style":1, "timezone":"Asia/Singapore"}. TradingView intervals: 1,3,5,15,30,60,120,240,480,720,1D,3D,1W,1M (or destination 1m,3m,5m,15m,30m,1h,2h,4h,8h,12h,1d,3d,1w,1M). Only candles (style 1) have an equivalent here; other types are skipped with a warning.
 - "studies": [{"name":"Moving Average Triple","inputs":{"first":7,"second":30,"third":99,"method":"Simple"},"visible":true,"plots":[true,false,true]}]. Use exact names and input ids/labels from the registry below. Include all inputs, not guessed defaults. At most 12 studies / 4 separate panes. RSI uses close only; skip variants with a different source or smoothing. Unsupported studies/inputs must be listed as skipped. Include Volume explicitly even when removed (visible false). Volume is already built in: {"name":"Volume","inputs":{},"visible":true}; its smoothing inputs have no equivalent.
 - "book": {"bins":{"BTC":10}}. Only an exact absolute price grouping step on a resolved market maps; do not convert significant-figure grouping without a verified price step. Denomination is coin-only here, so other denominations have no equivalent.
 - "order": {"kind":"limit","sizeUnit":"coin"}. kind: market,limit,scale,chase,stopLimit,stopMarket,takeLimit,takeMarket; sizeUnit: coin,usd. Map only the corresponding visible type/unit; never copy a typed size or price. Unsupported types (TWAP, trailing stop) are skipped.
@@ -118,8 +118,8 @@ export function previewMigration(text: string): MigrationPreview {
     else {
       unknown(c, ['interval', 'style', 'timezone']);
       if (Object.hasOwn(c, 'interval')) {
-        const iv = typeof c.interval === 'string' ? ({ '1': '1m', '5': '5m', '15': '15m', '60': '1h', '240': '4h', '720': '12h', '1D': '1d', '1W': '1w' }[c.interval] ?? c.interval) : '';
-        if (INTERVALS.includes(iv as typeof INTERVALS[number])) { chart.interval = iv; detail.push(iv); }
+        const iv = typeof c.interval === 'string' ? ({ '1': '1m', '3': '3m', '5': '5m', '15': '15m', '30': '30m', '60': '1h', '120': '2h', '240': '4h', '480': '8h', '720': '12h', '1D': '1d', '3D': '3d', '1W': '1w' }[c.interval] ?? c.interval) : '';
+        if (ALL_INTERVALS.includes(iv as Interval)) { chart.interval = iv; detail.push(iv); }
         else warnings.push('Chart interval has no equivalent; skipped.');
       }
       if (Object.hasOwn(c, 'timezone')) {

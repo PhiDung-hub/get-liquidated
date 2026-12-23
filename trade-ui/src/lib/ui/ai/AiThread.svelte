@@ -388,7 +388,6 @@
   .ghost { position: absolute; inset: 0; padding: 4px 6px; overflow: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; }
   .ghost span { visibility: hidden; }
   .ghost i { font-style: normal; color: var(--faint); }
-  @media (max-width: 900px) { .ghost { font-size: max(16px, 1em); } }
   textarea { min-width: 0; box-sizing: border-box; resize: none; border: 0; background: none; outline: none; min-height: calc(2lh + 8px); max-height: min(8lh, 25vh); overflow-y: auto; }
   select { flex: 0 1 auto; min-width: 0; max-width: 70%; border: 0; background: none; color: var(--dim); padding: 0; }
   .warn { color: var(--warn); }

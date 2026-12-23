@@ -8,6 +8,7 @@ import { studyLabel } from '$lib/market/studies';
 import { ACTIONS, bindingsFor, keyLabel } from '$lib/hotkeys/keymap';
 import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
+import { phone } from '$lib/ui/touch';
 import { load, save } from '$lib/util/storage';
 import connector from './connector.json';
 import type { Action, AnnotationChat, Attachment, ClientSession, Mark, SelectionContext, Suggestion, TerminalCommand, TerminalInput, UserMarkInput } from '../../../../agent/src/wire.ts';
@@ -59,8 +60,7 @@ const PAIR_CODE = /^[A-Za-z0-9_-]{43}$/;
 /** A phone or tablet: the companion runs on the computer with Claude Code or Codex, so the page never calls 127.0.0.1 here. */
 export const handheld = new MediaQuery('(hover: none) and (pointer: coarse)');
 /** AI and MCP are off on a phone and at phone width: no tab, chart tools, chat or marks. */
-const small = new MediaQuery('max-width: 900px');
-export const noAi = () => handheld.current || small.current;
+export const noAi = () => handheld.current || phone.current;
 export const DESKTOP_ONLY = 'The AI runs on your computer. Open this site on the computer where Claude Code or Codex runs.';
 const PAIR_AGAIN = 'This browser is no longer paired with your local AI. Pair again.';
 const SITE = 'https://get.hyperliqui.date';

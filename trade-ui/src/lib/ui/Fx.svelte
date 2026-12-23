@@ -331,7 +331,7 @@
   .gain { color: var(--warn); font-weight: 600; font-size: calc(var(--fs) * 1.3); }
   :global(:root[data-theme='paper']) .big { text-shadow: none; }
   .x { position: absolute; top: 4px; right: 4px; z-index: 1; pointer-events: auto; background: color-mix(in srgb, var(--panel) 70%, transparent); color: var(--dim); padding: 2px 6px; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .popup { left: 50%; transform: translateX(-50%); }
     .liq .text { display: none; }
   }

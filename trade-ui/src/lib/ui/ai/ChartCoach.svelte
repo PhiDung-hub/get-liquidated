@@ -106,5 +106,4 @@
   article { display: grid; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
   .dim { color: var(--dim); font-weight: 400; }
   .error { color: var(--sell); }
-  @media (max-width: 900px) { .coach { left: 44px; right: 12px; bottom: 44px; width: auto; max-height: min(420px, calc(100% - 104px)); } .sides button, .phases button, nav button, header button { min-height: 44px; } }
 </style>

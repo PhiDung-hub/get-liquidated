@@ -225,7 +225,7 @@
 <svelte:document onvisibilitychange={() => document.hidden && cancelVoice()} />
 
 {#if mark && shown}
-  <div class="annotation-chat" class:top={side === 'top'} class:sized={!!size.h} style:--aw={size.w ? `${size.w}px` : null} style:--ah={size.h ? `${size.h}px` : null} data-testid="annotation-chat" data-side={side} role="dialog" tabindex="-1" aria-label="Chat about annotation" onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Escape') close(); }}>
+  <div class="annotation-chat" class:top={side === 'top'} class:sized={!!size.h} style:--aw={size.w ? `${size.w}px` : null} style:--ah={size.h ? `${size.h}px` : null} data-testid="annotation-chat" data-side={side} role="dialog" aria-modal="false" tabindex="-1" aria-label="Chat about annotation" onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Escape') close(); }}>
     <header><div><small>{mark.coin} · {mark.author === 'user' ? (mark.type === 'zone' ? 'your zone' : 'your point') : mark.type}</small><strong>{mark.label}</strong></div><button aria-label="Close annotation chat" onclick={() => close()}>×</button></header>
     <span class="grip" data-testid="annotation-grip" role="presentation" title="Drag to resize, double-click to reset" onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp} ondblclick={() => keep({ w: 0, h: 0 })}></span>
     {#if mark.a !== null}<p class="prices" data-testid="annotation-prices">{px(mark.a)}{mark.b !== null ? ` – ${px(mark.b)}` : ''}</p>{/if}
@@ -321,12 +321,4 @@
   .error { color: var(--sell); }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   .delete { color: var(--sell); margin-right: auto; }
-  @media (max-width: 900px) {
-    textarea { font-size: 16px; min-height: 44px; }
-    .grip { display: none; }
-    .annotation-chat, .annotation-chat.sized { left: 4px; right: 4px; bottom: 4px; width: auto; height: auto; max-height: calc(100% - 8px); gap: 6px; padding: 0 10px 10px; }
-    .annotation-chat.top { top: 4px; }
-    header { padding-top: 6px; align-items: center; }
-    .messages { max-height: none; }
-  }
 </style>

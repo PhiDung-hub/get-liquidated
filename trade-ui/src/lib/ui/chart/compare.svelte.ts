@@ -114,7 +114,11 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
   function layout() {
     // Shown once a line has points: lightweight-charts' crosshair label throws on a visible scale with none.
     chart.applyOptions({ leftPriceScale: { visible: [...lines.values()].some((l) => l.pts.length > 0), mode: lines.size > 1 ? PriceScaleMode.Percentage : PriceScaleMode.Normal } });
-    lines.forEach((l) => l.s.applyOptions({ color: COLORS[compared().indexOf(l.coin)] ?? COLORS[0] }));
+    // Only on a change: with the pointer on the chart, moving the bars of a line restyled since the last paint throws "Value is null".
+    lines.forEach((l) => {
+      const color = COLORS[compared().indexOf(l.coin)] ?? COLORS[0];
+      if (l.s.options().color !== color) l.s.applyOptions({ color });
+    });
     report();
     publish();
   }

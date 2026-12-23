@@ -144,7 +144,7 @@
   abbr { text-decoration: underline dotted var(--dim); text-underline-offset: 3px; }
   .note { margin: 0; font-size: max(8px, calc(var(--fs) * 0.917)); }
   .warn { color: var(--warn); overflow-wrap: anywhere; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     h4 { color: inherit; font-weight: inherit; }
     .note { font-weight: 400; }
     section > p { padding-inline: 8px; }

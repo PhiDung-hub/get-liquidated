@@ -18,6 +18,7 @@
   import AccountSwitch from './AccountSwitch.svelte';
   import ZenToggle from './ZenToggle.svelte';
   import FundingRate from './FundingRate.svelte';
+  import { phone } from './touch';
   import { inZen } from './zen';
 
   let { portrait, children }: { portrait: boolean; children: Snippet<[Snippet, Snippet, Snippet]> } = $props();
@@ -42,7 +43,6 @@
   const spot = $derived(isSpot(market.coin));
   const quote = $derived(quoteOf(market.coin));
   const change = $derived(ctx ? (ctx.markPx - ctx.prevDayPx) / ctx.prevDayPx : NaN);
-  const phone = new MediaQuery('max-width: 900px');
   const lastPx = $derived(trades.list[0]?.px ?? ctx?.midPx ?? ctx?.markPx ?? 0);
   const diff = $derived(ctx ? ctx.markPx - ctx.prevDayPx : NaN);
   const dayMove = $derived.by(() => {
@@ -243,7 +243,7 @@
 <style>
   .migration-suggestion { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   .migration-suggestion > span { flex: 1 1 240px; }
-  @media (max-width: 900px) { .migration-suggestion { flex-wrap: nowrap; padding: 4px 12px; } .migration-suggestion > span { flex: 1 1 auto; } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .migration-suggestion { flex-wrap: nowrap; padding: 4px 12px; } .migration-suggestion > span { flex: 1 1 auto; } }
   header { border-bottom: 1px solid var(--line); overflow: clip; white-space: nowrap; }
   .desk-nav, .market-summary, .bar { display: flex; align-items: center; }
   .desk-nav { padding: calc(4px + env(safe-area-inset-top)) 12px 4px; border-bottom: 1px solid var(--line); }

@@ -1,5 +1,5 @@
 import { load, save } from '$lib/util/storage';
-import { kindOf, listState, meta, nameOf, unlisted, type CoinKind, type Ctx } from './meta.svelte';
+import { kindOf, listState, meta, nameOf, restoreSpot, spotName, unlisted, type CoinKind, type Ctx } from './meta.svelte';
 
 const KEY = 'trade-ui:coin';
 const stored = load(KEY, 'BTC');
@@ -46,11 +46,15 @@ function requestedCoin() {
   }
 }
 
-/** A main perp in the cached list shows from the first paint. HIP-3 and spot coins wait for readCoin and a fresh list, as HL drops the socket on an unknown dex. */
+/** A main perp or spot pair in the cached list shows from the first paint. HIP-3 coins wait for readCoin, which takes them from a cached list too. */
 export function startCoin() {
-  const a = meta.byName.get(requestedCoin());
-  if (a && !a.dex && !a.spot && !a.isDelisted) market.coin = a.name;
+  if (spotName(requestedCoin())) restoreSpot();
+  const a = meta.byName.get(resolveCoin(requestedCoin()));
+  if (a && !a.dex && !a.isDelisted) market.coin = a.name;
 }
+
+/** Puts the market on screen back in the URL; one still waiting for its list goes there once that loads. */
+export const keepUrl = () => void (pending || showCoin(market.coin, false, false));
 
 export function readCoin() {
   if (location.pathname !== '/' && !location.pathname.startsWith('/trade/')) return;

@@ -54,7 +54,7 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" data-sheet aria-label="Margin Mode" data-testid="margin-modal">
+<div class="modal" role="dialog" tabindex="-1" data-sheet aria-label="Margin Mode" data-testid="margin-modal" {@attach (el) => el.focus()}>
   <button class="x" aria-label="Close" onclick={close}>✕</button>
   <h3><Coin {coin} quote={dexOf(coin) ? quoteOf(coin) : 'USD'} /> Margin Mode</h3>
   {#each MODES as m (m.id)}
@@ -70,7 +70,7 @@
 <style>
   .scrim { position: fixed; inset: 0; background: #000b; z-index: 20; }
   .modal {
-    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21;
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21; outline: none;
     width: min(520px, calc(100vw - 32px)); padding: 24px; display: flex; flex-direction: column; gap: 12px;
     background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius);
   }

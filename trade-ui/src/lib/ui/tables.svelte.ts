@@ -1,12 +1,13 @@
-import { MediaQuery, SvelteSet } from 'svelte/reactivity';
+import { SvelteSet } from 'svelte/reactivity';
 import { market, selectCoin } from '$lib/market/market.svelte';
 import { listed, meta } from '$lib/market/meta.svelte';
 import { openSweep, type SweepKind } from '$lib/orders/sweep.svelte';
 import { persist, settings } from '$lib/settings/settings.svelte';
 import { toast } from './toast.svelte';
+import { phone } from './touch';
 
-/** Cards instead of tables: phones, including one held sideways wider than the 900px phone layout. */
-export const cards = new MediaQuery('(max-width: 900px), (pointer: coarse) and (max-height: 500px)');
+/** Cards instead of tables, on the phone layout. */
+export const cards = phone;
 
 /** A ticker tap: the chart and ticket follow, and a phone comes back to the top, off the Account tab, which shows no market. */
 export function openMarket(coin: string) {

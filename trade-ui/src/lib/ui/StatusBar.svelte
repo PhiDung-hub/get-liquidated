@@ -1,7 +1,7 @@
 <script lang="ts">
   import { socket } from '$lib/transport/ws.svelte';
   import { net } from '$lib/transport/network';
-  import { session } from '$lib/session/session.svelte';
+  import { agentDays, session } from '$lib/session/session.svelte';
   import { inventory } from '$lib/account/inventory.svelte';
   import { openOrders } from '$lib/account/orders.svelte';
   import { ticket } from '$lib/orders/ticket.svelte';
@@ -14,8 +14,7 @@
   import BuildProof from './BuildProof.svelte';
   import { sideOf } from './toast.svelte';
 
-  const DAY = 86_400_000;
-  const agentDays = $derived(session.agent?.validUntil ? (session.agent.validUntil - Date.now()) / DAY : null);
+  const keyDays = $derived(agentDays());
   const remaining = $derived(inventory.rate ? inventory.rate.cap - inventory.rate.used : NaN);
   const budget = $derived(Number.isFinite(remaining) ? remaining : null);
 
@@ -70,7 +69,7 @@
   {#if ticket.reduceOnly}<span class="seg warn" data-testid="status-reduce">reduce-only</span>{/if}
   {#if budget !== null}<span class="seg" class:warn={budget < 500} data-testid="status-budget" title="{budget.toLocaleString()} address-based action requests remaining. This allowance grows with traded volume; it is separate from IP rate limits."><span class="label">Requests</span>{' '}<b>{fmtCompact(budget)}</b>{' '}<span class="unit">left</span></span>{/if}
   <span class="seg" class:warn={openOrders.list.length >= 900} data-testid="status-orders" title="Open orders / base limit. Hyperliquid can allow more orders as traded volume grows."><span class="label">Orders</span>{' '}<b>{openOrders.list.length}</b>{' '}<span class="unit">/ 1,000</span></span>
-  {#if agentDays !== null}<span class="seg" data-testid="status-agent" class:warn={agentDays < 7} title="Trading agent authorization expires in {Math.floor(agentDays)} days"><span class="label">agent</span>{' '}<span><b>{Math.floor(agentDays)}</b><span class="unit">d</span></span></span>{/if}
+  {#if keyDays !== null}<span class="seg" data-testid="status-agent" class:warn={keyDays < 7} title="Trading agent authorization expires in {keyDays} days"><span class="label">agent</span>{' '}<span><b>{keyDays}</b><span class="unit">d</span></span></span>{/if}
   <span class="seg dim version" data-testid="status-version"><BuildProof /></span>
 </footer>
 
@@ -86,7 +85,7 @@
   i.ok { background: var(--buy); }
   .warn, .warn b, .warn .label, .warn .unit { color: var(--warn); }
   .version { margin-left: auto; }
-  @media (max-width: 900px) { footer { flex-wrap: wrap; row-gap: 4px; padding: 6px 0; } .seg:first-child { padding-left: 6px; } [data-testid='status-orders'], [data-testid='status-agent'] { display: none; } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { footer { flex-wrap: wrap; row-gap: 4px; padding: 6px 0; } .seg:first-child { padding-left: 6px; } [data-testid='status-orders'], [data-testid='status-agent'] { display: none; } }
   .armed { flex-shrink: 0; min-width: 0; max-width: 100%; background: var(--warn); color: var(--bg); font-weight: 700; padding: 0 8px; white-space: nowrap; }
   .armed > :global(span) { padding: 0 3px; background: var(--bg); }
 </style>

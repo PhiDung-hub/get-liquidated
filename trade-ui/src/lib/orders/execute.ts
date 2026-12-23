@@ -2,7 +2,7 @@ import { orderAction, orderWire, cancelAction, cancelByCloidAction, batchModifyA
 import { sendAction, ExchangeError, statusError, unproven, type Status } from '$lib/exchange/send';
 import { applyStatuses, changed, entryOf, ledger, markError, markOwnCancel, markUnknown, newCloid, notFound, track, unsettled, waitAck, type Entry, type OrderKind } from '$lib/exchange/ledger.svelte';
 import { refreshAgentExpiry, signer, viewAddress } from '$lib/session/session.svelte';
-import { asset, dexOf, isSpot, listed, meta, nameOf, quoteOf, spotName } from '$lib/market/meta.svelte';
+import { asset, dexOf, isSpot, kindOf, listed, meta, nameOf, quoteOf } from '$lib/market/meta.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { orderInfo } from '$lib/transport/info';
@@ -163,7 +163,8 @@ export async function place(kind: OrderKind, coin: string, drafts: Draft[], grou
     (unproven(e) ? markUnknown : markError)(cloids, failure(e));
   }
   const entries = cloids.map((c) => entryOf(c)!);
-  report(coin, entries, group, `${side(lead.isBuy)} ${total} ${nameOf(coin)} · ${kind}${drafts.length > 1 ? ` ×${drafts.length}` : ''}`);
+  // A refused chase order is told once, by the chase itself when it stops.
+  if (kind !== 'chase' || entries[0].state !== 'error') report(coin, entries, group, `${side(lead.isBuy)} ${total} ${nameOf(coin)} · ${kind}${drafts.length > 1 ? ` ×${drafts.length}` : ''}`);
   return entries;
 }
 
@@ -230,14 +231,20 @@ export async function cancelOrders(all: { coin: string; oid: number }[], quiet =
   const say = (f: (t: string) => void, t: string) => void (quiet || f(t));
   if (all.length && !meta.loaded) return say(toast.error, 'cancel failed: market list not loaded'), { n: 0, error: 'market list not loaded' };
   const list = all.filter((o) => listed(o.coin));
-  const hip3 = all.filter((o) => o.coin.includes(':') && !listed(o.coin)).length;
-  const spot = all.filter((o) => spotName(o.coin) && !listed(o.coin)).length;
+  const off = all.map((o) => o.coin).filter((c) => !listed(c));
+  const hip3 = off.filter((c) => kindOf(c) === 'hip3').length;
+  const spot = off.filter((c) => kindOf(c) === 'spot').length;
+  // A main perp only the saved list has yet; any other coin is one this app never lists, such as an outcome market.
+  const loading = off.filter((c) => kindOf(c) === 'perp' && meta.byName.has(c)).length;
+  const other = off.length - hip3 - spot - loading;
   const missed = [
     hip3 ? `${hip3} HIP-3 order(s) not cancelled: ${meta.hip3 === 'off' ? 'HIP-3 markets off' : 'market not listed'}` : '',
-    spot ? `${spot} spot order(s) not cancelled: ${meta.spotState === 'off' ? 'spot markets off' : 'market list loading'}` : ''
+    spot ? `${spot} spot order(s) not cancelled: ${meta.spotState === 'off' ? 'spot markets off' : 'market list loading'}` : '',
+    loading ? `${loading} order(s) not cancelled: market list loading` : '',
+    other ? `${other} order(s) not cancelled: market not listed here, cancel on Hyperliquid` : ''
   ].filter(Boolean).join(' · ');
   if (missed) say(toast.error, missed);
-  if (!list.length) return spot || hip3 || say(toast.error, 'no orders to cancel'), { n: 0, error: missed };
+  if (!list.length) return missed || say(toast.error, 'no orders to cancel'), { n: 0, error: missed };
   try {
     const cancel = async (part: typeof list) => (part.length ? sendAction(signer(), cancelAction(part.map((o) => ({ a: asset(o.coin).index, o: liveOid(o.oid) })))) : []);
     // An order still being moved has its new oid only once HL answers; the others do not wait for it.
@@ -356,8 +363,8 @@ const fullyFilled = (e: Entry) => e.state === 'filled' && (e.filledSz ?? 0) >= e
 const whyNot = (r: PromiseSettledResult<Entry[]>) =>
   r.status === 'rejected' ? (r.reason as Error)?.message || 'failed' : r.value.every(fullyFilled) ? '' : (r.value.find((e) => !fullyFilled(e))?.error ?? 'not filled');
 
-/** Closes the chosen coins first, then cancels their orders only where the exchange confirms them flat: cancelling first would strip stop-losses if a close then fails. */
-export async function flattenCoins(coins: string[]) {
+/** Closes the chosen coins first, then cancels their orders only where the exchange confirms them flat: cancelling first would strip stop-losses if a close then fails. `orders` is read after the closes. */
+export async function flattenCoins(coins: string[], orders: () => { coin: string; oid: number }[] = () => openOrders.list) {
   if (!inventory.loaded) throw new Error('positions not loaded yet');
   assertOrdersLoaded();
   const dexes = dexesOf(coins);
@@ -369,7 +376,7 @@ export async function flattenCoins(coins: string[]) {
   const left = await positionsOn(dexes).catch(() => held);
   const failed = new Map(open.map((c, i) => [c, whyNot(results[i])] as const).filter(([c, why]) => why && left.has(c)));
   for (const c of coins) if (left.has(c) && !failed.has(c)) failed.set(c, 'still open');
-  const cancel = await cancelOrders(openOrders.list.filter((o) => coins.includes(o.coin) && !failed.has(o.coin)), true);
+  const cancel = await cancelOrders(orders().filter((o) => coins.includes(o.coin) && !failed.has(o.coin)), true);
   const closed = open.filter((c) => !failed.has(c));
   const parts = [
     closed.length ? `closed ${closed.join(', ')}` : '',

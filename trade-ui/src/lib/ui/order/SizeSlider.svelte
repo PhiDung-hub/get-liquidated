@@ -109,7 +109,7 @@
   .knob { position: absolute; top: 50%; z-index: 2; width: 14px; height: 14px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 15%, var(--bg)); border: 2px solid var(--accent); transform: translate(-50%, -50%); pointer-events: none; transition: box-shadow 0.2s; }
   .pressed .knob, .track:focus-visible .knob { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 30%, transparent); }
   .pct { display: flex; align-items: center; gap: 4px; height: var(--ctl); padding: 0 12px 0 10px; color: var(--bright); }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .track::after { inset: -12px -9px; }
   }
   .pct input { width: 20px; flex: 1; min-width: 3ch; padding: 0; background: none; border: 0; border-radius: 0; outline: none; text-align: left; font-variant-numeric: tabular-nums; }

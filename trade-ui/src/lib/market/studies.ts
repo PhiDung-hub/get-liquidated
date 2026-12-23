@@ -260,7 +260,7 @@ const LIST: Def[] = [
       return { values: [sma(xs, n).map((v, i) => {
         if (v === null) return null;
         const dev = xs.slice(i - n + 1, i + 1).reduce((sum, x) => sum + Math.abs(x - v), 0) / n;
-        return dev === 0 ? null : (xs[i] - v) / (0.015 * dev);
+        return dev <= 1e-9 * Math.abs(v) ? null : (xs[i] - v) / (0.015 * dev);
       })] };
     }
   },

@@ -69,7 +69,7 @@
   .qr { width: min(320px, 100%); margin: 0 auto; }
   .qr :global(svg) { display: block; width: 100%; height: auto; }
   .confirm { height: calc(var(--fs) * 3.333); border-radius: var(--radius); background: var(--accent); color: var(--bg); }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     input { font-size: max(16px, calc(var(--fs) * 1.333)); }
   }
 </style>

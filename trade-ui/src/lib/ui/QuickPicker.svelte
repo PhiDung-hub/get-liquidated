@@ -133,7 +133,7 @@
   input { width: 100%; }
   .found { display: flex; justify-content: space-between; width: 100%; background: none; text-align: left; padding: 7px 8px; color: var(--bright); }
   .found:hover, .found:focus-visible { background: var(--surface); }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .quick { left: 0; width: 100%; top: env(safe-area-inset-top); bottom: auto; border-width: 0 0 1px; border-radius: 0; max-height: calc(92dvh - env(safe-area-inset-top)); }
     li button:not(.name) { min-width: 36px; min-height: 36px; }
     .grip { display: none; }

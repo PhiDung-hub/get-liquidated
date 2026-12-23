@@ -38,7 +38,7 @@
   p { margin: 0; text-align: center; }
   input { height: var(--ctl); padding: 0 12px; font-size: calc(var(--fs) * 1.333); letter-spacing: 0.3em; text-align: center; }
   .confirm { height: calc(var(--fs) * 3.333); border-radius: var(--radius); background: var(--accent); color: var(--bg); }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     input { font-size: max(16px, calc(var(--fs) * 1.333)); }
   }
 </style>

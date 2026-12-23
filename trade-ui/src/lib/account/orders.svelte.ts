@@ -8,7 +8,8 @@ export interface OpenOrder {
   coin: string; side: 'B' | 'A'; limitPx: number; sz: number; origSz: number; origSzKnown?: boolean; oid: number; cloid?: string; timestamp: number;
   reduceOnly: boolean; isTrigger: boolean; triggerPx: number; orderType: string; tif: string | null; triggerCondition: string;
 }
-export const openOrders = $state({ list: [] as OpenOrder[], loaded: false });
+/** `at` is when the feed last pushed. */
+export const openOrders = $state({ list: [] as OpenOrder[], loaded: false, at: 0 });
 
 const openByOid = $derived(new Map(openOrders.list.map((o) => [o.oid, o])));
 const placed = $derived.by(() => {
@@ -50,7 +51,7 @@ export function resetOrders(n = 1) {
 
 export function applyOpenOrders(d: any) {
   parts.set(feeds === 1 ? '' : String(d.dex ?? ''), arr<any>(d.orders, 'orders').map(order));
-  Object.assign(openOrders, { list: [...parts.values()].flat(), loaded: parts.size >= feeds });
+  Object.assign(openOrders, { list: [...parts.values()].flat(), loaded: parts.size >= feeds, at: Date.now() });
   seen(openOrders.list);
   fed();
 }

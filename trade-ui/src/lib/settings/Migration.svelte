@@ -152,7 +152,7 @@
   pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); font: 11px/1.5 var(--mono); }
   .status { color: var(--bright); margin-bottom: 0; }
   .status:empty { display: none; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .migration { inset: auto 0 0; transform: none; width: 100%; max-height: 94dvh; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); border-radius: var(--radius) var(--radius) 0 0; border-width: 1px 0 0; }
     h3 { font-size: 23px; }
     section { padding: 14px; }

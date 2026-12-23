@@ -217,9 +217,9 @@ export function drawStudy(k: Inst, c: Ctx, t: Theme) {
   if (k.marks) k.marks.setMarkers(arrows(k, c));
 }
 
-/** Draws a flow study's points from the first candle on: history starts a bar or two before it, and points there would shift the bar indices drawings are placed by. */
-export function drawFlowStudy(k: Inst, points: { time: number; value: number }[], from: number, color?: (v: number) => string) {
-  setPoints(k.plots[0][0], points.filter((p) => p.time >= from).map((p) => ({ time: time(p.time), value: p.value, color: color?.(p.value) })));
+/** Draws a flow study's points at the candles' times only: history starts a bar or two before them and OI arrives in bars with no trades, and points there would shift the bar indices drawings are placed by. */
+export function drawFlowStudy(k: Inst, points: { time: number; value: number }[], at: Set<number>, color?: (v: number) => string) {
+  setPoints(k.plots[0][0], points.filter((p) => at.has(p.time)).map((p) => ({ time: time(p.time), value: p.value, color: color?.(p.value) })));
 }
 
 function arrows(k: Inst, c: Ctx): SeriesMarker<Time>[] {

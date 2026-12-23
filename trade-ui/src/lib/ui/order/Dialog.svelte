@@ -9,7 +9,7 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" data-sheet="" data-testid="{id}-modal" {...rest}>
+<div class="modal" role="dialog" tabindex="-1" data-sheet="" data-testid="{id}-modal" {...rest} {@attach (el) => el.focus()}>
   <button class="x" aria-label="Close" disabled={locked} onclick={close}>✕</button>
   {@render children()}
   <div class="actions">
@@ -21,7 +21,7 @@
 <style>
   .scrim { position: fixed; inset: 0; background: #0008; z-index: 20; }
   .modal {
-    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21;
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21; outline: none;
     width: min(440px, calc(100vw - 32px)); padding: 24px; display: flex; flex-direction: column; gap: 12px;
     background: var(--panel); border: 1px solid var(--surface); border-radius: var(--radius);
   }

@@ -5,6 +5,9 @@
   import { ui } from './state.svelte';
   import { toast } from './toast.svelte';
 
+  /** Closes the open account list; null while none is. */
+  export const accountList = { close: null as (() => void) | null };
+
   /** The agent signs for the account an order or chase started on, so a switch waits until nothing is in flight. */
   function refusal() {
     if (busy()) return 'stop chases and wait for pending orders before switching account';
@@ -34,6 +37,7 @@
   import { info } from '$lib/transport/info';
   import { fmtUsd } from '$lib/util/format';
   import { bindingsFor, keyLabel } from '$lib/hotkeys/keymap';
+  import { menus } from './order/Menu.svelte';
   import Wallet, { identicon, walletStatus } from './Wallet.svelte';
 
   let { compact = false } = $props();
@@ -46,19 +50,33 @@
   let confirmTimer: ReturnType<typeof setTimeout> | undefined;
   const values = $state<Record<string, number>>({});
   const valid = $state<Record<string, boolean>>({});
+  /** When each account's value, and each account + key's approval, was last asked for; a failed read or an unapproved key is asked again. */
+  const readAt: Record<string, number> = {};
+  const recent = (id: string) => Date.now() - (readAt[id] ?? 0) < 60_000;
   const label = $derived(accounts.list.find((a) => a.address === session.master)?.label ?? '');
   const nextKeys = $derived(bindingsFor('cycleAccount').map(keyLabel).join(' / '));
 
-  /** One read per account each time the list opens; nothing polls. */
+  /** Reads each account as the list opens, at most once a minute: every read counts against HL's per-minute limit. Nothing polls. */
   function refresh() {
     for (const { address } of accounts.list) {
       // portfolio's latest "day" point is HL's total equity: spot, every perp dex and unified/portfolio-margin balances.
-      info<[string, { accountValueHistory: [number, string][] }][]>({ type: 'portfolio', user: address })
-        .then((p) => Number(p.find(([k]) => k === 'day')?.[1].accountValueHistory.at(-1)?.[1] ?? NaN))
-        .then((v) => (values[address] = v), () => (values[address] = NaN));
+      if (!recent(address)) {
+        readAt[address] = Date.now();
+        info<[string, { accountValueHistory: [number, string][] }][]>({ type: 'portfolio', user: address })
+          .then((p) => Number(p.find(([k]) => k === 'day')?.[1].accountValueHistory.at(-1)?.[1] ?? NaN))
+          .catch(() => NaN)
+          .then((v) => {
+            if (!Number.isNaN(v)) return void (values[address] = v);
+            delete readAt[address];
+            values[address] ??= NaN;
+          });
+      }
       const agent = savedAgent(address);
-      if (agent && address !== session.master)
-        info<ExtraAgent[]>({ type: 'extraAgents', user: address }).then((l) => Array.isArray(l) && (valid[address] = l.some((x) => String(x?.address).toLowerCase() === agent)), () => {});
+      if (!agent || address === session.master || recent(address + agent)) continue;
+      readAt[address + agent] = Date.now();
+      info<ExtraAgent[]>({ type: 'extraAgents', user: address })
+        .then((l) => Array.isArray(l) && (valid[address] = l.some((x) => String(x?.address).toLowerCase() === agent)), () => false)
+        .then((ok) => ok || delete readAt[address + agent]);
     }
   }
   const trading = (address: string) => (address === session.master ? !!session.agent : !!savedAgent(address) && valid[address] !== false);
@@ -79,6 +97,11 @@
     if (keyboard) trigger?.focus();
     else (document.activeElement as HTMLElement | null)?.blur();
   }
+  $effect(() => {
+    if (!open) return;
+    accountList.close = close;
+    return () => void (accountList.close = null);
+  });
   const act = (f: () => unknown) => (e: MouseEvent) => {
     close(e.detail === 0);
     Promise.resolve().then(f).catch((e) => toast.error(e.message));
@@ -135,7 +158,7 @@
   <Wallet address={session.master ?? ''} children={trig} copyable={!compact} />
   {#if open}
     <div class="scrim" role="presentation" onclick={() => close()}></div>
-    <div class="list" role="dialog" aria-label="Accounts" data-testid="account-list" style={at}>
+    <div class="list" role="dialog" aria-label="Accounts" data-testid="account-list" style={at} {@attach () => { menus.open++; return () => void menus.open--; }}>
       {#each accounts.list as a (a.address)}
         {@const on = a.address === session.master}
         {@const ok = trading(a.address)}
@@ -214,7 +237,7 @@
     .hint { display: none; }
     .row .rm { opacity: 1; min-width: 36px; min-height: 36px; }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .row:has(.enable) { grid-template: 'pick name value rm' 'pick addr addr .' 'pick state state .' / auto minmax(0, 1fr) auto auto; }
     .row .enable { justify-self: start; margin-top: 4px; }
     .scrim { background: #000b; }

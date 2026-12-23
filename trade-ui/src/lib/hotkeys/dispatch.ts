@@ -11,7 +11,7 @@ import { viewAddress } from '$lib/session/session.svelte';
 import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
 import { ticket } from '$lib/orders/ticket.svelte';
-import { isTouch, isTyping } from '$lib/ui/touch';
+import { isTouch, isTyping, openDialog } from '$lib/ui/touch';
 import { MODIFIER_CODES, ACTIONS, SIDE, codeOf, dropShadowed, lookup, type ActionDef, type ActionId } from './keymap';
 import { armed, touch, queues, clearQueued, type Barrier, type Queued } from './armed.svelte';
 import { HANDLERS, SIZED, scaleFromTicket } from './actions';
@@ -224,7 +224,8 @@ function onKeyDown(e: KeyboardEvent) {
 
 function confirmActiveForm(e: KeyboardEvent) {
   if (e.defaultPrevented || (e.code !== 'Enter' && e.code !== 'NumpadEnter')) return;
-  const dialog = document.querySelector('[role="dialog"]');
+  if (e.target instanceof Element && e.target.closest('[aria-modal=false]')) return;
+  const dialog = openDialog();
   const button = dialog?.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="Enter"]');
   if (!button || menus.open) return;
   const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;

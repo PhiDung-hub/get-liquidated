@@ -1,12 +1,11 @@
 <script lang="ts">
-  import { MediaQuery } from 'svelte/reactivity';
   import { session, connectWallet, disconnect, enableTrading, inFlight, viewAddress } from '$lib/session/session.svelte';
   import { toast } from './toast.svelte';
   import { ui } from './state.svelte';
+  import { phone } from './touch';
   import AccountSwitch from './AccountSwitch.svelte';
   import Wallet, { who } from './Wallet.svelte';
 
-  const phone = new MediaQuery('max-width: 900px');
   const run = (f: () => Promise<void>) => (e: MouseEvent) => {
     (e.currentTarget as HTMLElement).blur();
     f().catch((err) => toast.error(err.message));
@@ -46,7 +45,7 @@
 <style>
   .conn { display: contents; }
   .accent { background: var(--accent); color: var(--bg); font-weight: 600; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .conn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border-bottom: 1px solid var(--line); }
     .addr { flex: 1 0 100%; color: var(--bright); }
     .addr > :global(.wallet) { display: flex; font-size: calc(var(--fs) * 1.167); }

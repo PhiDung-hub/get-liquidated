@@ -244,5 +244,5 @@
   .actions button { padding: 11px 12px; border-radius: var(--radius); background: var(--surface); }
   .actions .go { background: var(--accent); color: var(--bg); font-weight: 600; }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
-  @media (max-width: 900px) { .how { min-height: 32px; display: flex; align-items: center; } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .how { min-height: 32px; display: flex; align-items: center; } }
 </style>

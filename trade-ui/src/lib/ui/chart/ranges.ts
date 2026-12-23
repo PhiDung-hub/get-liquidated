@@ -1,3 +1,4 @@
+import { defaultHorzScaleBehavior, type IHorzScaleBehavior, type Time, type UTCTimestamp } from 'lightweight-charts';
 import { ALL_INTERVALS, MS, dailySource, type Interval } from '$lib/market/candles';
 
 /** HL keeps about the newest 5,000 bars per interval; the rest of that is the bars padded in before a date. */
@@ -25,17 +26,50 @@ export const reachInterval = (current: Interval, back: number): Interval =>
 
 export const today = (zone: string, at: number) => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(at);
 
-/** Epoch ms of a date and time as read on a clock in the zone. The offset is read twice, as a clock near a DST change has a different one at UTC than at the answer. */
-export function zoned(date: string, time: string, zone: string): number {
-  const utc = Date.parse(`${date}T${time || '00:00'}Z`);
-  if (Number.isNaN(utc)) return NaN;
+/** How far the zone's clock is ahead of UTC at a time, in ms. */
+function zoneOffset(zone: string) {
   const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
-  const offset = (at: number) => {
+  return (at: number) => {
     const parts = format.formatToParts(at);
     const n = (type: string) => Number(parts.find((p) => p.type === type)!.value);
     const shown = new Date(0);
     shown.setUTCFullYear(n('year'), n('month') - 1, n('day'));
     return shown.setUTCHours(n('hour'), n('minute')) - Math.floor(at / 6e4) * 6e4;
   };
+}
+
+/** Epoch ms of a date and time as read on a clock in the zone. The offset is read twice, as a clock near a DST change has a different one at UTC than at the answer. */
+export function zoned(date: string, time: string, zone: string): number {
+  const utc = Date.parse(`${date}T${time || '00:00'}Z`);
+  if (Number.isNaN(utc)) return NaN;
+  const offset = zoneOffset(zone);
   return utc - offset(utc - offset(utc));
+}
+
+/** The chart's time axis, its days, months and years starting at 00:00 in `zone`; lightweight-charts starts them at 00:00 UTC. */
+export class ZonedScale extends defaultHorzScaleBehavior() {
+  zone = 'UTC';
+  private offset = zoneOffset('UTC');
+  private offsets = new Map<number, number>();
+
+  setZone(zone: string) {
+    this.zone = zone;
+    this.offset = zoneOffset(zone);
+    this.offsets.clear();
+  }
+
+  /** Read once per quarter hour, the finest step an offset changes on. */
+  private local(at: number) {
+    const quarter = Math.floor(at / 9e5) * 9e5;
+    if (!this.offsets.has(quarter)) this.offsets.set(quarter, this.offset(quarter));
+    return at + this.offsets.get(quarter)!;
+  }
+
+  fillWeightsForPoints(points: Parameters<IHorzScaleBehavior<Time>['fillWeightsForPoints']>[0], start: number) {
+    if (this.zone === 'UTC') return super.fillWeightsForPoints(points, start);
+    const from = Math.max(0, start - 1);
+    const local = points.slice(from).map((p) => ({ ...p, time: this.convertHorzItemToInternal((this.local(Number(this.key(p.time)) * 1000) / 1000) as UTCTimestamp) }));
+    super.fillWeightsForPoints(local, start - from);
+    local.forEach((p, i) => (points[from + i].timeWeight = p.timeWeight));
+  }
 }

@@ -351,7 +351,7 @@
   .account-summary { grid-template-columns: 1fr; gap: 4px; padding: 6px 8px 12px; }
   .account-summary h4 { margin: 0 0 2px; font-size: inherit; font-weight: 500; color: var(--bright); }
   .account-summary > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  @media (max-width: 900px) {
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .account-summary { gap: 0; padding: 12px 0 0; }
     .account-summary > div { padding: 5px 8px; border-bottom: .5px solid var(--line); }
     .account-summary > div:last-child { border: 0; }

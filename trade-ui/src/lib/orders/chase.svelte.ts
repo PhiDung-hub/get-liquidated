@@ -13,7 +13,7 @@ import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { MIN_NOTIONAL, roundPx, roundSz, tickSize } from '$lib/signing/wire';
 import { settings } from '$lib/settings/settings.svelte';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
-import { BENIGN_CANCEL, aggressorRef, cancelFailure, cancelOrders, freshRef, minLabel, moved, place, spotGrowth, validate } from './execute';
+import { BENIGN_CANCEL, aggressorRef, cancelFailure, cancelOrders, freshRef, minLabel, moved, place, readable, spotGrowth, validate } from './execute';
 import { grow, reprove, unshown } from '$lib/account/spotPending';
 import { limitDraft } from './limit';
 import { marketDraft } from './market';
@@ -27,6 +27,8 @@ export interface Chase {
   abort?: boolean;
   /** The exchange answered 'success' to this chase's own cancel. */
   cleared?: boolean;
+  /** When it became 'stopped'. */
+  ended?: number;
 }
 type Book = { bid: number; ask: number };
 type OrderState = { status: string; sz: number; origSz: number; px: number; oid: number };
@@ -49,7 +51,11 @@ const beyondCap = (c: { isBuy: boolean; cap: number }, px: number) => (c.isBuy ?
 const best = (c: { isBuy: boolean }, b: Book) => (c.isBuy ? b.bid : b.ask);
 const throttleMs = () => Math.max(500, settings.chase.throttleMs || 2000);
 const remaining = (c: Chase) => roundSz(c.sz - c.filled, asset(c.coin).szDecimals);
-const filledOf = (c: Chase) => fills.list.reduce((s, f) => s + (f.cloid === c.cloid || c.oids.includes(f.oid) ? f.sz : 0), 0);
+/** Read once, off the reactive chase: every fill asks this of every chase of the session. */
+const filledOf = (c: Chase) => {
+  const { cloid } = c, oids = new Set(c.oids);
+  return fills.list.reduce((s, f) => s + (f.cloid === cloid || oids.has(f.oid) ? f.sz : 0), 0);
+};
 const marketsOnStop = (c: Chase, reason: string) =>
   c.onStop === 'market' && (reason === 'cap' || reason === 'timeout' || (reason === belowMin(c.coin) && c.reduceOnly));
 
@@ -106,7 +112,7 @@ async function placeResting(c: Chase, px: number, sz: number): Promise<string> {
   c.filled = filledOf(c);
   if (e.state === 'resting') return '';
   if (e.state === 'unknown' || e.state === 'pending') return (c.uncertain = true), PLACEMENT_UNKNOWN;
-  return e.state === 'filled' ? 'filled' : `placement ${e.state}: ${e.error ?? 'no detail'}`;
+  return e.state === 'filled' ? 'filled' : `placement ${e.state}: ${readable(c.coin, e.error ?? 'no detail')}`;
 }
 
 export async function startChase(p: { coin: string; isBuy: boolean; sz: number; cap: number; timeoutSec: number; onStop: 'rest' | 'market'; reduceOnly: boolean }): Promise<Chase> {
@@ -135,12 +141,21 @@ export async function startChase(p: { coin: string; isBuy: boolean; sz: number; 
   return c;
 }
 
-async function firstPlacement(c: Chase, rt: Runtime): Promise<string> {
+async function firstPx(c: Chase, rt: Runtime): Promise<number> {
   rt.last = await firstBbo(c.coin);
   const px = best(c, rt.last);
   if (beyondCap(c, px)) throw new Error(`best ${px} is already beyond cap ${c.cap}`);
   rt.lastModify = Date.now();
-  return placeResting(c, px, c.sz);
+  return px;
+}
+
+/** Refused as post-only because the price moved on the way, nothing rests: it is placed once more, at the new best. */
+async function firstPlacement(c: Chase, rt: Runtime): Promise<string> {
+  const px = await firstPx(c, rt);
+  const why = await placeResting(c, px, c.sz);
+  if (!/^placement error: .*immediately matched/i.test(why)) return why;
+  const next = await firstPx(c, rt);
+  return next === px ? why : placeResting(c, next, c.sz);
 }
 
 function watch(c: Chase, rt: Runtime) {
@@ -330,7 +345,7 @@ export function stopChase(id: string, reason: string, abort = false): Promise<vo
   const rt = runtime.get(id);
   runtime.delete(id);
   rt?.offs.forEach((off) => off());
-  const done = cleanup(c, rt, reason).finally(() => ((c.state = 'stopped'), stops.delete(id)));
+  const done = cleanup(c, rt, reason).finally(() => ((c.state = 'stopped'), (c.ended = Date.now()), stops.delete(id)));
   stops.set(id, done);
   return done;
 }

@@ -54,7 +54,10 @@ async function verify(site, want) {
   // Served as the page instead, a browser would keep it as that script for a year.
   const missing = await fetchHash(site, `_app/immutable/missing-${Date.now()}.js`).catch((e) => ({ status: String(e) }));
   if (missing.status !== 404) bad.push({ p: 'a file no build has (must be HTTP 404)', status: missing.status });
-  for (const b of bad) console.error(`✗ ${b.p}: ${b.hash ? `sha256 ${b.hash} ≠ ${want.files[b.p] ?? digest}` : `HTTP ${b.status}`}`);
+  // Every visitor ends up on /trade/<coin>, which only _redirects maps to the page.
+  const market = await fetchHash(site, 'trade/BTC.html').catch((e) => ({ status: String(e) }));
+  if (market.hash !== want.files['index.html']) bad.push({ p: 'index.html', at: '/trade/BTC', ...market });
+  for (const b of bad) console.error(`✗ ${b.at ?? b.p}: ${b.hash ? `sha256 ${b.hash} ≠ ${want.files[b.p] ?? digest}` : `HTTP ${b.status}`}`);
   console.log(bad.length ? `✗ ${bad.length} of ${paths.length} files differ from ${want.version}` : `✓ ${site} serves ${want.version}: all ${paths.length} files match byte for byte, manifest.json sha256 ${digest}`);
   return !bad.length;
 }

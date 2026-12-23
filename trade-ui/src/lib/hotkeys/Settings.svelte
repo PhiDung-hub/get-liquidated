@@ -379,6 +379,6 @@
     .io textarea { font-size: max(16px, 1em); }
     .hks .keys { display: none; }
     .hks { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(72px, auto); }
-    [data-testid='settings'] { inset: auto 0 0; transform: none; width: 100%; height: 92dvh; border-width: 1px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+    [data-testid='settings'] { inset: auto 0 0; transform: none; width: 100%; height: 92dvh; border-width: 1px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); padding-left: max(clamp(12px, 2vw, 18px), env(safe-area-inset-left)); padding-right: max(clamp(12px, 2vw, 18px), env(safe-area-inset-right)); }
   }
 </style>

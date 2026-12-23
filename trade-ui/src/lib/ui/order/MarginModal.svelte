@@ -5,7 +5,7 @@
   import { assetData } from '$lib/account/assetData.svelte';
   import { positionOf } from '$lib/account/inventory.svelte';
   import { setLeverage } from '$lib/orders/execute';
-  import { ui } from '$lib/ui/state.svelte';
+  import { closer } from '$lib/ui/state.svelte';
 
   const MODES = [
     {
@@ -34,7 +34,7 @@
     cross = !locked && cur.type === 'cross';
   });
 
-  const close = () => (ui.overlay = null);
+  const close = closer();
   function pick(e: MouseEvent, isCross: boolean) {
     (e.currentTarget as HTMLElement).blur();
     cross = isCross;

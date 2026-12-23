@@ -16,6 +16,8 @@
   );
   const scope = $derived(sweep.scope);
   const scoped = $derived(scope ? resting.filter((o) => inSweepScope(scope, o.coin, o.side === 'B')).length + chases.list.filter((c) => c.state === 'chasing' && inSweepScope(scope, c.coin, c.isBuy)).length : 0);
+  /** The chases stopped on opening were all there was. Enter still runs, for an order that shows late. */
+  const done = $derived(!!scope && !scoped && sweep.stopped > 0 && !chases.list.some((c) => c.state === 'stopping'));
   const all = $derived(sweep.ticked.length === sweep.coins.length);
   const toggle = (coin: string) => (sweep.ticked = sweep.ticked.includes(coin) ? sweep.ticked.filter((c) => c !== coin) : [...sweep.ticked, coin]);
   const tap = (f: () => unknown) => (e: MouseEvent) => ((e.currentTarget as HTMLElement).blur(), f());
@@ -28,7 +30,7 @@
 <div class="scrim" role="presentation" onclick={closeSweep}></div>
 <div class="sheet" role="dialog" data-sheet aria-label={flatten ? 'Flatten' : 'Cancel all'} tabindex="-1" bind:this={dialog} data-testid="sweep" data-kind={sweep.kind}>
   {#if scope}
-    <h3 data-testid="sweep-scope">Cancel {scoped} {scope.isBuy === undefined ? '' : scope.isBuy ? 'buy ' : 'sell '}order{scoped === 1 ? '' : 's'}{#if scope.coin}{' '}on <Coin coin={scope.coin} />{/if}, TP/SL included</h3>
+    <h3 data-testid="sweep-scope">{#if done}No orders left to cancel{:else}Cancel {scoped} {scope.isBuy === undefined ? '' : scope.isBuy ? 'buy ' : 'sell '}order{scoped === 1 ? '' : 's'}{#if scope.coin}{' '}on <Coin coin={scope.coin} />{/if}, TP/SL included{/if}</h3>
   {:else}
   <h3>{flatten ? 'Flatten: close, then cancel orders where flat' : 'Cancel all orders, TP/SL included'}</h3>
   <table>
@@ -55,7 +57,7 @@
   <div class="actions">
     <button data-testid="sweep-cancel" disabled={sweep.busy} onclick={tap(closeSweep)}>Cancel</button>
     <button class="go" data-testid="sweep-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={sweep.busy ? 'Submission in progress.' : 'Select at least one market to confirm.'} disabled={sweep.busy || (!scope && !sweep.ticked.length)} onclick={tap(runSweep)}>
-      {sweep.busy ? '…' : scope ? `Cancel ${scoped} order${scoped === 1 ? '' : 's'}` : `${flatten ? 'Flatten' : 'Cancel orders on'} ${sweep.ticked.length} of ${sweep.coins.length}`}
+      {sweep.busy ? '…' : done ? 'Done' : scope ? `Cancel ${scoped} order${scoped === 1 ? '' : 's'}` : `${flatten ? 'Flatten' : 'Cancel orders on'} ${sweep.ticked.length} of ${sweep.coins.length}`}
     </button>
   </div>
 </div>

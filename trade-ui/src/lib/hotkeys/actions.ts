@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { market, selectCoin } from '$lib/market/market.svelte';
 import { isSpot, listed, meta } from '$lib/market/meta.svelte';
 import { bbo } from '$lib/market/book.svelte';
@@ -111,10 +112,13 @@ function positionExit(kind: 'TP' | 'SL') {
   ui.overlay = { kind: 'positionTpsl', coin: c, focus: kind };
 }
 
-function focusSize() {
+async function focusSize() {
+  // Run from Help, the page first lets go of any field as the overlay closes.
+  await tick();
   const el = document.querySelector<HTMLInputElement>('[data-testid="panel-size"]');
-  el?.focus();
-  el?.select();
+  if (ui.chartFull || !el?.getClientRects().length) throw new Error('open the order panel first');
+  el.focus();
+  el.select();
 }
 
 const interval = (i: number) => () => { settings.chart.interval = INTERVALS[i]; persist(); };

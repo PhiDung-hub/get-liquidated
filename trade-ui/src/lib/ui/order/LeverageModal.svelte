@@ -6,7 +6,7 @@
   import { assetData } from '$lib/account/assetData.svelte';
   import { positionOf } from '$lib/account/inventory.svelte';
   import { setLeverage } from '$lib/orders/execute';
-  import { ui } from '$lib/ui/state.svelte';
+  import { closer } from '$lib/ui/state.svelte';
 
   const props: { coin?: string } = $props();
   const coin = untrack(() => props.coin ?? market.coin);
@@ -26,7 +26,7 @@
   });
   const fill = $derived(a.maxLeverage > 1 ? ((value - 1) / (a.maxLeverage - 1)) * 100 : 100);
 
-  const close = () => (ui.overlay = null);
+  const close = closer();
   const blur = (e: Event) => (e.currentTarget as HTMLElement).blur();
   // A press on selected page text starts a native drag of it, which cancels the thumb's drag.
   const unselect = () => getSelection()?.removeAllRanges();

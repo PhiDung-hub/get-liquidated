@@ -28,7 +28,7 @@ export const annotationReply = annotationMessage.extend({
 });
 export type AnnotationQuestion = z.infer<typeof annotationQuestion>;
 export type AnnotationReply = z.infer<typeof annotationReply>;
-const YEAR = 365 * 86_400_000;
+const HISTORY = 20 * 365 * 86_400_000;
 const num = z.number().finite();
 const px = num.positive();
 const ms = z.number().int().nonnegative();
@@ -61,7 +61,7 @@ export const userMarkInput = z.object({
   attachments
 }).strict()
   .refine((m) => (m.type === 'zone') === (m.b !== undefined), 'a zone needs b; a level must not have it')
-  .refine((m) => m.t0 <= m.t1 && m.t0 > Date.now() - YEAR && m.t1 < Date.now() + 86_400_000, 't0..t1 must be a range within the last year');
+  .refine((m) => m.t0 <= m.t1 && m.t0 > Date.now() - HISTORY && m.t1 < Date.now() + 86_400_000, 'pick candles from the last 20 years, none in the future');
 export type UserMarkInput = z.input<typeof userMarkInput>;
 export const modelName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,63}$/);
 export const clientSession = z.object({

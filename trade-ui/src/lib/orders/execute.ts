@@ -363,8 +363,8 @@ const fullyFilled = (e: Entry) => e.state === 'filled' && (e.filledSz ?? 0) >= e
 const whyNot = (r: PromiseSettledResult<Entry[]>) =>
   r.status === 'rejected' ? (r.reason as Error)?.message || 'failed' : r.value.every(fullyFilled) ? '' : (r.value.find((e) => !fullyFilled(e))?.error ?? 'not filled');
 
-/** Closes the chosen coins first, then cancels their orders only where the exchange confirms them flat: cancelling first would strip stop-losses if a close then fails. `orders` is read after the closes. */
-export async function flattenCoins(coins: string[], orders: () => { coin: string; oid: number }[] = () => openOrders.list) {
+/** Closes the chosen coins first, then cancels their orders only where the exchange confirms them flat: cancelling first would strip stop-losses if a close then fails. `orders` is read after the closes. `stopped`: the caller already stopped a chase, so nothing left to do is no error. */
+export async function flattenCoins(coins: string[], orders: () => { coin: string; oid: number }[] = () => openOrders.list, stopped = false) {
   if (!inventory.loaded) throw new Error('positions not loaded yet');
   assertOrdersLoaded();
   const dexes = dexesOf(coins);
@@ -384,7 +384,7 @@ export async function flattenCoins(coins: string[], orders: () => { coin: string
     failed.size ? `not flat on ${[...failed].map(([c, why]) => `${c} (${readable(c, why)})`).join(', ')} — their orders left in place` : '',
     cancel.error
   ].filter(Boolean);
-  if (failed.size || cancel.error || !parts.length) toast.error(`Flatten: ${parts.join(' · ') || 'nothing to do'}`);
+  if (failed.size || cancel.error || (!parts.length && !stopped)) toast.error(`Flatten: ${parts.join(' · ') || 'nothing to do'}`);
 }
 
 /** The best price on the passive side for a reduce-only ALO: this market's live book, else one l2Book read. */

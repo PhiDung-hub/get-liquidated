@@ -23,8 +23,8 @@ const unlisted = () =>
 /** Every order a cancel has to reach. */
 export const restingOrders = () => [...openOrders.list, ...unlisted()];
 
-/** Cancels at once beside the chase stops; only a chase order whose own cancel the exchange confirmed is left out. With `isBuy`, only that side, and false when it had nothing. */
-export async function stopThenCancel(inScope: (coin: string) => boolean, includeTriggers: boolean, isBuy?: boolean) {
+/** Cancels at once beside the chase stops; only a chase order whose own cancel the exchange confirmed is left out. With `isBuy`, only that side, and false when it had nothing. `stopped`: the caller already stopped a chase, so nothing left is no error. */
+export async function stopThenCancel(inScope: (coin: string) => boolean, includeTriggers: boolean, isBuy?: boolean, stopped = false) {
   // Read before the stops, which end a chase's claim on its order.
   const orders = restingOrders();
   const stopping = stopChases(inScope, isBuy);
@@ -34,7 +34,7 @@ export async function stopThenCancel(inScope: (coin: string) => boolean, include
     (o) => inScope(o.coin) && (includeTriggers || (!o.isTrigger && !isTrailing(o))) && onSide(isBuy, o.side === 'B') && !(o.cloid && cleared.has(o.cloid))
   );
   if (isBuy !== undefined && !rest.length && !stopping.length) return false;
-  if (rest.length || !stopping.length) await cancelOrders(rest);
+  if (rest.length || !(stopping.length || stopped)) await cancelOrders(rest);
   await Promise.all(stopping);
   return true;
 }
@@ -77,23 +77,26 @@ export function closeSweep() {
 
 /** Flatten closes first and cancels only where flat; cancel-all cancels every order of the ticked coins, TP/SL included. */
 export async function runSweep() {
-  const coins = sweep.coins.filter((c) => sweep.ticked.includes(c));
-  const scope = sweep.scope;
+  const { kind, scope, coins: own } = sweep;
+  const coins = own.filter((c) => sweep.ticked.includes(c));
   if (sweep.busy) return;
   if (!scope && !coins.length) return void toast.error('nothing ticked');
   const waits = stopping;
   stopping = [];
   sweep.busy = true;
   try {
-    if (scope) await stopThenCancel((c) => inSweepScope(scope, c), true, scope.isBuy);
-    else if (sweep.kind === 'cancel') await stopThenCancel((c) => coins.includes(c), true);
-    else await flattenCoins(coins, restingOrders);
+    if (scope) await stopThenCancel((c) => inSweepScope(scope, c), true, scope.isBuy, sweep.stopped > 0);
+    else if (kind === 'cancel') await stopThenCancel((c) => coins.includes(c), true, undefined, sweep.stopped > 0);
+    else await flattenCoins(coins, restingOrders, sweep.stopped > 0);
     await Promise.all(waits);
-    if (sweep.kind === 'flatten' && waits.length) await warnIfNotFlat(coins);
+    if (kind === 'flatten' && waits.length) await warnIfNotFlat(coins);
   } catch (e) {
-    toast.error(`${sweep.kind === 'flatten' ? 'Flatten' : 'Cancel all'}: ${(e as Error).message}`);
+    toast.error(`${kind === 'flatten' ? 'Flatten' : 'Cancel all'}: ${(e as Error).message}`);
   } finally {
-    sweep.busy = false;
-    ui.overlay = null;
+    // `/` can have replaced the checklist mid-send, and another can be open by now.
+    if (sweep.coins === own) {
+      sweep.busy = false;
+      if (ui.overlay === 'sweep') ui.overlay = null;
+    }
   }
 }

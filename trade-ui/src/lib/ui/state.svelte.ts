@@ -1,3 +1,4 @@
+import { onDestroy } from 'svelte';
 import { closing } from '$lib/orders/ticket.svelte';
 import { toast } from './toast.svelte';
 import { phone } from './touch';
@@ -10,8 +11,15 @@ export const ui = $state({
   overlay: null as Overlay, chartFull: false, bottomTab: 'positions' as BottomTab, bookTab: 'book' as 'book' | 'trades',
   settingsTab: 'execution' as SettingsTab, panelTab: 'trade' as 'trade' | 'ai', intervalInput: '', marketTab: 'chart' as 'chart' | 'book' | 'trades' | 'funding'
 });
+/** Closes the dialog that calls it, only while it is still up: `/` can replace it mid-send, and a late close would land the rest of the typed market on the page as hotkeys. Call during component init. */
+export function closer() {
+  let up = true;
+  onDestroy(() => (up = false));
+  return () => { if (up) ui.overlay = null; };
+}
 /** A position dialog's one send. Confirm is refused, with the reason in `blocked`, on an `error`, while a send is out, and for 350 ms after the dialog opens as a low card: the tap that opened it lands where Confirm sits, so the second of a double tap, or a key, must not confirm. A centred dialog is live at once. Nothing closes the dialog mid-send, and a send that threw keeps it open. Call during component init. */
 export function confirming(error: () => string, send: () => Promise<unknown>) {
+  const done = closer();
   let armed = $state(!phone.current);
   let busy = $state(false);
   $effect(() => {
@@ -28,7 +36,7 @@ export function confirming(error: () => string, send: () => Promise<unknown>) {
       closing.n++;
       try {
         await send();
-        ui.overlay = null;
+        done();
       } catch (e) {
         toast.error((e as Error).message);
         busy = false;

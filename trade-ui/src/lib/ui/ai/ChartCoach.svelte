@@ -25,10 +25,6 @@
     untrack(() => { if (coach.demo && coach.demo.coin !== coin) { coach.demo = null; coach.error = ''; } });
   });
   const mode = showCoach;
-  function key(e: KeyboardEvent) {
-    e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); coach.open = false; }
-  }
   onMount(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || ui.overlay || annotationChat.markId || annotationChat.pending || menus.open) return;
@@ -42,7 +38,7 @@
 </script>
 
 {#if coach.open && !ui.overlay && !annotationChat.markId && !annotationChat.pending}
-  <div class="coach" class:minimized={coach.collapsed} role="dialog" aria-modal="false" aria-label="AI chart coach" tabindex="-1" onkeydown={key} data-testid="chart-coach">
+  <div class="coach" class:minimized={coach.collapsed} role="dialog" aria-modal="false" aria-label="AI chart coach" tabindex="-1" data-testid="chart-coach">
     <header><strong>{coach.collapsed && coach.mode === 'demo' ? 'DEMO' : 'Chart coach'} <span class="dim">· {market.coin}</span></strong><button aria-label={coach.collapsed ? 'Expand chart coach' : 'Minimize chart coach'} aria-expanded={!coach.collapsed} onclick={() => coach.collapsed = !coach.collapsed}>{coach.collapsed ? '+' : '−'}</button><button aria-label="Close chart coach" onclick={() => coach.open = false}>✕</button></header>
     <div class="picker" hidden={coach.collapsed}><Menu value={setup.id} options={SETUPS.map((s) => ({ value: s.id, label: s.name }))} onpick={(id) => pickSetup(id as SetupId)} testid="coach-setup" ariaLabel="Trading setup" align="left" dropdown /><span class="dim" data-testid="coach-setup-note">{setup.style} · {setup.timeframe}</span></div>
     <nav aria-label="Coach views" hidden={coach.collapsed}>

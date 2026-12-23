@@ -1,6 +1,16 @@
 <script lang="ts" module>
-  /** Open menus; while any is, order keys are refused. */
-  export const menus = { open: 0 };
+  /** Open menus; while any is, order keys are refused. close shuts the open one, closedAt is when the last one went. */
+  export const menus = { open: 0, close: null as (() => void) | null, closedAt: 0 };
+  /** Counts a menu open, closed by `close` on Back; returns its end. */
+  export function menuOpen(close: () => void) {
+    menus.open++;
+    menus.close = close;
+    return () => {
+      menus.open--;
+      menus.close = null;
+      menus.closedAt = Date.now();
+    };
+  }
 </script>
 
 <script lang="ts">
@@ -129,9 +139,7 @@
   }
 
   $effect(() => {
-    if (!open) return;
-    menus.open++;
-    return () => void menus.open--;
+    if (open) return menuOpen(close);
   });
 
   $effect(() => {

@@ -153,7 +153,7 @@
   .status { color: var(--bright); margin-bottom: 0; }
   .status:empty { display: none; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
-    .migration { inset: auto 0 0; transform: none; width: 100%; max-height: 94dvh; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); border-radius: var(--radius) var(--radius) 0 0; border-width: 1px 0 0; }
+    .migration { inset: auto 0 0; transform: none; width: 100%; max-height: 94dvh; padding: 20px max(16px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); border-radius: var(--radius) var(--radius) 0 0; border-width: 1px 0 0; }
     h3 { font-size: 23px; }
     section { padding: 14px; }
     textarea { font-size: 16px; }

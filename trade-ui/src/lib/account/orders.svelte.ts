@@ -7,6 +7,8 @@ import { arr, num, str } from '$lib/util/parse';
 export interface OpenOrder {
   coin: string; side: 'B' | 'A'; limitPx: number; sz: number; origSz: number; origSzKnown?: boolean; oid: number; cloid?: string; timestamp: number;
   reduceOnly: boolean; isTrigger: boolean; triggerPx: number; orderType: string; tif: string | null; triggerCondition: string;
+  /** Trigger prices of the TP and SL a resting entry carries until it fills. */
+  tp?: number; sl?: number;
 }
 /** `at` is when the feed last pushed. */
 export const openOrders = $state({ list: [] as OpenOrder[], loaded: false, at: 0 });
@@ -30,11 +32,16 @@ export function fillProgress(f: Fill) {
   return { total, filled, remaining, working, partial: remaining > Math.max(1e-9, total * 1e-9) };
 }
 
+/** Never throws: an odd child must not drop the feed. */
+function childPx(o: any, type: 'Take Profit' | 'Stop') {
+  const px = Array.isArray(o.children) ? Number(o.children.find((c: any) => String(c?.orderType).startsWith(type))?.triggerPx) : NaN;
+  return px > 0 && px < Infinity ? px : undefined;
+}
 const order = (o: any): OpenOrder => ({
   coin: str(o.coin, 'coin'), side: o.side === 'B' ? 'B' : 'A', limitPx: num(o.limitPx, 'limitPx'), sz: num(o.sz, 'sz'),
   origSz: num(o.origSz ?? o.sz, 'origSz'), origSzKnown: o.origSz != null, oid: num(o.oid, 'oid'), cloid: o.cloid ?? undefined, timestamp: num(o.timestamp, 'timestamp'),
   reduceOnly: !!o.reduceOnly, isTrigger: !!o.isTrigger, triggerPx: Number(o.triggerPx ?? 0), orderType: o.orderType ?? 'Limit', tif: o.tif ?? null,
-  triggerCondition: o.triggerCondition ?? ''
+  triggerCondition: o.triggerCondition ?? '', tp: childPx(o, 'Take Profit'), sl: childPx(o, 'Stop')
 });
 /** By type, never isTrigger: what a live row carries there is unknown. Not an SL: its trigger moves, and it can neither be moved nor edited. */
 export const isTrailing = (o: { oid: number; orderType?: string }) => o.orderType === 'Trailing Stop Market';

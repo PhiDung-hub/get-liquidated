@@ -9,7 +9,7 @@
   import { adjustMargin } from '$lib/orders/execute';
   import { cutDecimals } from '$lib/signing/wire';
   import { fmtPx, fmtUsd } from '$lib/util/format';
-  import { ui } from '$lib/ui/state.svelte';
+  import { closer } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
 
   const STRICT = 'Strict isolated: margin cannot be removed, it is released as the position closes.';
@@ -23,7 +23,7 @@
   let busy = $state(false);
   let own = $state<number[] | null>(null);
 
-  const close = () => (ui.overlay = null);
+  const close = closer();
   $effect(() => {
     if (!p || p.szi === 0 || p.leverage.type !== 'isolated') close();
   });

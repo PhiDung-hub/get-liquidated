@@ -111,12 +111,14 @@
       })
       .map((r) => r.a);
   });
-  // Rows render 60 first, then 80 a frame, so opening, a tab or a keystroke paints at once; a new filter starts over.
+  // Rows render 60 first, then 80 more whenever the end is within a screen, so opening, a tab, a keystroke or a price frame paints at once; a new filter starts over.
   let limit = $derived.by(() => (void [q, tab, sub, starredOnly], 60));
   $effect(() => {
     if (limit >= list.length) return;
-    const f = requestAnimationFrame(() => (limit += 80));
-    return () => cancelAnimationFrame(f);
+    const grow = () => { if (rows.scrollTop + 2 * rows.clientHeight > rows.scrollHeight) limit += 80; };
+    grow();
+    rows.addEventListener('scroll', grow, { passive: true });
+    return () => rows.removeEventListener('scroll', grow);
   });
   let highlightedCoin = $derived.by(() => (void [q, tab, sub, starredOnly, sort, descending], ''));
   const hi = $derived(Math.max(0, list.findIndex((a) => a.name === highlightedCoin)));
@@ -241,7 +243,7 @@
   .cmp .chip { padding: 2px 6px; }
   tr.picked td { background: var(--surface); color: var(--bright); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
-    .picker { top: env(safe-area-inset-top); left: 0; width: 100%; max-height: calc(92dvh - env(safe-area-inset-top)); border-width: 0 0 1px; }
+    .picker { top: env(safe-area-inset-top); left: 0; width: 100%; max-height: calc(92dvh - env(safe-area-inset-top)); padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); border-width: 0 0 1px; }
     .mobile-sort { display: flex; gap: 4px; }
     .mobile-sort button { padding: 5px 8px; }
     .wide { display: none; }

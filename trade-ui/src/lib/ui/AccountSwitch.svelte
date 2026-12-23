@@ -241,6 +241,6 @@
     .row:has(.enable) { grid-template: 'pick name value rm' 'pick addr addr .' 'pick state state .' / auto minmax(0, 1fr) auto auto; }
     .row .enable { justify-self: start; margin-top: 4px; }
     .scrim { background: #000b; }
-    .list { inset: auto 0 0; min-width: 0; max-width: none; max-height: 80dvh; overflow-y: auto; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: var(--radius) var(--radius) 0 0; }
+    .list { inset: auto 0 0; min-width: 0; max-width: none; max-height: 80dvh; overflow-y: auto; padding: 8px max(10px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); border-width: 1px 0 0; border-radius: var(--radius) var(--radius) 0 0; }
   }
 </style>

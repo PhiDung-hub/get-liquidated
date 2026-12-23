@@ -260,7 +260,7 @@
     {#if pending.length}
       {@const answering = !!agent.answerer?.answering.includes(mark?.id ?? '')}
       {@const handed = !agent.answerer && woke === mark?.id}
-      <div class="waiting"><p class="dim" data-testid="annotation-waiting">{answering ? 'Claude Code is answering…' : agent.answerer ? (agent.answerer.error ?? 'Waiting for Claude Code to answer.') : handed ? 'Sent to your running AI session. Its reply appears here.' : 'Waiting for your local AI client to read and reply.'}</p><small data-testid="annotation-elapsed">{waited}s</small></div>
+      <div class="waiting"><p class="dim" data-testid="annotation-waiting">{answering ? 'Claude Code is answering…' : agent.answerer ? (agent.answerer.error ?? (now - pending.at(-1)!.created > 5000 ? 'Not answered. Ask again to retry.' : 'Waiting for Claude Code to answer.')) : handed ? 'Sent to your running AI session. Its reply appears here.' : 'Waiting for your local AI client to read and reply.'}</p><small data-testid="annotation-elapsed">{waited}s</small></div>
       {#if !answering && !handed}<button data-testid="annotation-copy" onclick={copy}>{copied ? 'Copied — paste into your AI client' : 'Copy request for Codex / Claude'}</button>{/if}
     {/if}
     {#if blocked}<p class="dim" data-testid="annotation-blocked">{blocked}</p>{/if}

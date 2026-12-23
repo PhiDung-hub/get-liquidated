@@ -28,6 +28,9 @@ export function escapeChart(): boolean {
   return false;
 }
 
+/** The start of the bar now forming: the companion refuses a range that ends in the blank space after it. */
+const newestBar = () => barStart(Date.now(), MS[settings.chart.interval as Interval] ?? 60_000);
+
 /**
  * The selected drawing, or else the finished measure, as the point or zone its chat opens on; null when the chart has neither.
  * A horizontal line has no time of its own and a vertical one no price: they sit at the newest bar and at the mark price.
@@ -38,10 +41,9 @@ export function pickSelected(): Selection | null {
   const pts = d ? d.pts : m ? [m.a, m.b] : null;
   if (!pts) return null;
   const interval = settings.chart.interval;
-  const now = Date.now();
-  const bar = barStart(now, MS[interval as Interval] ?? 60_000);
+  const bar = newestBar();
   // The companion takes a range within the last year that ends by now.
-  const clamp = (t: number) => Math.round(Math.min(bar, Math.max(now - 364 * 864e5, t)));
+  const clamp = (t: number) => Math.round(Math.min(bar, Math.max(Date.now() - 364 * 864e5, t)));
   const base = { coin: market.coin, interval };
   const mark = market.ctx?.markPx ?? 0;
   if (d?.kind === 'h') return pts[0].p > 0 ? { ...base, type: 'level', a: pts[0].p, t0: bar, t1: bar } : null;
@@ -174,8 +176,9 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
   /** Ask AI: a press picks the candle and price under it, a drag a zone; mouse and touch alike, since the tool must work on phones. */
   let asking: { x: number; y: number; a: Pt; b: Pt } | null = null;
   const pickOf = (a: Pt, b: Pt, zone: boolean): Selection => {
-    const [t0, t1] = a.t <= b.t ? [a.t, b.t] : [b.t, a.t];
-    return zone ? { coin: market.coin, interval: settings.chart.interval, type: 'zone', a: Math.min(a.p, b.p), b: Math.max(a.p, b.p), t0, t1 } : { coin: market.coin, interval: settings.chart.interval, type: 'level', a: a.p, t0: a.t, t1: a.t };
+    const bar = times().at(-1) ?? newestBar();
+    const [at, to] = [Math.min(bar, a.t), Math.min(bar, b.t)];
+    return zone ? { coin: market.coin, interval: settings.chart.interval, type: 'zone', a: Math.min(a.p, b.p), b: Math.max(a.p, b.p), t0: Math.min(at, to), t1: Math.max(at, to) } : { coin: market.coin, interval: settings.chart.interval, type: 'level', a: a.p, t0: at, t1: at };
   };
   function askDown(e: PointerEvent) {
     if (drawings.tool !== 'ask' || e.button !== 0) return;

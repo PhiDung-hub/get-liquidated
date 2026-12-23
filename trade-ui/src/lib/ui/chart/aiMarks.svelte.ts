@@ -1,6 +1,6 @@
 import { LineStyle, type IPriceLine, type IPrimitivePaneRenderer, type ISeriesApi, type ISeriesPrimitive, type Time } from 'lightweight-charts';
 import { untrack } from 'svelte';
-import { agent, noAi, type Mark } from '$lib/agent/agent.svelte';
+import { agent, fromPanel, noAi, type Mark } from '$lib/agent/agent.svelte';
 import { meta } from '$lib/market/meta.svelte';
 import { settings } from '$lib/settings/settings.svelte';
 import { phone } from '$lib/ui/touch';
@@ -128,7 +128,7 @@ export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getC
     });
     $effect(() => {
       const coin = getCoin();
-      const shown = settings.chart.indicators.ai.on && !noAi() ? agent.marks.filter((m) => m.coin === coin) : [];
+      const shown = settings.chart.indicators.ai.on && !noAi() ? agent.marks.filter((m) => m.coin === coin && !fromPanel(m)) : [];
       untrack(() => sync(shown));
     });
     // A label's measured width, a bias chip's legend row, or a position label or order tag moving re-places them.

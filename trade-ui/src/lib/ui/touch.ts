@@ -48,7 +48,7 @@ export const notePress = (e: PointerEvent) => (pressed = e.composedPath());
 /** Tab stays inside an open dialog (its fields, then its buttons) and, in the order panel, moves between its typed fields only. */
 export function tabStops(e: KeyboardEvent) {
   if (e.key !== 'Tab' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-  const dialog = openDialog() ?? document.activeElement?.closest('[role=dialog]');
+  const dialog = openDialog();
   if (dialog) return step(e, [...all(dialog, 'input, select, textarea, a[href]'), ...all(dialog, 'button')]);
   const active = document.activeElement;
   const at = active && active !== document.body ? active : pressed.find((t): t is Element => t instanceof Element && t.isConnected);

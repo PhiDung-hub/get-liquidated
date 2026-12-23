@@ -600,6 +600,10 @@ export async function askAnnotation(markId: string, message: string, attachments
 /** Saves a point or zone picked on the chart with its first question and what the chart drew inside it; the local AI answers it as an annotation thread. */
 export async function askSelection(selection: Selection, message: string, context?: SelectionContext, attachments?: string[]): Promise<Mark> {
   const address = agent.address;
+  const mine = agent.marks.filter((m) => m.coin === selection.coin && m.author === 'user');
+  // The companion refuses one more, and the chart does not draw the panel's questions, so the oldest of those makes room.
+  const oldest = mine.length >= USER_MARKS_PER_COIN && mine.filter(fromPanel).sort((x, y) => x.expires - y.expires)[0];
+  if (oldest) await deleteMark(oldest.id);
   const { mark, chat } = await call<{ mark: Mark; chat: AnnotationChat }>('marks', post({ ...selection, message, ...(context ? { context } : {}), ...attached(attachments) }));
   if (agent.address !== address) throw new Error('AI workspace changed; reconnect before sending another question');
   if (!isState({ suggestions: [], marks: [mark], chats: [chat] })) throw new Error('Invalid annotation response');
@@ -613,7 +617,7 @@ export const copyRequest = (mark: Pick<Mark, 'id' | 'coin'>) => `Use getliq anno
 
 const USER_MARKS_PER_COIN = 20;
 /** A point the panel made: its time is when the question was asked. A chart pick's time is a bar's, or a year ago for an older line. */
-const fromPanel = (m: Mark) => m.type === 'level' && !!m.t1 && m.t0 === m.t1 && m.t1 % 60_000 > 0 && Math.abs(m.created - m.t1) < 60_000;
+export const fromPanel = (m: Mark) => m.type === 'level' && !!m.t1 && m.t0 === m.t1 && m.t1 % 60_000 > 0 && Math.abs(m.created - m.t1) < 60_000;
 /** The panel's composer: continues this coin's panel thread (its mark id is kept per coin, so a reload continues it), else asks about a point at the mark price now on the chart's interval; a running session is asked to answer when Claude Code does not. */
 const PANEL_THREADS = 'trade-ui:panel-threads';
 export async function askNow(message: string, attachments?: string[]) {
@@ -627,10 +631,6 @@ export async function askNow(message: string, attachments?: string[]) {
   else {
     const px = market.ctx?.markPx ?? 0;
     if (!(px > 0)) throw new Error(`No price for ${coin} yet`);
-    const mine = agent.marks.filter((m) => m.coin === coin && m.author === 'user');
-    // The companion refuses one more, so the panel's own oldest question makes room.
-    const oldest = mine.length >= USER_MARKS_PER_COIN && mine.filter(fromPanel).sort((x, y) => x.expires - y.expires)[0];
-    if (oldest) await deleteMark(oldest.id);
     const t = Date.now();
     id = (await askSelection({ coin, interval: settings.chart.interval, type: 'level', a: px, t0: t, t1: t }, message, undefined, attachments)).id;
     save(PANEL_THREADS, { ...threads, [coin]: id });

@@ -68,7 +68,18 @@ function linkedAccounts(n: Network = net.current): SavedAccounts | null {
 }
 const savedAccounts = load<SavedAccounts>(accountsKey, {});
 export const accounts = $state({ list: parseList(savedAccounts) });
-const saveAccounts = () => save(session.linked ? linkedKey(net.current) : accountsKey, { active: session.master, list: accounts.list });
+/** This tab's own account, so a reload keeps it whichever account another tab chose last. */
+const tabKey = `trade-ui:active:${net.current}`;
+function tabAccount() {
+  try { return sessionStorage.getItem(tabKey); } catch { return null; }
+}
+function saveTabAccount(address: string | null) {
+  try { sessionStorage.setItem(tabKey, address ?? ''); } catch (e) { console.warn(`storage: could not save ${tabKey}`, e); }
+}
+function saveAccounts() {
+  save(session.linked ? linkedKey(net.current) : accountsKey, { active: session.master, list: accounts.list });
+  saveTabAccount(session.master);
+}
 const listed = (address: string) => accounts.list.some((a) => a.address === address);
 function addAccount(address: string) {
   const a = address.toLowerCase();
@@ -136,7 +147,7 @@ function adoptStored() {
   agentKey = hexToKey(stored.key);
   session.agent = { address: stored.address, validUntil: null };
   warmUp();
-  refreshAgentExpiry().catch((e) => toast.error(e.message));
+  recheckAgent();
 }
 
 function dropSigner() {
@@ -155,6 +166,8 @@ let walletPending = $state(false);
 const walletBlocked = () => inFlight() || walletPending;
 export const walletReady = () => !walletBlocked();
 
+const startAccount = (saved: SavedAccounts) => [tabAccount(), saved.active].find((a): a is string => typeof a === 'string' && listed(a));
+
 export async function initSession() {
   const u = new URLSearchParams(location.search).get('user');
   if (u && /^0x[0-9a-fA-F]{40}$/.test(u)) session.watch = u.toLowerCase();
@@ -164,9 +177,9 @@ export async function initSession() {
   if (linked) {
     session.linked = true;
     accounts.list = parseList(linked);
-    return useMaster(listed(String(linked.active)) ? String(linked.active) : accounts.list[0].address);
+    return useMaster(startAccount(linked) ?? accounts.list[0].address);
   }
-  const active = typeof savedAccounts.active === 'string' && listed(savedAccounts.active) ? savedAccounts.active : null;
+  const active = startAccount(savedAccounts);
   if (active) return useMaster(active);
   const [account] = await walletAccounts().catch(() => []);
   if (account && (!accounts.list.length || listed(account))) return useMaster(addAccount(account));
@@ -178,6 +191,8 @@ function dropOffer() {
   offer?.drop();
   offer = null;
 }
+/** Takes away the notice of a switch made out of view, which holds until this page changes account again. */
+let dropMoved = () => {};
 
 /** Lists the account the wallet switched to and trades on it, only once Connect is clicked; while busy it is listed and followed once idle. */
 async function connectOffered(account: string) {
@@ -211,11 +226,22 @@ function followWallet(value: unknown) {
     return;
   }
   // The wallet, not this page, moved the account: the next order goes to it, so say so.
-  toast.info(`Wallet switched to ${fmtAddr(account)}: orders now go to this account`);
+  const text = `Wallet switched to ${fmtAddr(account)}: orders now go to this account`;
   useMaster(addAccount(account)).catch((e) => toast.error(e.message));
+  if (visible) toast.info(text);
+  else dropMoved = toast.sticky(text);
 }
 
 export const resumeWallet = () => deferred && followWallet(deferred.accounts);
+
+/** Ends a ?user= view, in the address too: a reload would bring the other account back. */
+export function stopWatching() {
+  session.watch = null;
+  const url = new URL(location.href);
+  if (!url.searchParams.has('user')) return;
+  url.searchParams.delete('user');
+  try { history.replaceState(history.state, '', url); } catch (e) { console.warn('could not strip ?user= from the address bar', e); }
+}
 
 export async function connectWallet() {
   if (walletBlocked()) throw new Error('Wait for pending wallet requests, orders and chases before connecting');
@@ -227,6 +253,7 @@ export async function connectWallet() {
     if (inFlight()) throw new Error('Wait for pending orders before switching account');
     session.linked = false;
     save(linkedKey(net.current), null);
+    stopWatching();
     await useMaster(addAccount(a));
   } finally { walletPending = false; }
 }
@@ -259,6 +286,7 @@ export async function addWalletAccount(refusal: () => string) {
 export async function useMaster(address: string) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error('Invalid account address');
   dropOffer();
+  dropMoved();
   const g = ++gen;
   agentKey = null;
   session.agent = null;
@@ -306,15 +334,21 @@ export async function refreshAgentExpiry() {
   throw new Error(session.linked ? "this phone's key is no longer approved — make a new link on the desktop" : 'Stored agent is no longer approved on the exchange — enable trading again');
 }
 
+/** Nobody asked for this check, so a connection that is not back yet says nothing: the key is kept. */
+const recheckAgent = () => refreshAgentExpiry().catch((e) => { if (!(e instanceof TransportError)) toast.error(e.message); });
+
 /**
- * Follows the page into and out of view for the signer, and a phone back in view checks its key at once, so a revoke
- * from the desktop shows before its next order is refused. It also follows the account list other pages save, as every
- * save writes this page's whole list back.
+ * Follows the page into and out of view for the signer. A page back in view takes a key another tab approved meanwhile,
+ * and a phone checks its key at once, so a revoke from the desktop shows before its next order is refused. It also
+ * follows the account list other pages save, as every save writes this page's whole list back.
  */
 export function startRecheck() {
   const seen = () => (visible = document.visibilityState === 'visible');
-  // Nobody asked for this check, so a connection that is not back yet says nothing: the key is kept.
-  const check = () => seen() && session.linked && refreshAgentExpiry().catch((e) => { if (!(e instanceof TransportError)) toast.error(e.message); });
+  const check = () => {
+    if (!seen()) return;
+    adoptStored();
+    if (session.linked) recheckAgent();
+  };
   const follow = (e: StorageEvent) => {
     if (e.key !== (session.linked ? linkedKey(net.current) : accountsKey)) return;
     const next = session.linked ? linkedAccounts() : load<SavedAccounts | null>(accountsKey, null);
@@ -454,6 +488,8 @@ export async function adoptLinked(p: LinkPayload): Promise<void> {
   if (!agents.some((a) => String(a?.address).toLowerCase() === p.agentAddr)) throw new Error('this phone key is no longer approved — make a new link on the desktop');
   if (!storeAgent(p.master, { key: p.agentKey, address: p.agentAddr }, p.net)) throw new Error('This browser would not store the phone key — free up site storage or leave private browsing, then tap Link again');
   save(linkedKey(p.net), { active: p.master, list: known ? list : [...list, { address: p.master, label: '' }] });
+  saveTabAccount(p.master);
+  stopWatching();
   location.reload();
 }
 
@@ -462,6 +498,7 @@ export async function disconnect() {
   const master = session.master;
   const rest = session.linked ? accounts.list.filter((a) => a.address !== master) : [];
   dropOffer();
+  dropMoved();
   gen++;
   if (master) save(storeKey(master), null);
   agentKey = null;

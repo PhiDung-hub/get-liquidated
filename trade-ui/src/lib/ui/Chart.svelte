@@ -24,7 +24,7 @@
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
   import { modal, openSettings, ui } from './state.svelte';
   import { chartFont } from './display.svelte';
-  import Menu, { menus } from './order/Menu.svelte';
+  import Menu, { menuOpen } from './order/Menu.svelte';
   import { cancelLine, closeLine, lineLabels, positionLines, signed, toggleGroup } from './chart/positionLines.svelte';
   import { bindingsFor, keyLabel, type ActionId } from '$lib/hotkeys/keymap';
   import ZenToggle from './ZenToggle.svelte';
@@ -1193,11 +1193,11 @@
   <span class="sort" class:sorted={dir} role="button" tabindex="0" data-testid="group-sort-{key}" title={`${title ? title + ' ' : ''}Click to sort; a third click restores fill order.`} aria-label="Sort by {label}" onclick={() => cycleSort(key)} onkeydown={(e) => e.key === 'Enter' && cycleSort(key)}>{label}{dir ? (dir < 0 ? ' ▾' : ' ▴') : ''}</span>
 {/snippet}
 {#snippet groupRows(g: (typeof lineLabels.groups)[number])}
-  <div class="group-heading"><span>#</span>{@render sortHead('px', 'Price')}{@render sortHead('sz', 'Size')}{@render sortHead('pnl', 'Fill effect', 'PnL is what the fill closes, in price order, against the current entry, before fees.')}{@render sortHead('pos', 'Σ position')}<span></span></div>
+  <div class="group-heading"><span>#</span>{@render sortHead('px', 'Price')}{@render sortHead('sz', 'Size')}{#if !spot}{@render sortHead('pnl', 'Fill effect', 'PnL is what the fill closes, in price order, against the current entry, before fees.')}{/if}{@render sortHead('pos', spot ? 'Σ filled' : 'Σ position')}<span></span></div>
   {#each sortRows(g.rows) as { r, n } (r.key)}
     <div class="row" class:through={groupThrough !== null && n <= groupThrough} class:under={r.under} class:opening={r.phase !== 'close'} role="row" tabindex="0" onpointerenter={() => (groupThrough = n)} onpointerleave={() => (groupThrough = null)} onfocus={() => (groupThrough = n)} onblur={() => (groupThrough = null)} data-phase={r.phase} data-position={r.projected} data-testid="group-row" data-oid={r.o.oid}>
       <span class="n">{n + 1}</span>{' '}{#each r.cells as c, i}<span class:price={i === 0} class:detail={i === 2} data-testid={i === 2 ? 'group-effect' : undefined}>{#if i === 2}{#if c}<span class="transition">{c}</span>{/if}{#if r.pnl !== undefined}{#if c}<span class="effect-separator">{' · '}</span>{/if}<b class="pnl" class:buy={r.pnl > 0} class:sell={r.pnl < 0}>{signed(r.pnl)}</b>{/if}{:else}{c}{/if}</span>{' '}{/each}
-      <span class="cumulative" data-testid="group-cumulative" title="Your position if every order on this side fills, in price order, through this row."><b class:buy={r.projected > 0} class:sell={r.projected < 0}>{#if r.projected === 0}Flat{:else}<span>{r.projected > 0 ? 'Long' : 'Short'}</span>{' '}<span>{fmtSz(Math.abs(r.projected), meta.byName.get(market.coin)?.szDecimals)}</span>{/if}</b></span>
+      <span class="cumulative" data-testid="group-cumulative" title="{spot ? 'Size filled if every order in this group' : 'Your position if every order on this side'} fills, in price order, through this row."><b class:buy={!spot && r.projected > 0} class:sell={r.projected < 0}>{#if r.projected === 0}Flat{:else}{#if !spot}<span>{r.projected > 0 ? 'Long' : 'Short'}</span>{' '}{/if}<span>{fmtSz(Math.abs(r.projected), meta.byName.get(market.coin)?.szDecimals)}</span>{/if}</b></span>
       {#if r.x}
         {@const o = r.o}
         <button class="x" data-testid="group-cancel" data-oid={o.oid} disabled={r.busy} title="Cancel this order" aria-label="Cancel {o.coin} order {o.oid}" onclick={(e) => (e.currentTarget.blur(), cancelLine(o))}>✕</button>
@@ -1209,8 +1209,8 @@
   {@const scope = through === null ? 'Total' : `Through #${through + 1}`}
   {@const gain = part.reduce((sum, r) => sum + (r.pnl ?? 0), 0)}
   {@const filled = part.reduce((sum, r) => sum + r.filled, 0)}
-  <div class="group-totals" data-testid="group-totals" data-through={through === null ? undefined : through + 1} title="Totals for this group in price order, after earlier orders on the same side. Point at or focus a row to total through that row. Filled size respects reduce-only limits. Gain is realized PnL before fees; fills are not guaranteed.">
-    <span>{scope} gain <b class="pnl" class:buy={gain > 0} class:sell={gain < 0} data-testid="group-total-gain" title={`${fmtNum(gain, 2)} USD before fees`}>{signed(gain)}</b></span>
+  <div class="group-totals" data-testid="group-totals" data-through={through === null ? undefined : through + 1} title="Totals for this group in price order, after earlier orders on the same side. Point at or focus a row to total through that row. {spot ? 'Fills' : 'Filled size respects reduce-only limits. Gain is realized PnL before fees; fills'} are not guaranteed.">
+    {#if !spot}<span>{scope} gain <b class="pnl" class:buy={gain > 0} class:sell={gain < 0} data-testid="group-total-gain" title={`${fmtNum(gain, 2)} USD before fees`}>{signed(gain)}</b></span>{/if}
     <span>{scope} filled <b data-testid="group-total-filled">{fmtSz(filled, meta.byName.get(market.coin)?.szDecimals)} {nameOf(market.coin)}</b></span>
   </div>
 {/snippet}
@@ -1334,7 +1334,7 @@
         <span class="clip" title={g.text}>{g.text}</span>{' '}
         <button class="x" data-testid="group-open" style:width="{lineLabels.size}px" title={open ? 'Hide these orders' : 'List these orders'} aria-expanded={open} aria-label="List {g.rows.length} orders" onclick={(e) => (e.currentTarget.blur(), toggleGroup(g.key))}>{open ? '▾' : '▸'}</button>
         {#if open && !narrow.current}
-          <div class="rows" class:up={g.up} popover="manual" {@attach (n) => n.showPopover()} data-testid="group-list" onscroll={measureRows} style:left="{g.vx}px" style:top="{g.vy}px" style:max-width="{g.span}px" style:max-height="{g.room}px" style:grid-auto-rows="minmax({Math.max(30, lineLabels.size * 2)}px, max-content)">
+          <div class="rows" class:up={g.up} popover="manual" {@attach (n) => n.showPopover()} data-testid="group-list" onscroll={measureRows} style:--cols={spot ? 4 : null} style:left="{g.vx}px" style:top="{g.vy}px" style:max-width="{g.span}px" style:max-height="{g.room}px" style:grid-auto-rows="minmax({Math.max(30, lineLabels.size * 2)}px, max-content)">
             {@render groupRows(g)}
           </div>
         {/if}
@@ -1366,7 +1366,7 @@
     {@const g = openGroup}
     <div class="group-sheet" style:--side={g.buy ? 'var(--buy)' : 'var(--sell)'} style:--ink={g.buy ? 'var(--buy-text)' : 'var(--sell-text)'} role="dialog" aria-modal="true" aria-label={g.text} data-testid="group-list" data-key={g.key}>
       <div class="sheet-head"><span>{g.text}</span><button class="x" data-testid="group-close" aria-label="Close" onclick={() => toggleGroup(g.key)} {@attach (b) => b.focus()}>✕</button></div>
-      <div class="sheet-rows" onscroll={measureRows}>{@render groupRows(g)}</div>
+      <div class="sheet-rows" onscroll={measureRows} style:--cols={spot ? 4 : null}>{@render groupRows(g)}</div>
     </div>
   {/if}
   {#if ui.overlay === 'indicators'}<Indicators />{/if}
@@ -1396,7 +1396,7 @@
       <button class="mode" class:on={scaleMenu} aria-expanded={scaleMenu} aria-label="Chart scale settings" title="Chart scale settings" data-testid="scale-menu" onclick={() => (scaleMenu = !scaleMenu)}><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 1.5 13.6 4.75v6.5L8 14.5l-5.6-3.25v-6.5z" /><circle cx="8" cy="8" r="2.1" /></svg></button>
       {#if scaleMenu}
         {@const regular = scale.mode === PriceScaleMode.Normal}
-        <div class="ui-menu scale-menu" role="menu" tabindex="-1" aria-label="Chart scale settings" data-testid="scale-settings" onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); scaleMenu = false; } }} {@attach () => { menus.open++; return () => void menus.open--; }}>
+        <div class="ui-menu scale-menu" role="menu" tabindex="-1" aria-label="Chart scale settings" data-testid="scale-settings" onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); scaleMenu = false; } }} {@attach () => menuOpen(() => (scaleMenu = false))}>
           {#snippet item(id: string, label: string, on: boolean, run: () => void, key = '')}
             <button role="menuitemcheckbox" aria-checked={on} data-testid="scale-item-{id}" onclick={() => { run(); scaleMenu = false; }}><span class="tick" aria-hidden="true">{on ? '✓' : ''}</span><span>{label}</span><span class="key">{key}</span></button>
           {/snippet}
@@ -1539,7 +1539,7 @@
   .tag > .grip { padding-right: 0; }
   .tag > .grip + * { padding-left: 0.3em; }
   .tag.open { z-index: 5; }
-  .tag > .rows { position: fixed; inset: auto; margin: 0; color: inherit; font-size: var(--fs); display: grid; grid-template-columns: repeat(5, auto) 22px; grid-template-rows: auto; align-items: stretch; justify-content: stretch; padding: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; background: var(--panel); border: 1px solid var(--line); }
+  .tag > .rows { position: fixed; inset: auto; margin: 0; color: inherit; font-size: var(--fs); display: grid; grid-template-columns: repeat(var(--cols, 5), auto) 22px; grid-template-rows: auto; align-items: stretch; justify-content: stretch; padding: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; background: var(--panel); border: 1px solid var(--line); }
   .tag > .rows.up { transform: translateY(-100%); }
   .tag > .rows .row > span, .tag > .rows .group-heading > span { padding-inline: 0.7em; }
   .rows, .sheet-rows { scrollbar-width: thin; scrollbar-color: var(--dim) var(--panel); }
@@ -1554,10 +1554,10 @@
   .group-heading > .sort.sorted { color: var(--accent); font-weight: 700; }
   .group-heading > span { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: flex-end; padding: 4px 6px; background: var(--surface); color: var(--dim); font-size: max(8px, calc(var(--fs) * 0.92)); border-bottom: 1px solid var(--line); }
   .group-scrim { position: fixed; inset: 0; z-index: 20; padding: 0; background: #0008; border: 0; border-radius: 0; }
-  .group-sheet { position: fixed; inset: auto 0 0; z-index: 21; display: flex; flex-direction: column; max-height: 85vh; max-height: 85dvh; padding-bottom: env(safe-area-inset-bottom); font: 14px/1.2 var(--mono); background: var(--panel); border-top: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
+  .group-sheet { position: fixed; inset: auto 0 0; z-index: 21; display: flex; flex-direction: column; max-height: 85vh; max-height: 85dvh; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); font: 14px/1.2 var(--mono); background: var(--panel); border-top: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; padding-left: 14px; color: var(--ink); font-weight: 600; border-bottom: 1px solid var(--line); }
   .sheet-head .x { width: 44px; height: 44px; border: 0; }
-  .sheet-rows { position: relative; display: grid; grid-template-columns: repeat(5, minmax(max-content, auto)) 44px; align-content: start; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+  .sheet-rows { position: relative; display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(max-content, auto)) 44px; align-content: start; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
   /* A min-height, not minmax(44px, auto) rows: the sheet's flex height leaves the grid no free space, so minmax tracks never grow past 44px for wrapped text. */
   .sheet-rows .group-heading > span, .sheet-rows .row > * { box-sizing: border-box; min-height: 44px; }
   .sheet-rows .row > span { white-space: nowrap; overflow-wrap: normal; }
@@ -1565,7 +1565,7 @@
   .sheet-rows .group-heading > span, .sheet-rows .group-totals > span { font-size: 13px; }
   .sheet-rows .group-totals b { font-size: 15px; }
   /* The table may be wider than the phone: the totals stay in view while it scrolls sideways. */
-  .sheet-rows .group-totals { left: 0; justify-self: start; box-sizing: border-box; width: 100vw; }
+  .sheet-rows .group-totals { left: 0; justify-self: start; box-sizing: border-box; width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)); }
   .row .pnl { white-space: nowrap; }
   .row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; color: color-mix(in srgb, var(--text) 70%, transparent); }
   .row .n { color: color-mix(in srgb, var(--dim) 70%, transparent); }

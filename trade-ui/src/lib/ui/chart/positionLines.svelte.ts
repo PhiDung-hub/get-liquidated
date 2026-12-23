@@ -160,11 +160,18 @@ function groupOf(run: Label[], coin: string, dec: number | undefined, paneHeight
   // If only an edge order is visible, keep the full group button inside the price pane.
   const y = at.y < 0 ? at.y : Math.max(inset, Math.min(at.y, paneHeight - inset));
   const p = positionOf(coin);
+  const spot = meta.byName.get(coin)?.spot;
   let position = p?.szi ?? 0;
   const projections = new Map<string, { position: number; filled: number; phase: Row['phase']; transition: string; pnl?: number }>();
-  const fills = openOrders.list.filter((o) => o.coin === coin && !o.isTrigger && !isTrailing(o) && (o.side === 'B') === at.buy)
+  const fills = spot ? rows : openOrders.list.filter((o) => o.coin === coin && !o.isTrigger && !isTrailing(o) && (o.side === 'B') === at.buy)
     .map((o) => orderLine(o, p, dec)).sort(byFillPrice);
   for (const t of fills) {
+    // Spot has no position: a row only adds to what this group has filled.
+    if (spot) {
+      position = Number((position + (t.sz ?? 0)).toFixed(8));
+      projections.set(t.key, { position, filled: t.sz ?? 0, phase: 'close', transition: '' });
+      continue;
+    }
     const direction = t.buy ? 1 : -1;
     const opposing = position * direction < 0;
     const quantity = t.o!.reduceOnly ? opposing ? Math.min(t.sz ?? 0, Math.abs(position)) : 0 : t.sz ?? 0;
@@ -177,13 +184,12 @@ function groupOf(run: Label[], coin: string, dec: number | undefined, paneHeight
     const transition = opened > 0 ? `${phase === 'flip' ? 'Flip to' : phase === 'open' ? 'Open' : 'Add to'} ${t.buy ? 'long' : 'short'} ${fmtSz(opened, dec)}` : '';
     projections.set(t.key, { position, filled: quantity, phase, transition, pnl });
   }
-  const spot = meta.byName.get(coin)?.spot;
   const first = rows[0].price, last = rows.at(-1)!.price;
   const lo = fmtPx(Math.min(first, last), dec, spot), hi = fmtPx(Math.max(first, last), dec, spot);
   const text = `${at.buy ? 'Buy' : 'Sell'} ×${run.length} · ${lo === hi ? lo : `${lo}–${hi}`}`;
   const row = (t: Label): Row => {
     const projection = projections.get(t.key)!;
-    return { key: t.key, o: t.o!, cells: [fmtPx(t.price, dec, spot), fmtSz(t.sz ?? 0, dec), projection.transition], filled: projection.filled, projected: projection.position, pnl: projection.pnl, phase: projection.phase, x: t.x, busy: t.busy, under: true };
+    return { key: t.key, o: t.o!, cells: [fmtPx(t.price, dec, spot), fmtSz(t.sz ?? 0, dec), ...(spot ? [] : [projection.transition])], filled: projection.filled, projected: projection.position, pnl: projection.pnl, phase: projection.phase, x: t.x, busy: t.busy, under: true };
   };
   return { key: `g${at.key}`, price: at.price, buy: at.buy, text, members: run.map((t) => t.key), rows: rows.map(row), under: false, y, left: PAD, w: 0, up: false, room: 0, vx: 0, vy: 0, span: 0 };
 }

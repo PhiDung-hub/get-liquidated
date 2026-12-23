@@ -43,7 +43,8 @@
   const dirOf = (o: OpenOrder) => isSpot(o.coin) ? (o.side === 'B' ? 'Buy' : 'Sell') : o.reduceOnly ? (o.side === 'A' ? 'Close Long' : 'Close Short') : o.side === 'B' ? 'Long' : 'Short';
   const cardType = (o: OpenOrder) => (isTrailing(o) ? 'Trailing Stop' : `${o.orderType}${o.tif && !o.isTrigger && o.tif !== 'Gtc' ? ` ${o.tif}` : ''}`);
   const sizeText = (o: OpenOrder) => (whole(o) ? 'Whole position' : `${fmtSz(o.sz, dec(o.coin))}${o.sz !== o.origSz ? ` / ${fmtSz(o.origSz, dec(o.coin))}` : ''}`);
-  const triggerOf = (o: OpenOrder) => (isTrailing(o) ? o.triggerCondition || '—' : o.isTrigger ? px(o.coin, o.triggerPx) : '—');
+  const exitsOf = (o: OpenOrder) => [o.tp && `TP ${px(o.coin, o.tp)}`, o.sl && `SL ${px(o.coin, o.sl)}`].filter(Boolean).join(' / ');
+  const triggerOf = (o: OpenOrder) => (isTrailing(o) ? o.triggerCondition || '—' : o.isTrigger ? px(o.coin, o.triggerPx) : exitsOf(o) || '—');
   const marginText = (margin: OrderMargin) => margin.value !== null ? fmtIn(margin.value, margin.quote) : margin.kind === 'spot' ? 'N/A' : margin.kind === 'conditional' ? 'Not reserved' : '—';
   const matches = (o: { coin: string; isBuy?: boolean; side?: string }) => inFilter(o.coin, o.isBuy ?? (o.side === undefined ? undefined : o.side === 'B'));
   const rows = $derived(openOrders.list.filter(matches));
@@ -130,7 +131,7 @@
           <div class="order-fields">
             <div class="field"><span class="label" class:on={orderSorter.key === 'size'}>Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{sizeText(o)}</span></div>
             <div class="field"><span class="label" class:on={orderSorter.key === 'price'}>Price</span>{@render price(o)}</div>
-            {#if trigger}<div class="field"><span class="label" class:on={orderSorter.key === 'trigger'}>Trigger</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
+            {#if trigger || exitsOf(o)}<div class="field"><span class="label" class:on={trigger && orderSorter.key === 'trigger'}>{trigger ? 'Trigger' : 'TP / SL'}</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
             <div class="field"><span class="label" class:on={orderSorter.key === 'value'}>Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>
             <div class="field" title={margin.note}><span class="label" class:on={orderSorter.key === 'margin'}>Margin</span><span class="value num" data-testid="order-margin">{marginText(margin)}</span></div>
             <div class="field"><span class="label" class:on={orderSorter.key === 'time'}>Time (UTC)</span><span class="value num">{time}</span></div>

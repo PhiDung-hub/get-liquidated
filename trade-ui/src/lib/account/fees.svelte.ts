@@ -85,10 +85,14 @@ export async function loadFees(user: string | null): Promise<void> {
   }
 }
 
-/** HIP-3 scales the account's rates by the deployer's fee scale, a tenth of that in growth mode (spec Fact 5); a maker rebate stays unscaled. */
+const QUOTES = ['USDT0', 'USDE', 'USDH'];
+/** A spot pair of two quote tokens pays a fifth of the spot rates, which userFees leaves out. HIP-3 scales the account's rates by the deployer's fee scale, a tenth of that in growth mode (spec Fact 5); a maker rebate stays unscaled. */
 export function feeFor(coin: string): { taker: number; maker: number; scaled: boolean } {
   const a = meta.byName.get(coin);
-  if (a?.spot) return { taker: fees.spotTaker, maker: fees.spotMaker, scaled: false };
+  if (a?.spot) {
+    const k = QUOTES.includes(a.base) ? 0.2 : 1;
+    return { taker: fees.spotTaker * k, maker: fees.spotMaker * k, scaled: false };
+  }
   if (!a?.dex) return { taker: fees.taker, maker: fees.maker, scaled: false };
   const k = (a.feeScale < 1 ? 1 + a.feeScale : 2 * a.feeScale) * (a.growth ? 0.1 : 1);
   return { taker: fees.taker * k, maker: fees.maker > 0 ? fees.maker * k : fees.maker, scaled: true };

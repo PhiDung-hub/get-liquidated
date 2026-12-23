@@ -299,9 +299,13 @@
     if (legs[k].unit === '%') return ((move / entryPx) * levX * 100).toFixed(2);
     return sz > 0 ? (move * sz).toFixed(2) : '';
   }
-  // The typed Gain/Loss stands only while the inputs its price came from are unchanged. The live mid is left out, so a tick never rewrites the box mid-keystroke.
+  // The typed Gain/Loss stands only while it is being typed (leaving the box or a 2 s pause ends that) and the inputs its price came from are unchanged. The live mid is left out, so a tick never rewrites the box mid-keystroke.
   const basisOf = (k: Leg) => [kind, kind === 'limit' || kind === 'stopLimit' ? ticket.px : '', ticket.size, ticket.unit, ticket.basis, levX, legs[k].unit, ticket.isBuy].join();
+  let typing: ReturnType<typeof setTimeout> | undefined;
   function setGain(k: Leg, v: string) {
+    clearTimeout(typing);
+    // A lone "-" or a loss past zero has no live figure to show, so it stays.
+    typing = setTimeout(() => (gainOf(k) || !ticket[k]) && (legs[k].text = ''), 2000);
     legs[k].text = v;
     legs[k].basis = basisOf(k);
     const g = Number(v);
@@ -366,6 +370,8 @@
     sending++;
     placing.busy = true;
     placing.error = '';
+    // A tap on Place can leave the box focused.
+    legs.tp.text = legs.sl.text = '';
     let prompt = false;
     try {
       if (m === 'ready') {
@@ -405,7 +411,7 @@
 {/snippet}
 
 {#snippet leg(k: Leg, label: string, short: string, aria: string, gainLabel: string, gainAria: string, placeholder: string)}
-  <div class="two leg">
+  <div class="two leg" onfocusout={() => (legs[k].text = '')}>
     <Field {label} {short} bind:value={() => ticket[k], (v) => (ticket[k] = v)} cut={typePx} ariaLabel={aria} {placeholder} />
     <!-- The blank short label leaves the placeholder to name a box too narrow for the label. -->
     <Field label={gainLabel} short=" " bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} ariaLabel={gainAria} placeholder={gainLabel}>

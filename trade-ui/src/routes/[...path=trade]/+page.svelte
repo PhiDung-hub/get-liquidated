@@ -10,7 +10,7 @@
   import { startAccountFeeds } from '$lib/account/watch.svelte';
   import { inventory } from '$lib/account/inventory.svelte';
   import { openOrders } from '$lib/account/orders.svelte';
-  import { initSession, session, startRecheck, viewAddress } from '$lib/session/session.svelte';
+  import { initSession, session, startRecheck, stopWatching, viewAddress } from '$lib/session/session.svelte';
   import { takeLinkFragment } from '$lib/session/link';
   import { address, keepUrl, market, readCoin, restoreCoin, startCoin } from '$lib/market/market.svelte';
   import { topChips } from '$lib/market/views.svelte';
@@ -36,6 +36,7 @@
   import MarketPicker from '$lib/ui/MarketPicker.svelte';
   import QuickPicker from '$lib/ui/QuickPicker.svelte';
   import IntervalPicker from '$lib/ui/chart/IntervalPicker.svelte';
+  import { menus } from '$lib/ui/order/Menu.svelte';
   import OrderPanel from '$lib/ui/order/OrderPanel.svelte';
   import LeverageModal from '$lib/ui/order/LeverageModal.svelte';
   import MarginModal from '$lib/ui/order/MarginModal.svelte';
@@ -98,17 +99,24 @@
   restoreMeta();
   if (browser) startCoin();
   const report = (error: string | undefined) => { if (error) toast.error(error); };
-  const followUrl = () => report(readCoin());
-  /** Closes the sheet on top; a dialog whose send is out stays. */
+  /** Markets opened before connecting on a ?user= page still have it in their history entries. */
+  const followUrl = () => {
+    if (session.master) stopWatching();
+    report(readCoin());
+  };
+  /** Closes the menu or sheet on top; a dialog whose send is out stays. */
   function closeSheet() {
+    if (menus.close) return menus.close();
     if (!ui.overlay) return (lineLabels.open = ''), accountList.close?.();
     if (!closing.n && !sweep.busy) ui.overlay = null;
   }
   let undo: ReturnType<typeof setTimeout> | undefined;
-  /** On a phone Back closes the open sheet and forward() returns to the market's own entry, so the typed order stays. Then its popstate, or the timer if nothing was ahead, puts the market on screen back in the URL: any other one would be switched to at the next Back. */
+  /** On a phone Back closes the open sheet or menu and forward() returns to the market's own entry, so the typed order stays. Then its popstate, or the timer if nothing was ahead, puts the market on screen back in the URL: any other one would be switched to at the next Back. */
   function onHistory() {
     if (undo) return clearTimeout(undo), (undo = undefined), keepUrl();
-    if (!isTouch() || !(ui.overlay || lineLabels.open || accountList.close)) return followUrl();
+    // A Back swipe's own touch closes an open menu just before this runs.
+    const menu = menus.close || Date.now() - menus.closedAt < 800;
+    if (!isTouch() || !(menu || ui.overlay || lineLabels.open || accountList.close)) return followUrl();
     closeSheet();
     history.forward();
     undo = setTimeout(() => ((undo = undefined), keepUrl()), 300);

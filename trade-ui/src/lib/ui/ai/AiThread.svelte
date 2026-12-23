@@ -127,6 +127,7 @@
   const uploading = $derived(composer.files.some((f) => !f.id && !f.error));
   const failed = $derived(composer.files.some((f) => f.error));
 
+  let now = $state(Date.now());
   const pending = $derived.by(() => {
     const last = chatRows.findLast((row) => row.message.role === 'user');
     return last && !chatRows.some((row) => row.message.replyTo === last.message.id) ? last : undefined;
@@ -134,10 +135,11 @@
   const woken = $derived(pending && agent.commands.find((c) => c.message.startsWith(WAKE) && c.message.includes(`markId ${pending.mark.id} `) && OPEN.includes(c.status) && c.created >= pending.at && connection.now - c.created < 180_000));
   const answering = $derived(!!pending && !!agent.answerer?.answering.includes(pending.mark.id));
   const compacting = $derived(agent.answerer?.answering[0] === '/compact');
-  const status = $derived(answering ? 'Claude Code is answering…' : agent.answerer ? 'Waiting for Claude Code to answer.' : woken ? `Sent to ${woken.client} · ${woken.sessionId}. Its reply appears here.` : 'Waiting for your local AI client to read and reply.');
-  let now = $state(Date.now());
+  // Every question getliq will answer is in answering; the reply to a new one can arrive just before the state that lists it.
+  const unanswered = $derived(!!pending && !answering && now - pending.at > 5000);
+  const status = $derived(answering ? 'Claude Code is answering…' : agent.answerer ? (unanswered ? 'Not answered. Ask again to retry.' : 'Waiting for Claude Code to answer.') : woken ? `Sent to ${woken.client} · ${woken.sessionId}. Its reply appears here.` : 'Waiting for your local AI client to read and reply.');
   $effect(() => {
-    const t = setInterval(() => (now = Date.now()), answering ? 1000 : 15_000);
+    const t = setInterval(() => (now = Date.now()), pending && !unanswered ? 1000 : 15_000);
     return () => clearInterval(t);
   });
   let copied = $state('');

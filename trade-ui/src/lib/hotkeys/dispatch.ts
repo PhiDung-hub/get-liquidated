@@ -60,12 +60,13 @@ function swallowed(e: KeyboardEvent) {
 }
 
 const ACTIVATE = new Set(['Enter', 'NumpadEnter', 'Space']);
-/** Enter or Space that something else used, or a pick in a select that blurs itself, can leave focus on the page, where the next press would be Place ticket. That press does nothing until a plain key or a pointer press. */
+const EDITS = /^(Backspace|Delete|Home|End|Period|NumpadDecimal|Arrow\w+)$/;
+/** Enter or Space that something else used, or a pick in a select that blurs itself, can leave focus on the page, where the next press would be Place ticket. That press does nothing until a plain key or a pointer press. A key typed in a dialog's field holds it too, as the dialog can close by itself before the Enter meant for it, and a correction key that lands on the page then keeps the hold. */
 let keyUsed = false;
 function noteKey(e: KeyboardEvent) {
   const used = ACTIVATE.has(e.code) ? e.target !== document.body || menus.open || !!ui.overlay : e.target instanceof HTMLSelectElement;
   if (used) keyUsed = true;
-  else if (!ACTIVATE.has(e.code) && !e.ctrlKey && !e.metaKey && !MODIFIER_CODES.test(e.code)) keyUsed = false;
+  else if (!ACTIVATE.has(e.code) && !e.ctrlKey && !e.metaKey && !MODIFIER_CODES.test(e.code)) keyUsed = ui.overlay ? isTyping(e.target) && e.code !== 'Escape' : keyUsed && EDITS.test(e.code);
 }
 const clearKeyUsed = () => void (keyUsed = false);
 // A select's open popup keeps its keys from the page, so only the pick shows.

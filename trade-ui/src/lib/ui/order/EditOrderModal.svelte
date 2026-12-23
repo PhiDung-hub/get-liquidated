@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { chaseOwning } from '$lib/orders/chase.svelte';
   import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
-  import { dialogKeys, ui } from '$lib/ui/state.svelte';
+  import { closer, dialogKeys, ui } from '$lib/ui/state.svelte';
 
   /** A resting GTC or ALO limit that no running chase owns. */
   export const editable = (o: OpenOrder) => !o.isTrigger && !isTrailing(o) && (o.tif === 'Gtc' || o.tif === 'Alo') && !(o.cloid && chaseOwning(o.coin, o.side === 'B', o.cloid));
@@ -38,7 +38,7 @@
   let top = $state(untrack(() => (coin === market.coin ? { bid: bbo.bid, ask: bbo.ask } : { bid: 0, ask: 0 })));
   let busy = $state(false);
 
-  const close = () => (ui.overlay = null);
+  const close = closer();
   $effect(() => {
     if (!order && !busy) close();
   });

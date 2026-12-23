@@ -1,5 +1,5 @@
 import { orderAction, orderWire, cancelAction, cancelByCloidAction, batchModifyAction, trailingStopAction, updateLeverageAction, updateIsolatedMarginAction, type Grouping, type Retracement, type Tif } from '$lib/exchange/actions';
-import { sendAction, ExchangeError, statusError, unproven, type Status } from '$lib/exchange/send';
+import { BATCH, UNCONFIRMED, batches, sendAction, sendCancels, ExchangeError, statusError, unproven, type Status } from '$lib/exchange/send';
 import { applyStatuses, changed, entryOf, ledger, markError, markOwnCancel, markUnknown, newCloid, notFound, track, unsettled, waitAck, type Entry, type OrderKind } from '$lib/exchange/ledger.svelte';
 import { refreshAgentExpiry, signer, viewAddress } from '$lib/session/session.svelte';
 import { asset, dexOf, isSpot, kindOf, listed, meta, nameOf, quoteOf } from '$lib/market/meta.svelte';
@@ -7,10 +7,10 @@ import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { orderInfo } from '$lib/transport/info';
 import { inventory, positionOf } from '$lib/account/inventory.svelte';
-import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
+import { isTrailing, openCount, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { grow, near, reprove, spotFree } from '$lib/account/spotPending';
 import { settings } from '$lib/settings/settings.svelte';
-import { MIN_NOTIONAL, tickSize } from '$lib/signing/wire';
+import { MAX_OPEN, MIN_NOTIONAL, tickSize } from '$lib/signing/wire';
 import { fmtIn, fmtNum, fmtSz } from '$lib/util/format';
 import { arr, num, str } from '$lib/util/parse';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
@@ -48,6 +48,14 @@ export function assertPerp(coin: string) {
 export const quoteIn = (coin: string) => (isSpot(coin) ? quoteOf(coin) : 'USDC');
 export const minLabel = (coin: string) => (quoteIn(coin) === 'USDC' ? `$${MIN_NOTIONAL}` : `${MIN_NOTIONAL} ${quoteIn(coin)}`);
 
+/** Why a batch of `n` would pass HL's open-order limit, or ''. A small one is left to HL, whose limit is higher for an account with volume. */
+export function overRoom(n: number): string {
+  if (n <= BATCH) return '';
+  const { open, unsure } = openCount();
+  const room = Math.max(0, MAX_OPEN - open - unsure);
+  return n > room ? `only ${room} more orders fit: at most ${MAX_OPEN} can be open${unsure ? `, and ${unsure} just sent are unconfirmed` : ''}` : '';
+}
+
 /** Every order path (place, moveOrder, the chase's checks) comes through here, so spot refusals live here too. */
 export function validate(coin: string, drafts: Draft[]) {
   if (!drafts.length) throw new Error('nothing to place');
@@ -59,6 +67,9 @@ export function validate(coin: string, drafts: Draft[]) {
     if (!(d.sz > 0)) throw new Error(`size rounds to 0${tag}`);
     if (!d.reduceOnly && d.px * d.sz < MIN_NOTIONAL) throw new Error(`below ${minLabel(coin)} minimum${tag}: ${fmtIn(d.px * d.sz, quoteIn(coin))}`);
   });
+  if (drafts.length > BATCH) assertOrdersLoaded();
+  const over = overRoom(drafts.length);
+  if (over) throw new Error(over);
   const tifs = new Set(drafts.filter(isLimit).map((d) => d.type.tif));
   if (tifs.has('Alo') && tifs.size > 1) throw new Error('ALO orders are never batched with IOC/GTC');
   if (spot) return assertSpotLoaded();
@@ -108,19 +119,25 @@ function report(coin: string, entries: Entry[], group: string, head: string) {
     }
     const reasons = [...why].slice(0, 2).map(([p, n]) => (n > 1 && why.size > 1 ? `${p} (×${n})` : p)).join(' · ') + (why.size > 2 ? ` · +${why.size - 2} more` : '');
     const text = !bad.length ? null : entries.length === 1 ? `${side(bad[0][0].isBuy)} ${bad[0][0].sz} ${nameOf(coin)}: ${reasons}` : `${head} · ${bad.length} of ${entries.length}: ${reasons}`;
-    toast.order(group, text, sideOf(entries[0].isBuy), entries.some((e) => e.state === 'unknown'), bad.filter(([e]) => e.state !== 'unknown').map(([, p]) => p).join());
+    toast.order(group, text, sideOf(entries[0].isBuy), entries.some(unsettled), bad.filter(([e]) => e.state !== 'unknown').map(([, p]) => p).join());
     return entries.some((e) => unsettled(e) || notFound(e));
   };
   if (!show()) return;
+  let queued = false;
   const off = changed.on((e) => {
-    if (!entries.some((x) => entryOf(x.cloid)) || (e.group === group && !show())) off();
+    if (!entries.some((x) => entryOf(x.cloid))) return off();
+    if (e.group !== group || queued) return;
+    // One feed push can settle a whole ladder.
+    queued = true;
+    queueMicrotask(() => ((queued = false), show() || off()));
   });
 }
 
+let checkingKey: Promise<void> | undefined;
 export function failure(e: unknown): string {
   if (!(e instanceof ExchangeError)) return (e as Error).message;
   // A key replaced or expired on Hyperliquid fails every order; re-checking it drops it and offers Enable trading.
-  if (e.possibleSigFault) refreshAgentExpiry().catch((err) => toast.error(err.message));
+  if (e.possibleSigFault) checkingKey ??= refreshAgentExpiry().catch((err) => toast.error(err.message)).finally(() => (checkingKey = undefined));
   return e.possibleSigFault ? `${e.message} (possible signature or agent fault)` : e.message;
 }
 
@@ -150,21 +167,27 @@ export async function place(kind: OrderKind, coin: string, drafts: Draft[], grou
   const a = asset(coin);
   const group = newCloid();
   const specs = drafts.map((d) => ({ ...d, asset: a.index, cloid: newCloid() }));
-  const cloids = specs.map((x) => x.cloid);
   track(specs.map((x) => ({ cloid: x.cloid, coin, asset: a.index, isBuy: x.isBuy, sz: x.sz, px: x.px, reduceOnly: x.reduceOnly, trigger: !isLimit(x), kind, group })));
   const lead = drafts[0];
   // A bracket's reduce-only legs are its exits; its entry may itself be a trigger.
   const counted = grouping === 'na' ? drafts : drafts.filter((d) => !d.reduceOnly);
   const total = Number(counted.reduce((t, d) => t + d.sz, 0).toPrecision(10));
-  try {
-    applyStatuses(cloids, await sendAction(s, orderAction(specs.map(orderWire), grouping)));
-    reprove();
-  } catch (e) {
-    (unproven(e) ? markUnknown : markError)(cloids, failure(e));
-  }
-  const entries = cloids.map((c) => entryOf(c)!);
+  const entries = ledger.entries.filter((e) => e.group === group);
+  const tell = () => report(coin, entries, group, `${side(lead.isBuy)} ${total} ${nameOf(coin)} · ${kind}${drafts.length > 1 ? ` ×${drafts.length}` : ''}`);
+  const parts = batches(specs);
+  // A refused part is told at once, not after one that nobody answers.
+  if (parts.length > 1) tell();
+  await Promise.all(parts.map(async (part) => {
+    const cloids = part.map((x) => x.cloid);
+    try {
+      applyStatuses(cloids, await sendAction(s, orderAction(part.map(orderWire), grouping)));
+      reprove();
+    } catch (e) {
+      (unproven(e) ? markUnknown : markError)(cloids, failure(e));
+    }
+  }));
   // A refused chase order is told once, by the chase itself when it stops.
-  if (kind !== 'chase' || entries[0].state !== 'error') report(coin, entries, group, `${side(lead.isBuy)} ${total} ${nameOf(coin)} · ${kind}${drafts.length > 1 ? ` ×${drafts.length}` : ''}`);
+  if (parts.length === 1 && (kind !== 'chase' || entries[0].state !== 'error')) tell();
   return entries;
 }
 
@@ -181,31 +204,48 @@ export async function aggressorRef(coin: string, isBuy: boolean): Promise<number
   return Number(mids[coin]);
 }
 
-export async function cancelCloids(coin: string, cloids: string[]) {
-  // A cancel can execute before a same-moment GTC/IOC placement; wait for each ack first.
-  await Promise.allSettled(cloids.filter((c) => entryOf(c)?.state === 'pending').map((c) => waitAck(c)));
+const cancelable = (c: string) => {
+  const e = entryOf(c);
   // A chase or chart-drag modify can leave its cloid 'canceled' in the ledger while the modified order rests.
-  const live = cloids.filter((c) => {
-    const e = entryOf(c);
-    return e?.state === 'resting' || e?.state === 'unknown' || e?.state === 'pending' || (e?.kind === 'chase' && e.state === 'canceled') || openOrders.list.some((o) => o.cloid === c);
-  });
-  if (!live.length) return toast.error('nothing live to cancel');
+  return e?.state === 'resting' || e?.state === 'unknown' || e?.state === 'pending' || (e?.kind === 'chase' && e.state === 'canceled') || openOrders.list.some((o) => o.cloid === c);
+};
+const lost = (error: string) => error.startsWith(UNCONFIRMED);
+const lostText = (errors: string[]) => `${errors.length} cancel(s) ${errors[0]}. Check Open orders`;
+
+/** `rest`: the others of its group are being cancelled already. */
+export async function cancelCloids(coin: string, cloids: string[], rest = false): Promise<unknown> {
+  const pending = (c: string) => entryOf(c)?.state === 'pending';
+  const waiting = cloids.filter(pending);
+  if (waiting.length && cloids.length > BATCH) {
+    // Batch by batch, as they were sent: one nobody answers must not hold back the ones that rest.
+    const ready = cloids.filter((c) => !pending(c) && cancelable(c));
+    const parts = batches(cloids).map((p) => p.filter(pending)).filter((p) => p.length);
+    return Promise.all([ready.length && cancelCloids(coin, ready), ...parts.map((p) => cancelCloids(coin, p, parts.length > 1 || ready.length > 0))]);
+  }
+  // A cancel can execute before a same-moment GTC/IOC placement; wait for each ack first.
+  await Promise.allSettled(waiting.map((c) => waitAck(c)));
+  const live = cloids.filter(cancelable);
+  if (!live.length) return rest || toast.error('nothing live to cancel');
   const a = asset(coin);
   markOwnCancel(live, true);
   try {
-    const statuses = await sendAction(signer(), cancelByCloidAction(live.map((cloid) => ({ asset: a.index, cloid }))));
-    markOwnCancel(live.filter((_, i) => statusError(statuses[i])), false);
+    const statuses = await sendCancels(signer(), live, (part) => cancelByCloidAction(part.map((cloid) => ({ asset: a.index, cloid }))));
+    const answers = statuses.map(statusError);
+    markOwnCancel(live.filter((_, i) => answers[i] && !lost(answers[i])), false);
     // An error answer proves nothing about an unconfirmed order (it may have filled); reconcile settles those.
     applyStatuses(live, statuses.map((st) => (statusError(st) ? undefined : st)) as Status[]);
     // Filled between its ack and the cancel: HL answers 'never placed, already canceled, or filled'.
-    const errors = statuses.map(statusError).filter(Boolean);
-    const err = errors.find((e) => !BENIGN_CANCEL.test(e!));
-    if (err) toast.error(`cancel failed: ${err}`);
-    else if (errors.length === statuses.length) toast.error('nothing live to cancel: it filled or was already cancelled. Check Positions');
+    const errors = answers.filter((e) => e !== null);
+    const unsure = errors.filter(lost);
+    const err = errors.find((e) => !BENIGN_CANCEL.test(e) && !lost(e));
+    if (unsure.length) toast.error(lostText(unsure), undefined, true);
+    if (err) toast.error(`cancel failed: ${err}`, undefined, true);
+    else if (unsure.length) return;
+    else if (errors.length === statuses.length) toast.error('nothing live to cancel: it filled or was already cancelled. Check Positions', undefined, true);
     else if (errors.length) toast.error(`${errors.length} order(s) already cancelled or filled. Check Positions`);
   } catch (e) {
     if (!unproven(e)) markOwnCancel(live, false);
-    toast.error(cancelFailure(e));
+    toast.error(cancelFailure(e), undefined, true);
   }
 }
 
@@ -229,7 +269,7 @@ function liveOid(oid: number): number {
 export const replaced = (oid: number) => moving.has(oid) || movedTo.has(oid);
 
 /** Toasts the outcome unless `quiet`; either way returns how many the exchange confirmed cancelled and the first real failure. */
-export async function cancelOrders(all: { coin: string; oid: number }[], quiet = false): Promise<{ n: number; error: string }> {
+export async function cancelOrders(all: { coin: string; oid: number; cloid?: string }[], quiet = false): Promise<{ n: number; error: string }> {
   const say = (f: (t: string) => void, t: string) => void (quiet || f(t));
   if (all.length && !meta.loaded) return say(toast.error, 'cancel failed: market list not loaded'), { n: 0, error: 'market list not loaded' };
   const list = all.filter((o) => listed(o.coin));
@@ -247,20 +287,26 @@ export async function cancelOrders(all: { coin: string; oid: number }[], quiet =
   ].filter(Boolean).join(' · ');
   if (missed) say(toast.error, missed);
   if (!list.length) return missed || say(toast.error, 'no orders to cancel'), { n: 0, error: missed };
+  // An order still being moved has its new oid only once HL answers; the others do not wait for it.
+  const held = list.filter((o) => moving.has(o.oid));
+  const sent = [...list.filter((o) => !moving.has(o.oid)), ...held];
+  const own = (part: typeof list, on: boolean) => markOwnCancel(part.flatMap((o) => o.cloid ?? []), on);
+  own(sent, true);
   try {
-    const cancel = async (part: typeof list) => (part.length ? sendAction(signer(), cancelAction(part.map((o) => ({ a: asset(o.coin).index, o: liveOid(o.oid) })))) : []);
-    // An order still being moved has its new oid only once HL answers; the others do not wait for it.
-    const held = list.filter((o) => moving.has(o.oid));
+    const cancel = async (part: typeof list) => (part.length ? sendCancels(signer(), part, (some) => cancelAction(some.map((o) => ({ a: asset(o.coin).index, o: liveOid(o.oid) })))) : []);
     const late = Promise.all(held.map((o) => moving.get(o.oid))).then(() => cancel(held));
-    const statuses = (await Promise.all([cancel(list.filter((o) => !held.includes(o))), late])).flat();
-    const answers = statuses.map(statusError).filter(Boolean) as string[];
-    const errors = answers.filter((e) => !BENIGN_CANCEL.test(e));
-    const gone = answers.length - errors.length, n = list.length - answers.length;
-    if (errors.length) say(toast.error, `${errors.length} cancel(s) failed: ${errors[0]}`);
+    const statuses = (await Promise.all([cancel(sent.slice(0, sent.length - held.length)), late])).flat().map(statusError);
+    own(sent.filter((_, i) => statuses[i] && !lost(statuses[i]) && !BENIGN_CANCEL.test(statuses[i])), false);
+    const answers = statuses.filter(Boolean) as string[];
+    const unsure = answers.filter(lost), errors = answers.filter((e) => !BENIGN_CANCEL.test(e) && !lost(e));
+    const gone = answers.length - errors.length - unsure.length, n = list.length - answers.length;
+    const bad = [errors.length ? `${errors.length} cancel(s) failed: ${errors[0]}` : '', unsure.length ? lostText(unsure) : ''].filter(Boolean).join(' · ');
+    if (bad) say(toast.error, bad);
     if (gone) say(toast.error, `${gone} order(s) already cancelled or filled. Check Positions`);
-    const error = [errors.length ? `${errors.length} cancel(s) failed: ${errors[0]}` : '', missed].filter(Boolean).join(' · ');
+    const error = [bad, missed].filter(Boolean).join(' · ');
     return { n, error };
   } catch (e) {
+    if (!unproven(e)) own(sent, false);
     const why = cancelFailure(e);
     say(toast.error, why);
     return { n: 0, error: [why, missed].filter(Boolean).join(' · ') };

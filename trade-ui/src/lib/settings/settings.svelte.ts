@@ -1,5 +1,6 @@
 import { load, save } from '$lib/util/storage';
 import { ALL_INTERVALS, INTERVALS, type Interval } from '$lib/market/candles';
+import { MAX_OPEN } from '$lib/signing/wire';
 import { FS_RANGE, SETTINGS_KEY, THEMES, type ThemeId } from './themes';
 import { DEFAULT_STUDIES, DEFS, OLD, fromIndicators, validStudies, type Study } from '$lib/market/studies';
 
@@ -75,7 +76,7 @@ const ENUMS: Record<string, string[]> = {
 export const RANGES: Record<string, [number, number]> = {
   ...Object.fromEntries(HOTKEY_TYPES.map((t): [string, [number, number]] => [`hotkeySizes.${t}.value`, [0, Infinity]])), sizeStep: [0.01, 1], 'market.slippage': [0.0001, 0.1],
   'chase.capPct': [0.01, 10], 'chase.timeoutSec': [0, Infinity], 'chase.throttleMs': [500, Infinity],
-  'scale.count': [2, 50], 'scale.rangePct': [0.01, Infinity], 'scale.offsetPct': [0, Infinity], 'scale.skew': [0.1, Infinity],
+  'scale.count': [2, MAX_OPEN], 'scale.rangePct': [0.01, Infinity], 'scale.offsetPct': [0, Infinity], 'scale.skew': [0.1, Infinity],
   'tpsl.slippage': [0.001, 0.5],
   idleMin: [1, 120], 'display.fs': [...FS_RANGE],
   ...Object.fromEntries(Object.keys(DEFAULTS.display.layout).map((k): [string, [number, number]] => [`display.layout.${k}`, [0, Infinity]])),

@@ -67,11 +67,11 @@ function parseFees(r: any): Fees {
   };
 }
 
-/** One userFees read per viewed account, reused by this browser's next loads for 10 minutes; until it lands, on failure, or with no account, the base rates show and the tier is unknown. */
+/** Read again each hour, since the tier follows a 14-day volume, and reused by this browser's next loads for 10 minutes; until the first lands, on failure, or with no account, the base rates show and the tier is unknown. */
 export async function loadFees(user: string | null): Promise<void> {
   current = user;
   Object.assign(fees, (user && cache.get(user)) || BASE);
-  if (!user || cache.has(user)) return;
+  if (!user) return;
   const key = `trade-ui:fees:${net.current}:${user}`;
   try {
     const hit = fresh<any>(key, 600_000);

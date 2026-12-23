@@ -33,7 +33,7 @@
   import { scaleDrafts, scaleRange } from '$lib/orders/scale';
   import { isTrigger } from '$lib/orders/trigger';
   import { ticketDrafts } from '$lib/orders/entry';
-  import { assertPositionsLoaded, minLabel, place, precheck, quoteIn, readable } from '$lib/orders/execute';
+  import { assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, readable } from '$lib/orders/execute';
   import { startChase, capFromPct } from '$lib/orders/chase.svelte';
   import type { Grouping, Tif } from '$lib/exchange/actions';
   import { MIN_NOTIONAL, cutDecimals, cutPx, cutSz, roundPx } from '$lib/signing/wire';
@@ -487,6 +487,7 @@
         {#if perOrder}
           <p class="dim" data-testid="scale-each">{perOrder.n} orders · ≈ {fmtNum(perOrder.sz, szDec)} {symOf(coin)} ({quoteIn(coin) === 'USDC' ? '$' : ''}{fmtNum(perOrder.usd, perOrder.usd < 100 ? 2 : 0)}{quoteIn(coin) === 'USDC' ? '' : ` ${quoteIn(coin)}`}) each</p>
           {#if perOrder.min < MIN_NOTIONAL}<p class="warn" data-testid="scale-min">An order is {fmtIn(perOrder.min, quoteIn(coin))}, under Hyperliquid's {minLabel(coin)} minimum</p>{/if}
+          {#if overRoom(perOrder.n)}<p class="warn" data-testid="scale-room">O{overRoom(perOrder.n).slice(1)}</p>{/if}
         {/if}
       </div>
     {/if}

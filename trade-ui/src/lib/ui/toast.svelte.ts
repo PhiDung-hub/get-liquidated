@@ -43,15 +43,17 @@ export const toast = {
     t?.onDismiss?.();
   },
   info: (t: string, side?: Side) => void push('info', t, side),
-  error: (t: string, side?: Side) => void push('error', t, side),
+  /** With `once`, the same text already on screen is renewed, not repeated. */
+  error: (t: string, side?: Side, once = false) => void push('error', t, side, undefined, undefined, once ? t : undefined),
   /** No expiry; removed by the returned function, the dismiss control or its action. */
   sticky: (t: string, action?: Toast['action']) => push('info', t, undefined, null, action),
   /** Its button runs once and drops the toast. */
   act: (kind: Toast['kind'], t: string, label: string, run: () => void) => void push(kind, t, undefined, 8000, { label, run }),
   /** One error toast per order group, updated in place (kept while `sticky`); Dismiss holds while it stays sticky with the same `definite` failures. Once the group has no error its toast goes. */
   order: (key: string, error: string | null, side: Side, sticky = false, definite = '') => {
+    const seen = dismissed.get(key);
     if (!sticky) dismissed.delete(key);
-    if (error && dismissed.get(key) === definite) return;
+    if (error && seen === definite) return;
     if (error) return void push('error', error, side, sticky ? null : 8000, undefined, key, sticky ? () => void dismissed.set(key, definite) : undefined);
     const old = toasts.list.find((t) => t.key === key);
     if (old) drop(old.id);

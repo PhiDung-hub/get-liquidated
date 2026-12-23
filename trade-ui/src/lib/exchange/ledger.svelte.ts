@@ -4,7 +4,8 @@ import { socket } from '$lib/transport/ws.svelte';
 import { session } from '$lib/session/session.svelte';
 import { emitter } from '$lib/util/emitter';
 import type { TicketKind } from '$lib/orders/ticket.svelte';
-import type { Status } from './send';
+import { MAX_OPEN } from '$lib/signing/wire';
+import { BATCH, type Status } from './send';
 
 export type OrderKind = TicketKind | 'tpsl' | 'close';
 export type LedgerState = 'pending' | 'resting' | 'filled' | 'canceled' | 'error' | 'unknown';
@@ -30,7 +31,13 @@ const NOT_FOUND = 'not found on exchange — order was not placed';
 export const notFound = (e: Entry) => e.state === 'error' && e.error === NOT_FOUND;
 
 export const newCloid = () => '0x' + bytesToHex(randomBytes(16));
-const find = (cloid: string) => ledger.entries.find((e) => e.cloid === cloid);
+// Rebuilt when the list is replaced, which is the only way it changes.
+let indexed: Entry[] | undefined;
+let byCloid = new Map<string, Entry>();
+const find = (cloid: string) => {
+  if (indexed !== ledger.entries) (indexed = ledger.entries), (byCloid = new Map(indexed.map((e) => [e.cloid, e])));
+  return byCloid.get(cloid);
+};
 export const entryOf = find;
 
 const RANK: Record<LedgerState, number> = { pending: 0, unknown: 0, error: 1, resting: 2, filled: 3, canceled: 3 };
@@ -43,6 +50,7 @@ function settle(e: Entry, { state, ...rest }: Partial<Entry>) {
   if (state && RANK[e.state] < 3 && e.state !== state) (e.state = state), (e.movedAt = Date.now());
   if (e.state !== was || rest.stale || 'filledSz' in rest) changed.emit(e);
   if (unsettled(e) && !e.stale) return;
+  asking.delete(e.cloid);
   for (const f of waiters.get(e.cloid) ?? []) f(e);
   waiters.delete(e.cloid);
 }
@@ -50,7 +58,7 @@ function settle(e: Entry, { state, ...rest }: Partial<Entry>) {
 /** Each entry keeps the account that signed it, so its checks never follow the viewed account. */
 export function track(rows: Omit<Entry, 'state' | 't' | 'user'>[]) {
   const [t, user] = [Date.now(), session.master ?? ''];
-  ledger.entries = [...rows.map((r) => ({ ...r, state: 'pending' as const, t, user })), ...ledger.entries].slice(0, 300);
+  ledger.entries = [...rows.map((r) => ({ ...r, state: 'pending' as const, t, user })), ...ledger.entries].filter((e, i) => i < MAX_OPEN + 300 || unsettled(e as Entry));
   if (ledger.entries[0]) changed.emit(ledger.entries[0]);
 }
 
@@ -100,7 +108,9 @@ export function applyOrderUpdate(cloid: string | undefined, status: string, oid:
   if (status === 'filled' && e.state === 'canceled' && e.oid !== oid) e.state = 'resting';
   const done = RANK[e.state] === 3 ? undefined : status === 'filled' ? e.sz : o && state === 'canceled' ? +(Number(o.origSz) - Number(o.sz)).toFixed(8) : undefined;
   const size = done === undefined || Math.abs(done - (e.filledSz ?? -1)) < 1e-9 ? {} : { filledSz: done, avgPx: undefined };
-  settle(e, { state, oid, ...size, error: state === 'error' ? status : undefined });
+  // HL names its own cancels (marginCanceled, …); a user's is plain 'canceled'.
+  const theirs = state === 'canceled' && status !== 'canceled' ? { ownCancel: false } : {};
+  settle(e, { state, oid, ...size, ...theirs, error: state === 'error' ? status : undefined });
 }
 
 /**
@@ -140,7 +150,9 @@ export function reconcile(cloid: string) {
   const e = find(cloid);
   if (!e?.user || e.stale || !unsettled(e) || asking.has(cloid)) return;
   asking.add(cloid);
-  const since = Date.now();
+  // Past 50 at once a ladder's orders take turns: each read weighs 2 of the 1,200 a minute HL allows an IP, and the feeds settle most of them meanwhile.
+  const turn = e.kind === 'scale' ? Math.max(0, asking.size - BATCH) * 400 : 0;
+  const since = Date.now() + turn;
   // With the socket down no feed can settle it, so ask early; that extra check never counts towards 'not found'.
   const down = socket.state !== 'open';
   let [missing, fails] = [down ? -1 : 0, 0];
@@ -163,7 +175,7 @@ export function reconcile(cloid: string) {
       if (unsettled(e)) settle(e, { stale: true });
     }
   };
-  later(down ? DOWN_MS : FIRST_MS);
+  later(turn + (down ? DOWN_MS : FIRST_MS));
 }
 
 export const reconcileAll = () => ledger.entries.filter(unsettled).forEach((e) => reconcile(e.cloid));

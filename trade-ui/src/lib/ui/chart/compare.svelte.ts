@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 import { LineSeries, PriceScaleMode, type DataChangedScope, type IChartApi, type ISeriesApi, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
-import { MS, barStart, candleFeed, dailySource, snapshotFrom, type Bar, type Interval } from '$lib/market/candles';
+import { MS, barStart, candleFeed, candleSnapshot, dailySource, snapshotFrom, type Bar, type Interval } from '$lib/market/candles';
 import { market } from '$lib/market/market.svelte';
 import { kindOf, listState, meta } from '$lib/market/meta.svelte';
 import { socket } from '$lib/transport/ws.svelte';
@@ -36,7 +36,8 @@ export function toggleCompare(coin: string) {
   persist();
 }
 
-interface Line { coin: string; s: ISeriesApi<'Line'>; bars: Bar[]; pts: Bar[]; dec: number; off: () => void }
+/** `from` is as far back as its candles were asked for, `have` as far back as they came. */
+interface Line { coin: string; interval: Interval; from: number; have: number; s: ISeriesApi<'Line'>; bars: Bar[]; pts: Bar[]; dec: number; off: () => void }
 /** coin|interval → its bars so far: a market compared again fetches only the bars since, or none within the current bar. */
 const cache = new Map<string, Bar[]>();
 const point = (b: Bar) => ({ time: (b.time / 1000) as UTCTimestamp, value: b.close });
@@ -81,19 +82,44 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     if (b.time === last) l.pts[l.pts.length - 1] = b;
     else l.pts.push(b);
   }
+  /** Loads what a line lacks before the main candles' first bar: its % starts at the first visible bar. */
+  function reach(l: Line) {
+    const from = bars()[0]?.time, was = l.from;
+    if (from === undefined || !l.bars.length || from >= was) return;
+    l.from = from;
+    candleSnapshot(l.coin, l.interval, from, l.bars[0].time - 1).then((older) => {
+      if (lines.get(l.coin) !== l) return;
+      l.have = Math.min(l.have, from);
+      // In place: the cache holds this array.
+      l.bars.unshift(...older.filter((b) => b.time < l.bars[0].time));
+      redraw(l);
+      layout();
+    }, (e) => {
+      l.from = was;
+      console.warn(`compare ${l.coin}: older candles not loaded`, e);
+      setTimeout(() => !stopped && lines.get(l.coin) === l && reach(l), 5000);
+    });
+  }
+  let settling: ReturnType<typeof setTimeout>;
+  /** Once the main candles stop growing: every step of a zoom-out would cost each line a request, from the budget orders share. */
+  function reachAll() {
+    clearTimeout(settling);
+    settling = setTimeout(() => stopped || lines.forEach(reach), 1000);
+  }
   // A microtask later: Chart.svelte sets the candles' data before it stores the bars that `bars()` reads.
-  const onMain = (scope: DataChangedScope) => queueMicrotask(() => stopped || (scope === 'full' ? (lines.forEach(redraw), layout()) : (lines.forEach(follow), report(), publish())));
+  const onMain = (scope: DataChangedScope) => queueMicrotask(() => stopped || (scope === 'full' ? (lines.forEach(redraw), layout(), reachAll()) : (lines.forEach(follow), report(), publish())));
   main.subscribeDataChanged(onMain);
 
   function report() {
     const from = (chart.timeScale().getVisibleRange()?.from as number | undefined) ?? 0;
+    const first = Math.max(from * 1000, bars()[0]?.time ?? 0);
     const pct = lines.size > 1;
     compareView.rows = compared().flatMap((coin, i) => {
       const l = lines.get(coin);
       if (!l) return unloaded.has(coin) ? [{ coin, color: COLORS[i], value: '—', pct: '' }] : [];
       const at = hover === null ? l.pts.at(-1) : l.pts.findLast((b) => b.time <= hover!);
       const base = l.pts.find((b) => b.time >= from * 1000);
-      return [{ coin, color: COLORS[i], value: at ? fmtNum(at.close, l.dec) : '', pct: pct && at && base ? fmtPct(at.close / base.close - 1) : '' }];
+      return [{ coin, color: COLORS[i], value: at ? fmtNum(at.close, l.dec) : '', pct: pct && at && base && l.have <= first + MS[l.interval] ? fmtPct(at.close / base.close - 1) : '' }];
     });
   }
   /** Mirrors the lines into el's data-compare and re-places the labels, once a frame. */
@@ -142,14 +168,14 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
   function add(coin: string, interval: Interval) {
     if (meta.byName.get(coin)?.isDelisted) return fail(coin, 'delisted');
     const s = chart.addSeries(LineSeries, { priceScaleId: 'left', color: COLORS[0], lineWidth: 2, priceLineVisible: false, baseLineVisible: false, crosshairMarkerVisible: false });
-    const l: Line = { coin, s, bars: [], pts: [], dec: 2, off: () => {} };
-    lines.set(coin, l);
     const key = `${coin}|${interval}`;
     const now = Date.now();
     const from = snapshotFrom(interval, now);
     const kept = cache.get(key) ?? [];
     const had = (kept.at(-1)?.time ?? 0) >= from ? kept : [];
     const since = had.at(-1)?.time ?? from;
+    const l: Line = { coin, interval, from: Math.min(from, had[0]?.time ?? from), have: Math.min(from, had[0]?.time ?? from), s, bars: [], pts: [], dec: 2, off: () => {} };
+    lines.set(coin, l);
     const feed = candleFeed(coin, interval);
     const load = () => feed.load(since);
     // One retry 1–3 s later: HL refuses a snapshot over the per-IP weight (a 429 post error frame), as on a reload right after another.
@@ -165,6 +191,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
       redraw(l);
       l.off = feed.watch((b) => live(l, b));
       layout();
+      reachAll();
     }, (e: Error) => lines.get(coin) === l && fail(coin, e.message || 'failed to load', true));
   }
 

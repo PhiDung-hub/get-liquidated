@@ -2,7 +2,8 @@ import { ticketText } from '$lib/ui/order/OrderPanel.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { dexOf, isSpot, meta } from '$lib/market/meta.svelte';
-import { ledger } from '$lib/exchange/ledger.svelte';
+import { lastGroup, ledger } from '$lib/exchange/ledger.svelte';
+import { BATCH } from '$lib/exchange/send';
 import { balanceOf, nextFeed, positionOf } from '$lib/account/inventory.svelte';
 import { fills } from '$lib/account/fills.svelte';
 import { openOrders } from '$lib/account/orders.svelte';
@@ -45,8 +46,16 @@ const fromRead = (a: ActionDef) =>
   a.id === 'close' || (a.id === 'closeLimit' && settings.closeMode === 'limit') || (ofPosition(a) && SIZED[a.id] !== 'chase' && !(SIZED[a.id] === 'scale' && scaleFromTicket(a.id === 'scaleBuy')));
 // On spot these are refused before any read: there is no position to close or size from.
 const spotRefused = (a: ActionDef) => isSpot(market.coin) && (a.id === 'close' || a.id === 'closeLimit' || ofPosition(a));
+/** The one press ahead is a scale of several batches, all in the ledger: its cancel takes each batch once it is acked, so one nobody answers holds nothing back. */
+function scaleGoing(): boolean {
+  const ahead = queues.get(market.coin) ?? [];
+  if (ahead.length !== 1 || !(SIZED[ahead[0].a.id] === 'scale' || ahead[0].a.id === 'placeTicket')) return false;
+  const group = lastGroup(market.coin);
+  // `since`: not an older one, while the scale ahead still waits to be sent.
+  return group.length > BATCH && group[0].kind === 'scale' && group[0].t >= (since.get(market.coin) ?? 0) && group.some((e) => e.state === 'pending');
+}
 const barrierOf = (a: ActionDef): Barrier =>
-  CANCELS.has(a.id) ? 'acked' : spotRefused(a) ? null : fromRead(a) ? 'read' : SIZED_BARRIERS.has(a.id) || (a.id === 'placeTicket' && ticket.kind === 'chase') || ofPosition(a) ? 'sized' : null;
+  CANCELS.has(a.id) ? (scaleGoing() ? null : 'acked') : spotRefused(a) ? null : fromRead(a) ? 'read' : SIZED_BARRIERS.has(a.id) || (a.id === 'placeTicket' && ticket.kind === 'chase') || ofPosition(a) ? 'sized' : null;
 
 // `since` is when the coin's queue last started from empty.
 const since = new Map<string, number>();
@@ -176,7 +185,10 @@ function enqueue(a: ActionDef) {
   const q = queues.get(coin) ?? [];
   if (q.length >= QUEUE_CAP) return void toast.error(`${coin}: ${QUEUE_CAP} actions already queued (${a.label})`);
   if (!q.length) since.set(coin, Date.now());
-  queues.set(coin, [...q, { a, coin, user: viewAddress(), ticket: uses(a), barrier: barrierOf(a), started: false, running: false }]);
+  const press: Queued = { a, coin, user: viewAddress(), ticket: uses(a), barrier: barrierOf(a), started: false, running: false };
+  queues.set(coin, [...q, press]);
+  // Past a scale that is itself a barrier, which stops pump().
+  if (CANCELS.has(a.id) && !press.barrier) void start(press);
   pump(coin);
 }
 

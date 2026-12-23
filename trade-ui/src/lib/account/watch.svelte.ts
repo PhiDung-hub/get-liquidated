@@ -176,7 +176,10 @@ export function startAccountFeeds(): () => void {
     });
     $effect(() => {
       const user = viewAddress();
-      untrack(() => void loadFees(user));
+      const read = () => void loadFees(user);
+      untrack(read);
+      const hourly = setInterval(read, 3_600_000);
+      return () => clearInterval(hourly);
     });
   });
 }

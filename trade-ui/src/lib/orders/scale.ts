@@ -1,12 +1,12 @@
 import { asset } from '$lib/market/meta.svelte';
-import { roundPx, roundSz } from '$lib/signing/wire';
+import { MAX_OPEN, roundPx, roundSz } from '$lib/signing/wire';
 import type { Draft } from './market';
 
 export interface ScaleInput { coin: string; isBuy: boolean; from: number; to: number; count: number; totalSz: number; skew: number; shape: 'linear' | 'exp'; reduceOnly: boolean }
 
 /** `skew` = last child size / first child size; 1 is flat. */
 export function scaleDrafts(i: ScaleInput): Draft[] {
-  if (!Number.isInteger(i.count) || i.count < 2 || i.count > 50) throw new Error('scale count must be 2–50');
+  if (!Number.isInteger(i.count) || i.count < 2 || i.count > MAX_OPEN) throw new Error(`scale count must be 2–${MAX_OPEN}`);
   if (!(i.from > 0 && i.to > 0 && i.totalSz > 0 && i.skew > 0)) throw new Error('scale needs positive prices, size and skew');
   const a = asset(i.coin);
   const steps = i.count - 1;
@@ -16,11 +16,11 @@ export function scaleDrafts(i: ScaleInput): Draft[] {
   const f = 10 ** a.szDecimals;
   const lots = weights.map((w) => Number(((i.totalSz * f * w) / total).toPrecision(15)));
   const left = Math.round(roundSz(i.totalSz, a.szDecimals) * f) - lots.reduce((s, x) => s + Math.floor(x), 0);
-  const byLoss = lots.map((_, k) => k).sort((p, q) => (lots[q] % 1) - (lots[p] % 1));
+  const topped = new Set(lots.map((_, k) => k).sort((p, q) => (lots[q] % 1) - (lots[p] % 1)).slice(0, Math.max(0, left)));
   return lots.map((x, k) => ({
     isBuy: i.isBuy,
     px: roundPx(i.from + ((i.to - i.from) * k) / steps, a, i.isBuy),
-    sz: roundSz((Math.floor(x) + (byLoss.indexOf(k) < left ? 1 : 0)) / f, a.szDecimals),
+    sz: roundSz((Math.floor(x) + (topped.has(k) ? 1 : 0)) / f, a.szDecimals),
     reduceOnly: i.reduceOnly,
     type: { tif: 'Alo' as const }
   }));

@@ -15,8 +15,8 @@ import { nextNonce } from '$lib/exchange/nonce';
 import type { LinkPayload } from '$lib/session/link';
 import { fmtAddr } from '$lib/util/format';
 import { toast } from '$lib/ui/toast.svelte';
-import { ui } from '$lib/ui/state.svelte';
-import { busy } from '$lib/orders/chase.svelte';
+import { modal, ui } from '$lib/ui/state.svelte';
+import { busy, cutting } from '$lib/orders/chase.svelte';
 import { sweep } from '$lib/orders/sweep.svelte';
 import { queued } from '$lib/hotkeys/armed.svelte';
 import { closing, placing } from '$lib/orders/ticket.svelte';
@@ -159,13 +159,13 @@ function dropSigner() {
 
 /** A page in the background hands the signer on once nothing it started is in flight, so another tab or the installed app can trade. */
 export const inFlight = () => busy() || placing.busy || closing.n > 0 || sweep.busy || queued();
-const syncSigner = () => (session.master && (visible || inFlight()) ? claimSigner() : dropSigner());
+const syncSigner = () => (session.master && (visible || inFlight() || cutting()) ? claimSigner() : dropSigner());
 
 const walletAccounts = async (provider = wallet()) => parseAccounts(await provider.request({ method: 'eth_accounts' }));
 export const wallet = selectedWallet;
 let walletPending = $state(false);
 /** These sheets show one account's positions or leverage and confirm on Enter, so a wallet switch waits until they close. */
-const sheetOpen = () => ui.overlay === 'sweep' || ui.overlay === 'leverage';
+const sheetOpen = () => ui.overlay === 'sweep' || ui.overlay === 'leverage' || ui.overlay === 'margin' || modal()?.kind === 'leverage';
 const walletBlocked = () => inFlight() || walletPending || sheetOpen();
 export const walletReady = () => !walletBlocked();
 

@@ -23,6 +23,10 @@ export class ExchangeError extends Error {
 /** The action may have run: it timed out, the socket dropped with it in flight, or HL refused it over the IP rate limit. Only a cloid read or the feeds settle it. */
 export const unproven = (e: unknown) => e instanceof ExchangeError && e.layer === 'transport' && (e.kind === 'timeout' || e.kind === 'closed' || e.kind === 'limited');
 
+/** The most orders or cancels one action carries. */
+export const BATCH = 50;
+export const batches = <T>(list: T[]): T[][] => Array.from({ length: Math.ceil(list.length / BATCH) }, (_, i) => list.slice(i * BATCH, (i + 1) * BATCH));
+
 export const statusError = (s: Status): string | null => (typeof s === 'object' && 'error' in s ? s.error : null);
 
 async function post(body: object, timeoutMs: number): Promise<Status[]> {
@@ -55,6 +59,17 @@ export async function sendAction(signer: Signer, action: Action, timeoutMs = 500
     // The first one may have run, so an unproven second changes nothing about that.
     return send().catch((again) => { throw unproven(again) ? e : again; });
   });
+}
+
+/** Starts the error of a cancel nobody answered: it may have run. */
+export const UNCONFIRMED = 'not confirmed';
+/** Every part goes out at once. One that failed answers its reason for each of its orders; it throws only when none got through, then for one that may have run if there is any. */
+export async function sendCancels<T>(signer: Signer, list: T[], action: (part: T[]) => Action): Promise<Status[]> {
+  const parts = batches(list);
+  const sent = await Promise.allSettled(parts.map((p) => sendAction(signer, action(p))));
+  const lost = sent.filter((r) => r.status === 'rejected');
+  if (lost.length && lost.length === sent.length) throw (lost.find((r) => unproven(r.reason)) ?? lost[0]).reason;
+  return sent.flatMap((r, i) => parts[i].map((_, k) => (r.status === 'fulfilled' ? r.value[k] : { error: `${unproven(r.reason) ? `${UNCONFIRMED}: ` : ''}${r.reason.message}` })));
 }
 
 export const sendUserSigned = (action: { nonce: number }, signature: Signature) =>

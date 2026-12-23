@@ -31,6 +31,8 @@ export interface Chase {
   cleared?: boolean;
   /** When it became 'stopped'. */
   ended?: number;
+  /** Stopped less than 10 s ago: a late fill may still have to cut the order it left. */
+  watched?: boolean;
 }
 type Book = { bid: number; ask: number };
 type OrderState = { status: string; sz: number; origSz: number; px: number; oid: number };
@@ -40,6 +42,8 @@ type Runtime = { offs: (() => void)[]; op: Promise<unknown> | null; reading?: bo
 export const chases = $state({ list: [] as Chase[] });
 // The chase runtime and the ledger live in memory, so a reload or account switch would orphan their orders. A stale entry is no longer checked, so it no longer blocks.
 export const busy = () => chases.list.some((c) => c.state !== 'stopped') || ledger.entries.some((x) => unsettled(x) && !x.stale);
+/** Only a repriced order can still be too big, so only one of those keeps the signer after its chase stopped. */
+export const cutting = () => chases.list.some((c) => c.watched && c.oids.length > 1 && !c.cleared && openOrders.list.some((o) => o.cloid === c.cloid));
 const runtime = new Map<string, Runtime>();
 const stops = new Map<string, Promise<void>>();
 const belowMin = (coin: string) => `remainder below ${minLabel(coin)} minimum`;
@@ -376,7 +380,8 @@ export function stopChase(id: string, reason: string, abort = false): Promise<vo
   c.reason = reason;
   const rt = runtime.get(id);
   // HL can hold a fill back for some 5 s, so one that raced the last reprice can show after the stop.
-  setTimeout(() => runtime.delete(id), 10_000);
+  c.watched = true;
+  setTimeout(() => (runtime.delete(id), (c.watched = false)), 10_000);
   rt?.offs.forEach((off) => off());
   return ending(c, () => cleanup(c, rt, reason));
 }
@@ -417,6 +422,6 @@ export function chaseOwning(coin: string, isBuy: boolean, cloid: string): Chase 
 export async function cancelOpenOrder(o: OpenOrder): Promise<boolean> {
   const c = o.cloid ? (chaseOwning(o.coin, o.side === 'B', o.cloid) ?? chases.list.find((x) => x.state === 'stopping' && x.cloid === o.cloid)) : undefined;
   if (c) return stopChase(c.id, 'cancelled', true).then(() => !!c.cleared);
-  const r = await cancelOrders([{ coin: o.coin, oid: o.oid }]);
+  const r = await cancelOrders([o]);
   return r.n > 0 && !r.error;
 }

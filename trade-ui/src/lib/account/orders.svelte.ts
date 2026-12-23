@@ -1,4 +1,4 @@
-import { applyOrderUpdate, ledger, seen, type Entry } from '$lib/exchange/ledger.svelte';
+import { applyOrderUpdate, ledger, seen, unsettled, type Entry } from '$lib/exchange/ledger.svelte';
 import { viewAddress } from '$lib/session/session.svelte';
 import { filledSizeOf, type Fill } from './fills.svelte';
 import { fed } from './inventory.svelte';
@@ -11,7 +11,23 @@ export interface OpenOrder {
   tp?: number; sl?: number;
 }
 /** `at` is when the feed last pushed. */
-export const openOrders = $state({ list: [] as OpenOrder[], loaded: false, at: 0 });
+export const openOrders = new (class {
+  // Raw: each push replaces the whole list, and an account may hold 1,000 orders.
+  list = $state.raw<OpenOrder[]>([]);
+  loaded = $state(false);
+  at = $state(0);
+})();
+
+/** Orders acked as resting that the open-order feed does not list yet: acked since its last push (long ago while the socket is down), or in the last 2 s, as a push can come after an ack it was read before. */
+export function unlisted(): Entry[] {
+  const since = Math.min(openOrders.at, Date.now() - 2000);
+  const fresh = ledger.entries.filter((e) => e.state === 'resting' && e.oid !== undefined && (e.movedAt ?? e.t) >= since);
+  if (!fresh.length) return fresh;
+  const known = new Set<number | string | undefined>(openOrders.list.flatMap((o) => (o.cloid ? [o.oid, o.cloid] : [o.oid])));
+  return fresh.filter((e) => !known.has(e.oid) && !known.has(e.cloid));
+}
+/** The orders that hold a place in HL's limit, and those sent that may. */
+export const openCount = () => ({ open: openOrders.list.length + unlisted().length, unsure: ledger.entries.filter((e) => unsettled(e) && !e.stale).length });
 
 const openByOid = $derived(new Map(openOrders.list.map((o) => [o.oid, o])));
 const placed = $derived.by(() => {

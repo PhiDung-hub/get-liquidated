@@ -1,6 +1,6 @@
 import { load, save } from '$lib/util/storage';
 import { ALL_INTERVALS, INTERVALS, type Interval } from '$lib/market/candles';
-import { MAX_OPEN } from '$lib/signing/wire';
+import { MAX_SCALE } from '$lib/signing/wire';
 import { FS_RANGE, SETTINGS_KEY, THEMES, type ThemeId } from './themes';
 import { DEFAULT_STUDIES, DEFS, OLD, fromIndicators, validStudies, type Study } from '$lib/market/studies';
 
@@ -76,7 +76,7 @@ const ENUMS: Record<string, string[]> = {
 export const RANGES: Record<string, [number, number]> = {
   ...Object.fromEntries(HOTKEY_TYPES.map((t): [string, [number, number]] => [`hotkeySizes.${t}.value`, [0, Infinity]])), sizeStep: [0.01, 1], 'market.slippage': [0.0001, 0.1],
   'chase.capPct': [0.01, 10], 'chase.timeoutSec': [0, Infinity], 'chase.throttleMs': [500, Infinity],
-  'scale.count': [2, MAX_OPEN], 'scale.rangePct': [0.01, Infinity], 'scale.offsetPct': [0, Infinity], 'scale.skew': [0.1, Infinity],
+  'scale.count': [2, MAX_SCALE], 'scale.rangePct': [0.01, Infinity], 'scale.offsetPct': [0, Infinity], 'scale.skew': [0.1, Infinity],
   'tpsl.slippage': [0.001, 0.5],
   idleMin: [1, 120], 'display.fs': [...FS_RANGE],
   ...Object.fromEntries(Object.keys(DEFAULTS.display.layout).map((k): [string, [number, number]] => [`display.layout.${k}`, [0, Infinity]])),
@@ -131,6 +131,8 @@ function merge(def: any, raw: any, path: string, warn: string[]): any {
     return Object.fromEntries(Object.keys(def).map((k) => [k, merge(def[k], raw[k], `${path ? path + '.' : ''}${k}`, warn)]));
   }
   if (path === 'chart.timezone' && !validTimezone(raw)) return refuse('invalid timezone');
+  // 1.2.140 took up to 1,000; refusing one of those would send 5 orders instead.
+  if (path === 'scale.count' && raw > MAX_SCALE) return MAX_SCALE;
   const allowed = ENUMS[path.split('.').pop()!];
   if (typeof raw === typeof def && (typeof raw !== 'number' || validNum(path, raw)) && (!allowed || allowed.includes(raw))) return raw;
   return refuse(`invalid value ${JSON.stringify(raw)}`);

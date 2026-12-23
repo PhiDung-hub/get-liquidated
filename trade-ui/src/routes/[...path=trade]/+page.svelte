@@ -426,9 +426,16 @@
   const tabContext = $derived(market.ctx ?? meta.ctxs.get(market.coin));
   const tabPrice = $derived(tabContext && Number.isFinite(tabContext.markPx) && tabContext.markPx > 0 ? fmtPx(tabContext.markPx, meta.byName.get(market.coin)?.szDecimals, isSpot(market.coin)) : '');
   const tabTicker = $derived(market.coin.includes(':') ? `${market.coin.split(':')[1]} (${market.coin.split(':')[0]})` : nameOf(market.coin));
+  // Into the title's own text node: replacing it, as document.title does, makes Chrome restyle the whole page through the :has() rules.
+  $effect(() => {
+    const title = `${tabPrice ? `${tabPrice} | ` : ''}${tabTicker} | Get Liquidated`;
+    const text = document.querySelector('title')?.firstChild as Text | null | undefined;
+    if (text) text.data = title;
+    else document.title = title;
+  });
 </script>
 
-<svelte:head><title>{tabPrice ? `${tabPrice} | ` : ''}{tabTicker} | Get Liquidated</title></svelte:head>
+<svelte:head><title>Get Liquidated</title></svelte:head>
 
 <svelte:window onpopstate={onHistory} onhashchange={takeLink} onkeydown={tabStops} onpointerdowncapture={notePress} bind:innerHeight={vh} />
 

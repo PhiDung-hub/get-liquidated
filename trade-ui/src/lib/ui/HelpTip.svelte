@@ -5,15 +5,17 @@
   const DELAY_MS = 250;
   let tip = $state<{ text: string; x: number; y: number; above: boolean; emphasizeNumbers: boolean } | null>(null);
   let box = $state<HTMLDivElement>();
+  let width = $state(0), height = $state(0);
 
   // An empty title on the hovered child prevents a native tooltip inherited from any ancestor.
   // A mouse shows it after a short hover; a tap shows it at once, and a second tap or a tap elsewhere hides it.
-  // Inside a dialog it opens upward: below the label it would sit over Confirm, and the tap that dismisses it would land there.
+  // Inside a dialog it opens upward: below the label it would sit over Confirm. A tap on the tip only closes it, never presses what it covers, such as Place Order or a size slider.
   $effect(() => {
     let el: HTMLElement | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let updates: MutationObserver | undefined;
     let mouse: { x: number; y: number } | null = null;
+    let onTip = false;
     let native: { target: Element; title: string | null } | null = null;
     const nativeChanges = new MutationObserver(() => {
       if (!native) return;
@@ -83,13 +85,22 @@
       mouse = { x: e.clientX, y: e.clientY };
       hover(e.target instanceof Element ? e.target : null);
     };
+    const press = (e: PointerEvent) => {
+      const r = e.pointerType === 'touch' ? box?.getBoundingClientRect() : undefined;
+      onTip = !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (onTip) e.stopPropagation();
+    };
     const tap = (e: PointerEvent) => {
       if (e.pointerType !== 'touch') return;
       mouse = null;
-      const hit = (e.target as Element | null)?.closest?.<HTMLElement>(`abbr, [data-help], ${DETAIL}`) ?? null;
+      const hit = onTip ? null : (e.target as Element | null)?.closest?.<HTMLElement>(`abbr, [data-help], ${DETAIL}`) ?? null;
       if (!hit || hit === el) return leave();
       leave();
       if (hit.hasAttribute('title') || hit.matches(DETAIL)) show(hit, 0);
+    };
+    const lifted = (e: TouchEvent) => {
+      if (onTip && e.cancelable) e.preventDefault();
+      onTip = false;
     };
     const focus = (e: FocusEvent) => {
       const hit = e.target;
@@ -114,7 +125,9 @@
     };
     document.addEventListener('pointerover', over);
     document.addEventListener('pointermove', moved);
+    document.addEventListener('pointerdown', press, true);
     document.addEventListener('pointerup', tap);
+    document.addEventListener('touchend', lifted);
     document.addEventListener('focusin', focus);
     document.addEventListener('focusout', unfocus);
     document.addEventListener('keydown', dismiss);
@@ -124,7 +137,9 @@
       leave();
       document.removeEventListener('pointerover', over);
       document.removeEventListener('pointermove', moved);
+      document.removeEventListener('pointerdown', press, true);
       document.removeEventListener('pointerup', tap);
+      document.removeEventListener('touchend', lifted);
       document.removeEventListener('focusin', focus);
       document.removeEventListener('focusout', unfocus);
       document.removeEventListener('keydown', dismiss);
@@ -132,25 +147,22 @@
       removeEventListener('blur', leave);
     };
   });
-
-  // Keeps the box inside the viewport once its width is known.
-  const left = $derived.by(() => {
-    if (!tip || !box) return tip?.x ?? 0;
-    const w = box.offsetWidth;
-    return Math.min(Math.max(8, tip.x - w / 2), innerWidth - w - 8);
-  });
 </script>
 
 {#if tip}
-  <div bind:this={box} class="help-tip" class:above={tip.above} role="tooltip" data-testid="help-tip" style:left="{left}px" style:top="{tip.y}px">{#if tip.emphasizeNumbers}{#each tip.text.split(/(-?\d[\d,]*(?:\.\d+)?)/) as part, i}{#if i % 2}<strong class="num">{part}</strong>{:else}{part}{/if}{/each}{:else}{tip.text}{/if}</div>
+  <!-- Kept on the screen and out of the notch. clamp() applies its minimum last, so a tip taller than the screen shows its start. -->
+  <div bind:this={box} bind:offsetWidth={width} bind:offsetHeight={height} class="help-tip" role="tooltip" data-testid="help-tip"
+    style:left="clamp(8px + env(safe-area-inset-left), {tip.x - width / 2}px, 100% - {width + 8}px - env(safe-area-inset-right))"
+    style:top="clamp(8px + env(safe-area-inset-top), {tip.above ? tip.y - height : tip.y}px, 100% - {height + 8}px - env(safe-area-inset-bottom))">{#if tip.emphasizeNumbers}{#each tip.text.split(/(-?\d[\d,]*(?:\.\d+)?)/) as part, i}{#if i % 2}<strong class="num">{part}</strong>{:else}{part}{/if}{/each}{:else}{tip.text}{/if}</div>
 {/if}
 
 <style>
   .help-tip {
-    position: fixed; z-index: 50; max-width: min(360px, calc(100vw - 16px)); padding: 8px 11px;
+    position: fixed; z-index: 50; width: max-content; max-width: min(360px, calc(100vw - 16px)); padding: 8px 11px;
     background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);
     box-shadow: 0 6px 20px #0006; font-size: max(8px, calc(var(--fs) * 0.95)); line-height: 1.45; white-space: pre-line; pointer-events: none;
   }
-  .help-tip.above { transform: translateY(-100%); }
+  /* A phone held sideways: a wider, shorter tip ends above the dialog's Confirm. */
+  @media (max-height: 500px) { .help-tip { max-width: min(560px, calc(100vw - 16px)); } }
   strong { color: var(--bright); font-weight: 700; white-space: nowrap; }
 </style>

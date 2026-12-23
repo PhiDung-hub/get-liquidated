@@ -158,7 +158,7 @@ function dropSigner() {
 }
 
 /** A page in the background hands the signer on once nothing it started is in flight, so another tab or the installed app can trade. */
-export const inFlight = () => busy() || placing.busy || closing.n > 0 || sweep.busy || queued();
+export const inFlight = () => busy() || placing.busy || closing.n > 0 || sweep.busy || sweep.late > 0 || queued();
 const syncSigner = () => (session.master && (visible || inFlight() || cutting()) ? claimSigner() : dropSigner());
 
 const walletAccounts = async (provider = wallet()) => parseAccounts(await provider.request({ method: 'eth_accounts' }));

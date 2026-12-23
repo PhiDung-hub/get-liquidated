@@ -272,6 +272,16 @@
   });
   let hoverTime: number | null = null;
   const scale = $state({ mode: PriceScaleMode.Normal, invert: false });
+  /** The first visible candle's close, 0% on the % scale, and the one its grid labels were last made from. */
+  let firstClose = 0, labelledFrom = 0;
+  const firstShown = () => bars[Math.max(0, Math.floor(chart?.timeScale().getVisibleLogicalRange()?.from ?? 0))];
+  const fromFirst = (price: number, digits = 2) => `${((price / firstClose - 1) * 100).toFixed(digits).replace('-', '\u2212')}%`;
+  /** On %, only the labels change: lightweight-charts' own Percentage mode starts every average at 0% on its first visible value, away from its real height. */
+  const labelPrices = () => candles.applyOptions({ priceFormat: scale.mode === MODES.percent ? {
+    type: 'custom', minMove: 10 ** -decimals, formatter: (price: number) => fromFirst(price),
+    // A third digit where two would repeat a label.
+    tickmarksFormatter: (prices: number[]) => (labelledFrom = firstClose, prices.map((price) => fromFirst(price, Math.abs(prices[0] - prices[1]) < firstClose / 1e4 ? 3 : 2)))
+  } : { type: 'price', precision: decimals, minMove: 10 ** -decimals } });
   let logOffset = 4;
   let autoPriceRange: { minValue: number; maxValue: number } | null = null;
   const trackedScales = new WeakSet<object>();
@@ -480,17 +490,21 @@
   /** Test hooks, read a frame later so they see the range the chart has just drawn. Pane tops force a layout, so they are read only when a pane height or a pane's series changed. */
   function readRanges() {
     kickLines();
+    // A microtask later: lightweight-charts also reports a range while it is still taking new candles in.
+    queueMicrotask(() => (firstClose = firstShown()?.close ?? firstClose));
     requestAnimationFrame(() => {
       if (!chart) return;
       if (held && !pressedAt) leaveThird();
       const axis = chart.priceScale('right');
+      // lightweight-charts keeps its grid labels while the price range holds; applying scale options makes it rebuild them.
+      if (scale.mode === MODES.percent && labelledFrom !== firstClose) axis.applyOptions({});
       const view = chart.timeScale().getVisibleLogicalRange();
       priceRange = pair(axis.getVisibleRange());
       autoOn = axis.options().autoScale;
       // By bar index, as scrollPosition counts from Ichimoku's forward points, past the last candle.
       away = (view?.to ?? Infinity) < bars.length - 2 || !autoOn;
       timeRange = pair(view);
-      const first = bars[Math.max(0, Math.floor(view?.from ?? 0))];
+      const first = firstShown();
       if (first) rateFrom = Math.min(rateFrom || Infinity, Math.floor(first.time / CHUNK) * CHUNK);
       pinAxes(chart);
       axisW = axis.width();
@@ -849,7 +863,7 @@
       hoverTime = null;
       showLegend();
     });
-    // Capture phase, so a press the tools or an order drag claim (an armed tool, a Shift+drag measure, a drawing, then an order label or line) never reaches lightweight-charts' pan.
+    // Capture phase, so a press the tools or an order drag claim (an armed tool, a Shift+drag measure, an order label, a drawing, then an order line) never reaches lightweight-charts' pan.
     const claim = (e: MouseEvent) => tools.down(e) || lines.grab(e);
     el.addEventListener('mousedown', (e) => {
       const on = e.target as Element;
@@ -903,8 +917,10 @@
     const ps = chart?.priceScale('right');
     if (!ps) return;
     // 5.2 keeps a stretched or panned range in the old mode's units, which blanks the chart, so a new mode starts from auto-scale.
-    ps.applyOptions({ mode: scale.mode, invertScale: scale.invert, ...(ps.options().mode !== scale.mode && { autoScale: true }) });
-    applied = { mode: PriceScaleMode[ps.options().mode], invert: ps.options().invertScale };
+    const mode = scale.mode === MODES.percent ? PriceScaleMode.Normal : scale.mode;
+    untrack(labelPrices);
+    ps.applyOptions({ mode, invertScale: scale.invert, ...(ps.options().mode !== mode && { autoScale: true }) });
+    applied = { mode: PriceScaleMode[scale.mode], invert: ps.options().invertScale };
     readRanges();
   });
 
@@ -1049,7 +1065,7 @@
       const format = (close: number) => {
         const d = pxDecimals(close, meta.byName.get(coin)?.szDecimals ?? 0, meta.byName.get(coin)?.spot);
         decimals = d;
-        candles.applyOptions({ priceFormat: { type: 'price', precision: d, minMove: 10 ** -d } });
+        labelPrices();
         insts.forEach((k) => styleStudy(k, theme()));
       };
       const show = (snap: Bar[]) => {
@@ -1340,10 +1356,10 @@
         {/if}
       </div>
     {/each}
-    {#each lineLabels.list as t (t.key)}
+    {#each lineLabels.list.filter((t) => !t.group) as t (t.key)}
       {@const quiet = t.kind === 'mfe' || t.kind === 'mae'}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="tag" class:buy={t.buy} class:fill={t.tag} class:under={t.under} class:drag={t.drag} class:quiet class:over={t.over} class:still={!t.tag && !t.drag && !t.x} class:shown={t.kind === 'position' && revealed > 0} onclick={t.kind === 'position' ? showClose : undefined} hidden={t.y < 0 || !!t.group} title={t.hint} data-help={t.kind === 'liq' && t.hint ? '' : undefined} data-testid={quiet ? 'extreme-tag' : 'line-tag'} data-kind={t.kind} data-key={t.key} data-tag={t.o?.oid} data-group={t.group || null} style:left="{t.left}px" style:transform="translate3d(0,{t.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width={lineLabels.max <= 0 ? null : `${t.cap || lineLabels.max}px`} bind:offsetWidth={t.w}>
+      <div class="tag" class:buy={t.buy} class:fill={t.tag} class:under={t.under} class:drag={t.drag} class:quiet class:over={t.over} class:still={!t.tag && !t.drag && !t.x} class:shown={t.kind === 'position' && revealed > 0} onclick={t.kind === 'position' ? showClose : undefined} hidden={t.y < 0} title={t.hint} data-help={t.kind === 'liq' && t.hint ? '' : undefined} data-testid={quiet ? 'extreme-tag' : 'line-tag'} data-kind={t.kind} data-key={t.key} data-tag={t.o?.oid} style:left="{t.left}px" style:transform="translate3d(0,{t.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width={lineLabels.max <= 0 ? null : `${t.cap || lineLabels.max}px`} bind:offsetWidth={t.w}>
         {#if t.drag && !t.tag}<span class="grip" data-testid="line-grip" title={t.o ? 'Drag to move this order' : 'Drag to place or move a TP or SL'}>⋮</span>{' '}{/if}
         {#each t.parts as part, i}
           {@const est = !!t.est && part === t.est}
@@ -1557,14 +1573,15 @@
   .group-sheet { position: fixed; inset: auto 0 0; z-index: 21; display: flex; flex-direction: column; max-height: 85vh; max-height: 85dvh; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); font: 14px/1.2 var(--mono); background: var(--panel); border-top: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; padding-left: 14px; color: var(--ink); font-weight: 600; border-bottom: 1px solid var(--line); }
   .sheet-head .x { width: 44px; height: 44px; border: 0; }
-  .sheet-rows { position: relative; display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(max-content, auto)) 44px; align-content: start; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+  .sheet-rows { position: relative; display: grid; grid-template-columns: repeat(var(--cols, 5), auto) 44px; align-content: start; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
   /* A min-height, not minmax(44px, auto) rows: the sheet's flex height leaves the grid no free space, so minmax tracks never grow past 44px for wrapped text. */
   .sheet-rows .group-heading > span, .sheet-rows .row > * { box-sizing: border-box; min-height: 44px; }
-  .sheet-rows .row > span { white-space: nowrap; overflow-wrap: normal; }
-  .sheet-rows .cumulative b { flex-wrap: nowrap; }
+  .sheet-rows .row > span:not(.detail) { white-space: nowrap; overflow-wrap: normal; }
+  .sheet-rows .row > .cumulative { min-width: auto; }
+  @media (max-width: 399px) { .sheet-rows :is(.group-heading, .row) > span { padding-inline: 3px; } }
   .sheet-rows .group-heading > span, .sheet-rows .group-totals > span { font-size: 13px; }
   .sheet-rows .group-totals b { font-size: 15px; }
-  /* The table may be wider than the phone: the totals stay in view while it scrolls sideways. */
+  /* Very long numbers can still make the table wider than the phone: the totals stay in view while it scrolls sideways. */
   .sheet-rows .group-totals { left: 0; justify-self: start; box-sizing: border-box; width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)); }
   .row .pnl { white-space: nowrap; }
   .row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; color: color-mix(in srgb, var(--text) 70%, transparent); }

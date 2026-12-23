@@ -10,7 +10,7 @@ import { inventory, positionOf } from '$lib/account/inventory.svelte';
 import { isTrailing, openCount, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { grow, near, reprove, spotFree } from '$lib/account/spotPending';
 import { settings } from '$lib/settings/settings.svelte';
-import { MAX_OPEN, MIN_NOTIONAL, tickSize } from '$lib/signing/wire';
+import { MAX_OPEN, MAX_SCALE, MIN_NOTIONAL, tickSize } from '$lib/signing/wire';
 import { fmtIn, fmtNum, fmtSz } from '$lib/util/format';
 import { arr, num, str } from '$lib/util/parse';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
@@ -48,12 +48,13 @@ export function assertPerp(coin: string) {
 export const quoteIn = (coin: string) => (isSpot(coin) ? quoteOf(coin) : 'USDC');
 export const minLabel = (coin: string) => (quoteIn(coin) === 'USDC' ? `$${MIN_NOTIONAL}` : `${MIN_NOTIONAL} ${quoteIn(coin)}`);
 
-/** Why a batch of `n` would pass HL's open-order limit, or ''. A small one is left to HL, whose limit is higher for an account with volume. */
+/** Why a ladder of `n` would leave no room for closes, or ''. Three or fewer may be a bracket, and an account already past HL's base limit has a higher one: a small ladder there is left to HL. */
 export function overRoom(n: number): string {
-  if (n <= BATCH) return '';
+  if (n <= 3) return '';
   const { open, unsure } = openCount();
-  const room = Math.max(0, MAX_OPEN - open - unsure);
-  return n > room ? `only ${room} more orders fit: at most ${MAX_OPEN} can be open${unsure ? `, and ${unsure} just sent are unconfirmed` : ''}` : '';
+  if (n <= BATCH && open + unsure >= MAX_OPEN) return '';
+  const room = Math.max(0, MAX_SCALE - open - unsure);
+  return n > room ? `only ${room} more orders fit: ${MAX_OPEN - MAX_SCALE} of Hyperliquid's ${MAX_OPEN} stay free for closes and stops${unsure ? `, and ${unsure} just sent are unconfirmed` : ''}` : '';
 }
 
 /** Every order path (place, moveOrder, the chase's checks) comes through here, so spot refusals live here too. */
@@ -167,7 +168,7 @@ export async function place(kind: OrderKind, coin: string, drafts: Draft[], grou
   const a = asset(coin);
   const group = newCloid();
   const specs = drafts.map((d) => ({ ...d, asset: a.index, cloid: newCloid() }));
-  track(specs.map((x) => ({ cloid: x.cloid, coin, asset: a.index, isBuy: x.isBuy, sz: x.sz, px: x.px, reduceOnly: x.reduceOnly, trigger: !isLimit(x), kind, group })));
+  track(specs.map((x) => ({ cloid: x.cloid, coin, asset: a.index, isBuy: x.isBuy, sz: x.sz, px: x.px, reduceOnly: x.reduceOnly, trigger: !isLimit(x), ioc: isLimit(x) && x.type.tif === 'Ioc', kind, group })));
   const lead = drafts[0];
   // A bracket's reduce-only legs are its exits; its entry may itself be a trigger.
   const counted = grouping === 'na' ? drafts : drafts.filter((d) => !d.reduceOnly);
@@ -225,7 +226,9 @@ export async function cancelCloids(coin: string, cloids: string[], rest = false)
   // A cancel can execute before a same-moment GTC/IOC placement; wait for each ack first.
   await Promise.allSettled(waiting.map((c) => waitAck(c)));
   const live = cloids.filter(cancelable);
-  if (!live.length) return rest || toast.error('nothing live to cancel');
+  const first = waiting.filter((c) => entryOf(c)?.state === 'filled').length;
+  if (first) toast.error(`${first} order(s) filled before the cancel. Check Positions`, undefined, true);
+  if (!live.length) return rest || !!first || toast.error('nothing live to cancel');
   const a = asset(coin);
   markOwnCancel(live, true);
   try {
@@ -411,7 +414,7 @@ const fullyFilled = (e: Entry) => e.state === 'filled' && (e.filledSz ?? 0) >= e
 const whyNot = (r: PromiseSettledResult<Entry[]>) =>
   r.status === 'rejected' ? (r.reason as Error)?.message || 'failed' : r.value.every(fullyFilled) ? '' : (r.value.find((e) => !fullyFilled(e))?.error ?? 'not filled');
 
-/** Closes the chosen coins first, then cancels their orders only where the exchange confirms them flat: cancelling first would strip stop-losses if a close then fails. `orders` is read after the closes. `stopped`: the caller already stopped a chase, so nothing left to do is no error. */
+/** Closes the chosen coins first, then cancels their orders only where the exchange confirms them flat: cancelling first would strip stop-losses if a close then fails. `orders` is read after the closes. `stopped`: the caller already stopped or cancelled something, so nothing left to do is no error. Returns the coins that are flat. */
 export async function flattenCoins(coins: string[], orders: () => { coin: string; oid: number }[] = () => openOrders.list, stopped = false) {
   if (!inventory.loaded) throw new Error('positions not loaded yet');
   assertOrdersLoaded();
@@ -433,6 +436,7 @@ export async function flattenCoins(coins: string[], orders: () => { coin: string
     cancel.error
   ].filter(Boolean);
   if (failed.size || cancel.error || (!parts.length && !stopped)) toast.error(`Flatten: ${parts.join(' · ') || 'nothing to do'}`);
+  return coins.filter((c) => !failed.has(c));
 }
 
 /** The best price on the passive side for a reduce-only ALO: this market's live book, else one l2Book read. */

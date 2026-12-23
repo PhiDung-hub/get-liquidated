@@ -227,6 +227,29 @@ function slot(y: number, w: number, h: number, home: number, bs: Box[]) {
   return a.left;
 }
 
+/** A line for each group's label, taken in turn, and the total cost: one that would cover a label already placed (a phone has no room for two side by side) moves to the nearest free line in the pane under the legend, if it can on its own orders' side of the position's label and of the groups placed (below for a buy's when `down`), and past the other labels where that is near. */
+function stack(groups: Group[], position: Box[], others: Box[], h: number, home: number, room: number, top: number, bottom: number, down: boolean) {
+  const placed = [...position];
+  const ys = new Map<Group, number>();
+  let cost = 0;
+  for (const g of groups.filter((g) => g.y >= 0)) {
+    const lean = g.buy === down ? h : -h;
+    const own = g.y + lean / 2;
+    const at = (y: number): Box => ({ top: y - h / 2, bot: y + h / 2, left: slot(y, g.w, h, home, placed), w: g.w });
+    const fits = (y: number) => at(y).left === home || at(y).left + g.w <= room;
+    const inside = (y: number) => y >= Math.min(g.y, top + h / 2) && y <= bottom - h / 2;
+    const passed = (y: number) => [...ys.values()].filter((b) => (y - b) * lean < 0).length;
+    const crossed = (y: number) => position.filter((b) => y - h / 2 < b.top !== own - h / 2 < b.top).length;
+    const far = (y: number) => Math.abs(y - own) + 6 * h * (passed(y) + crossed(y)) + (others.some(meets(at(y), 0)) ? 2.5 * h : 0);
+    const free = fits(g.y) && !passed(g.y) ? [{ y: g.y, far: 0 }] : [...placed, ...others].flatMap((b) => [b.top - h / 2, b.bot + h / 2]).filter((y) => inside(y) && fits(y)).map((y) => ({ y, far: far(y) }));
+    const best = free.sort((a, b) => a.far - b.far)[0] ?? { y: g.y, far: 9 * h };
+    cost += best.far;
+    ys.set(g, best.y);
+    placed.push(at(best.y));
+  }
+  return { ys, cost };
+}
+
 /** Draws the chart coin's position, liquidation and resting-order lines on `series` and keeps each one's label on its line, packed from the left so candles stay clear, left of x `newest()` (the newest bars) when that leaves over half the pane; kick() makes them follow a price scale change. Mirrors them into el's data-lines, and the position's MFE and MAE lines into data-extremes. */
 export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number) {
   const orderBadge = (side: string, panel: string) => {
@@ -263,23 +286,19 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   let ends = new Set<string>();
   const restyle = () => drawn.forEach((d, key) => d.line.applyOptions(style(d.l, grouped.has(key), ends.has(key))));
   const regroup = (next: Group[]) => {
-    const member = new Map(next.flatMap((g) => g.members.map((k) => [k, g.key] as const)));
-    for (const t of lineLabels.list) t.group = member.get(t.key) ?? '';
     const s = JSON.stringify(next.map((g) => [g.key, g.text, g.rows.map((r) => [r.key, r.cells, r.filled, r.projected, r.pnl, r.phase, r.x, r.busy])]));
     if (s === sig) return next.forEach((g, i) => (lineLabels.groups[i].y = g.y));
     sig = s;
-    grouped = new Set(member.keys());
+    grouped = new Set(next.flatMap((g) => g.members));
     ends = new Set(next.flatMap((g) => {
       const byPx = lineLabels.list.filter((t) => t.group === g.key).sort((a, b) => a.price - b.price);
       return [byPx[0]?.key, byPx.at(-1)?.key].filter((k) => k !== undefined);
     }));
     restyle();
-    // Keyed as Chart.svelte keys the group's element, which keeps its measured width under a new anchor.
-    const w = new Map(lineLabels.groups.map((g) => [g.rows[0].key, g.w]));
     const was = lineLabels.groups.find((g) => g.key === lineLabels.open);
     // An open list stays open while its group lives on, under a new anchor too; it closes once the group dissolves.
     if (was) lineLabels.open = next.find((g) => g.key === was.key || g.members.some((k) => was.members.includes(k)))?.key ?? '';
-    lineLabels.groups = next.map((g) => ({ ...g, w: w.get(g.rows[0].key) ?? 0 }));
+    lineLabels.groups = next;
   };
   const yOf = (price: number) => {
     const y = series.priceToCoordinate(price);
@@ -321,12 +340,26 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const paneH = series.getPane().getHeight();
     for (const t of lineLabels.list) t.y = yOf(t.price);
     const dec = meta.byName.get(market.coin)?.szDecimals;
-    regroup(clusters(lineLabels.list, h, (t) => series.priceToCoordinate(t.price), held?.key).map((run) => groupOf(run, market.coin, dec, paneH, h)));
-    // Legend text sits only above the price pane's first labels and under its bottom edge (the volume legend), so it is measured only when a label is there.
+    const home = PAD + lw;
+    // Keyed as Chart.svelte keys the group's element, which keeps its measured width under a new anchor.
+    const widths = new Map(lineLabels.groups.map((g) => [g.rows[0].key, g.w]));
+    const groups = clusters(lineLabels.list, h, (t) => series.priceToCoordinate(t.price), held?.key).map((run) => groupOf(run, market.coin, dec, paneH, h));
+    for (const g of groups) g.w = widths.get(g.rows[0].key) ?? 0;
+    // Each side from the market outward, so a group moved off its line pushes the next one on.
+    groups.sort((a, b) => Number(b.buy) - Number(a.buy) || (a.buy ? b.price - a.price : a.price - b.price));
+    const member = new Map(groups.flatMap((g) => g.members.map((k) => [k, g.key] as const)));
+    for (const t of lineLabels.list) t.group = member.get(t.key) ?? '';
     const single = lineLabels.list.filter((t) => !t.group);
+    const boxes = (on: (t: Label) => boolean): Box[] => single.filter((t) => t.y >= 0 && on(t)).map((t) => ({ top: t.y - h / 2, bot: t.y + h / 2, left: home, w: t.w }));
+    const [position, others] = [boxes((t) => t.kind === 'position'), boxes((t) => t.kind !== 'position' && !quiet(t))];
+    const down = !series.priceScale().options().invertScale;
+    // The side placed first can take the only room the other had (at a pane edge, or beside the entry), so both turns are tried.
+    const turns = [down, !down].map((buy) => stack([...groups.filter((g) => g.buy === buy), ...groups.filter((g) => g.buy !== buy)], position, others, h, home, room, legendBottom(), paneH, down));
+    turns[Number(turns[1].cost < turns[0].cost)].ys.forEach((y, g) => (g.y = y));
+    regroup(groups);
+    // Legend text sits only above the price pane's first labels and under its bottom edge (the volume legend), so it is measured only when a label is there.
     banded = [...single, ...lineLabels.groups].some((t) => t.y >= 0 && (t.y - h / 2 < legendBottom() || t.y + h / 2 > paneH));
     const text = banded ? legendBoxes(el) : [];
-    const home = PAD + lw;
     const docked = place([...single.filter((t) => t.kind === 'position'), ...lineLabels.groups], [...text], h, home, (x, t) => x + t.w <= room).filter((b) => b.t);
     // Liquidation and trigger labels take their slots before resting limits; a crowded line may step past room (the newest bars), never onto the price axis.
     const rest = single.filter((t) => !quiet(t) && t.kind !== 'position');
@@ -538,10 +571,9 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     $effect(() => {
       const want = settings.chart.indicators.positions.on ? linesFor(market.coin) : [];
       drawn.forEach((d) => series.removePriceLine(d.line));
-      drawn = new Map(want.map((l) => [l.key, { l, line: series.createPriceLine({ price: l.price, title: '', lineWidth: 1, lineStyle: quiet(l) ? LineStyle.Dotted : LineStyle.Dashed, ...style(l) }) }]));
+      drawn = new Map(want.map((l) => [l.key, { l, line: series.createPriceLine({ price: l.price, title: '', lineWidth: 1, lineStyle: quiet(l) ? LineStyle.Dotted : LineStyle.Dashed, ...style(l, grouped.has(l.key), ends.has(l.key)) }) }]));
       el.dataset.entryPriceColor = drawn.get('position')?.line.options().color ?? '';
-      [sig, grouped, ends] = ['', new Set(), new Set()];
-      const data = (ls: Line[]) => JSON.stringify(ls.map((l) => ({ kind: l.kind, price: l.price, title: l.parts.join(quiet(l) ? ' ' : ' | ') })));
+      const data = (ls: Line[]) => JSON.stringify(ls.map((l) => ({ key: l.key, kind: l.kind, price: l.price, title: l.parts.join(quiet(l) ? ' ' : ' | ') })));
       el.dataset.lines = data(want.filter((l) => !quiet(l)));
       el.dataset.extremes = data(want.filter(quiet));
       void settings.display.fs;

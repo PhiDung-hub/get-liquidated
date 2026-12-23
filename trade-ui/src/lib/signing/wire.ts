@@ -8,8 +8,10 @@ export function floatToWire(x: number): string {
 }
 
 export const MIN_NOTIONAL = 10;
-/** HL's open-order limit for every account; it grows only with volume. */
+/** HL's open-order limit for every account; it grows only with volume, but from here on HL refuses every reduce-only and trigger order. */
 export const MAX_OPEN = 1000;
+/** The most a scale may fill: the rest stays free for closes and stops. */
+export const MAX_SCALE = MAX_OPEN - 10;
 
 /** A market's price rule; on spot `szDecimals` is the base token's. */
 export type Tick = { szDecimals: number; spot: boolean };

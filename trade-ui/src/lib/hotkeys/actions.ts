@@ -7,7 +7,7 @@ import { lastGroup } from '$lib/exchange/ledger.svelte';
 import { settings, persist, type HotkeyType } from '$lib/settings/settings.svelte';
 import { marketBuyPx, resolveSize, refPx } from '$lib/orders/size';
 import { limitDraft, bestPx } from '$lib/orders/limit';
-import { scaleDrafts, scaleRange } from '$lib/orders/scale';
+import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
 import { marketEntry, withExits } from '$lib/orders/entry';
 import { place, cancelCloids, closePosition, closeAll, assertPerp, REDUCE_SPOT } from '$lib/orders/execute';
 import { startChase, stopChase, chaseOwning, capFromPct } from '$lib/orders/chase.svelte';
@@ -79,9 +79,10 @@ export const scaleFromTicket = (isBuy: boolean) => ticket.kind === 'scale' && ti
 function scale(isBuy: boolean, held?: number) {
   if (scaleFromTicket(isBuy)) return placeTicket();
   const ref = isBuy ? bbo.bid : bbo.ask;
-  const { from, to } = scaleRange(isBuy, ref, settings.scale.rangePct, settings.scale.offsetPct);
-  const s = settings.scale;
-  return place('scale', coin(), scaleDrafts({ coin: coin(), isBuy, from, to, count: s.count, totalSz: size(isBuy, 'scale', held), skew: s.skew, shape: s.shape, reduceOnly: ticket.reduceOnly }));
+  const { count, skew, shape, rangePct, offsetPct } = settings.scale;
+  const ladder = { ...scaleRange(isBuy, ref, rangePct, offsetPct), count, skew, shape };
+  const totalSz = size(isBuy, 'scale', held, isSpot(coin()) ? undefined : scaleAvg(ladder));
+  return place('scale', coin(), scaleDrafts({ coin: coin(), isBuy, ...ladder, totalSz, reduceOnly: ticket.reduceOnly }));
 }
 
 /** A live chase is stopped (it cancels its own order); a stopped chase's resting order or any other group is cancelled by cloid. */

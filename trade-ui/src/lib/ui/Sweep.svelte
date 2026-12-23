@@ -2,13 +2,13 @@
   import { inventory } from '$lib/account/inventory.svelte';
   import { meta } from '$lib/market/meta.svelte';
   import { chases } from '$lib/orders/chase.svelte';
-  import { closeSweep, inSweepScope, restingOrders, runSweep, sweep } from '$lib/orders/sweep.svelte';
+  import { closeSweep, inSweepScope, liveOrders, runSweep, sweep } from '$lib/orders/sweep.svelte';
   import { fmtSz, fmtUsdShort } from '$lib/util/format';
   import Coin from './Coin.svelte';
   import { dialogKeys } from './state.svelte';
 
   const flatten = $derived(sweep.kind === 'flatten');
-  const resting = $derived(restingOrders());
+  const resting = $derived(liveOrders());
   const rows = $derived(
     sweep.coins.map((coin) => ({
       coin, p: inventory.positions.find((x) => x.coin === coin && x.szi !== 0), n: resting.filter((o) => o.coin === coin).length

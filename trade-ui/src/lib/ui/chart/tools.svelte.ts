@@ -280,6 +280,8 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     }
     if (drawings.tool && drawings.tool !== 'ruler') return placePoint(point(v, x, y)), true;
     if (drawings.tool === 'ruler' || e.shiftKey) return startMeasure(x, y);
+    // A label that drags wins over a drawing under it; its bare line does not.
+    if ((e.target as Element).closest('.tag.drag')) return (drawings.sel = null), false;
     return grabDrawing(v, x, y);
   }
 

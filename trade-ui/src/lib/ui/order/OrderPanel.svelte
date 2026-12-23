@@ -30,7 +30,7 @@
   import type { Draft } from '$lib/orders/market';
   import { bestPx, limitDraft } from '$lib/orders/limit';
   import { optPx } from '$lib/orders/tpsl';
-  import { scaleDrafts, scaleRange } from '$lib/orders/scale';
+  import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
   import { isTrigger } from '$lib/orders/trigger';
   import { ticketDrafts } from '$lib/orders/entry';
   import { assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, readable } from '$lib/orders/execute';
@@ -158,7 +158,7 @@
   const sizing = (): Sizing => (ticket.unit === 'usd' && limitPx ? { value: ticket.size / limitPx, unit: 'coin', basis: ticket.basis } : ticketSizing());
   // A % of balance must fit at the order's own price: a spot buy's held quote (a chase's, up at its cap), a limit's price.
   const buyPx = () => (kind === 'market' ? marketBuyPx(coin) : kind === 'chase' ? capFromPct(true, refPx(coin), capPct()) : undefined);
-  const orderPx = $derived((spot && tryOr(buyPx, undefined)) || (kind === 'limit' && Number(ticket.px)) || undefined);
+  const orderPx = $derived((spot && tryOr(buyPx, undefined)) || (kind === 'limit' && Number(ticket.px)) || (kind === 'scale' && !spot && tryOr(() => scaleAvg(ladderIn()), 0)) || undefined);
   const sized = $derived(tryOr<number | null>(() => resolveSize(coin, ticket.isBuy, sizing(), undefined, orderPx), null));
   const sz = $derived(sized ?? 0);
   const maxSz = $derived(tryOr(() => maxSize(coin, ticket.isBuy, ticket.reduceOnly, undefined, orderPx), 0));
@@ -199,15 +199,17 @@
       scaleSeeded = true;
     });
   });
-  function scaleOf(totalSz: number): Draft[] {
+  function ladderIn() {
     const count = numOf(ticket.scaleCount), skew = numOf(ticket.scaleSkew);
-    const { shape } = settings.scale;
     if (!Number.isFinite(count)) throw new Error('enter the number of scale orders');
     if (!Number.isFinite(skew)) throw new Error('enter a scale skew');
     const from = optPx(scaleFrom, 'scale start') ?? defRange.from;
     const to = optPx(scaleTo, 'scale end') ?? defRange.to;
+    return { from, to, count, skew, shape: settings.scale.shape };
+  }
+  function scaleOf(totalSz: number): Draft[] {
     const tif = ticket.tif;
-    return scaleDrafts({ coin, isBuy: ticket.isBuy, from, to, count, totalSz, skew, shape, reduceOnly: ticket.reduceOnly }).map((d) => ({ ...d, type: { tif } }));
+    return scaleDrafts({ coin, isBuy: ticket.isBuy, ...ladderIn(), totalSz, reduceOnly: ticket.reduceOnly }).map((d) => ({ ...d, type: { tif } }));
   }
   const ladder = $derived(kind !== 'scale' || !(sz > 0) ? [] : tryOr(() => scaleOf(sz), [] as Draft[]));
   /** The ladder's average child and its smallest opening child's notional, for the line under the scale fields. */

@@ -1,7 +1,8 @@
 import { load, save } from '$lib/util/storage';
-import { meta } from '$lib/market/meta.svelte';
+import { meta, nameOf } from '$lib/market/meta.svelte';
 import { settings } from '$lib/settings/settings.svelte';
 import { fmtPx } from '$lib/util/format';
+import { toast } from '../toast.svelte';
 import { fibLevels, logicalToTime, segDist, timeToLogical } from './geometry';
 import type { Colors, View } from './tools.svelte';
 
@@ -68,7 +69,18 @@ const step = (from: Drawing[][], to: Drawing[][]) => {
 export const undoDrawing = () => step(undo, redo);
 export const redoDrawing = () => step(redo, undo);
 export const deleteSelected = () => !!drawings.sel && (commit(copy().filter((d) => d.id !== drawings.sel)), true);
-export const clearDrawings = () => drawings.list.length > 0 && commit([]);
+/** Undo puts back only what is missing, so a line drawn since stays, and restores its own market after a switch to another. */
+export function clearDrawings() {
+  const { coin } = drawings, before = copy();
+  if (!before.length) return;
+  commit([]);
+  toast.act('info', `${nameOf(coin)} drawings deleted`, 'Undo', () => {
+    const now = drawings.coin === coin ? copy() : read(coin);
+    const list = [...before.filter((d) => !now.some((n) => n.id === d.id)), ...now];
+    if (drawings.coin === coin) commit(list);
+    else save(key(coin), list);
+  });
+}
 
 export function armTool(tool: Tool | 'ruler' | 'eraser' | 'ask') {
   Object.assign(drawings, { tool, pending: null, sel: null });

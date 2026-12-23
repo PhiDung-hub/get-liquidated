@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
 
   let { label, short, value = $bindable(), testid, ariaLabel, placeholder, readonly = false, inputmode = 'decimal', cut = (t: string) => t, suffix }: {
     label: string; short?: string; value: string; testid?: string; ariaLabel?: string; placeholder?: string; inputmode?: 'decimal' | 'numeric'; suffix?: Snippet;
@@ -13,9 +13,15 @@
   const num = (t: string) => Number(/^\s*-?\.?\s*$/.test(t) ? 0 : t);
   const same = (typed: string, v: string) => typed === v || (!typed.trim() === !v.trim() && /^\s*-?\d*\.?\d*\s*$/.test(typed) && num(typed) === num(v));
   let text = $state(untrack(() => value));
+  let input = $state<HTMLInputElement>();
   $effect.pre(() => {
     const v = value;
-    untrack(() => same(text, v) || (text = v));
+    untrack(() => {
+      if (same(text, v)) return;
+      text = v;
+      // Selected, so the next key replaces a figure that changed under the caret instead of editing its digits.
+      if (input && document.activeElement === input) void tick().then(() => input?.select());
+    });
   });
   function typed(e: Event & { currentTarget: HTMLInputElement }) {
     const el = e.currentTarget;
@@ -44,7 +50,7 @@
   {#if readonly}
     <span class="value" data-testid={testid} aria-label={ariaLabel ?? label}>{value}</span>
   {:else}
-    <input data-testid={testid} aria-label={ariaLabel ?? label} {inputmode} {placeholder} autocomplete="off" spellcheck="false" style:--chars={Math.max(text.length, placeholder?.length ?? 0)} value={text} oninput={typed} />
+    <input bind:this={input} data-testid={testid} aria-label={ariaLabel ?? label} {inputmode} {placeholder} autocomplete="off" spellcheck="false" style:--chars={Math.max(text.length, placeholder?.length ?? 0)} value={text} oninput={typed} />
   {/if}
   {#if suffix}<span class="suffix">{@render suffix()}</span>{/if}
 </label>

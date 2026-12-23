@@ -15,6 +15,7 @@ import { nextNonce } from '$lib/exchange/nonce';
 import type { LinkPayload } from '$lib/session/link';
 import { fmtAddr } from '$lib/util/format';
 import { toast } from '$lib/ui/toast.svelte';
+import { ui } from '$lib/ui/state.svelte';
 import { busy } from '$lib/orders/chase.svelte';
 import { sweep } from '$lib/orders/sweep.svelte';
 import { queued } from '$lib/hotkeys/armed.svelte';
@@ -163,7 +164,9 @@ const syncSigner = () => (session.master && (visible || inFlight()) ? claimSigne
 const walletAccounts = async (provider = wallet()) => parseAccounts(await provider.request({ method: 'eth_accounts' }));
 export const wallet = selectedWallet;
 let walletPending = $state(false);
-const walletBlocked = () => inFlight() || walletPending;
+/** These sheets show one account's positions or leverage and confirm on Enter, so a wallet switch waits until they close. */
+const sheetOpen = () => ui.overlay === 'sweep' || ui.overlay === 'leverage';
+const walletBlocked = () => inFlight() || walletPending || sheetOpen();
 export const walletReady = () => !walletBlocked();
 
 const startAccount = (saved: SavedAccounts) => [tabAccount(), saved.active].find((a): a is string => typeof a === 'string' && listed(a));
@@ -217,7 +220,7 @@ function followWallet(value: unknown) {
   const [account] = accounts;
   if (!account || !session.master || session.linked || account === session.master) return;
   if (walletBlocked()) {
-    deferred = { accounts, drop: toast.sticky(`Wallet switched to ${fmtAddr(account)} — finish or stop your chases on ${fmtAddr(session.master)} to ${listed(account) ? 'follow' : 'connect'} it`) };
+    deferred = { accounts, drop: toast.sticky(`Wallet switched to ${fmtAddr(account)} — ${sheetOpen() ? 'close the open dialog' : `finish or stop your chases on ${fmtAddr(session.master)}`} to ${listed(account) ? 'follow' : 'connect'} it`) };
     return;
   }
   if (!listed(account)) {

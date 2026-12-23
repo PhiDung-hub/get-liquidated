@@ -8,7 +8,7 @@
   let width = $state(0), height = $state(0);
 
   // An empty title on the hovered child prevents a native tooltip inherited from any ancestor.
-  // A mouse shows it after a short hover; a tap shows it at once, and a second tap or a tap elsewhere hides it.
+  // A mouse shows it after a short hover, never while it drags; a tap shows it at once, and a second tap or a tap elsewhere hides it.
   // Inside a dialog it opens upward: below the label it would sit over Confirm. A tap on the tip only closes it, never presses what it covers, such as Place Order or a size slider.
   $effect(() => {
     let el: HTMLElement | null = null;
@@ -16,6 +16,7 @@
     let updates: MutationObserver | undefined;
     let mouse: { x: number; y: number } | null = null;
     let onTip = false;
+    let pressed = { x: 0, y: 0 };
     let native: { target: Element; title: string | null } | null = null;
     const nativeChanges = new MutationObserver(() => {
       if (!native) return;
@@ -81,17 +82,18 @@
       }
     };
     const over = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
+      if (e.pointerType === 'touch' || e.buttons) return;
       mouse = { x: e.clientX, y: e.clientY };
       hover(e.target instanceof Element ? e.target : null);
     };
     const press = (e: PointerEvent) => {
+      pressed = { x: e.clientX, y: e.clientY };
       const r = e.pointerType === 'touch' ? box?.getBoundingClientRect() : undefined;
       onTip = !!r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
       if (onTip) e.stopPropagation();
     };
     const tap = (e: PointerEvent) => {
-      if (e.pointerType !== 'touch') return;
+      if (e.pointerType !== 'touch') return void (!el && e.target instanceof Element && hover(e.target));
       mouse = null;
       const hit = onTip ? null : (e.target as Element | null)?.closest?.<HTMLElement>(`abbr, [data-help], ${DETAIL}`) ?? null;
       if (!hit || hit === el) return leave();
@@ -115,7 +117,9 @@
       e.stopPropagation();
     };
     const moved = (e: PointerEvent) => {
-      if (e.pointerType !== 'touch') mouse = { x: e.clientX, y: e.clientY };
+      if (e.pointerType === 'touch') return;
+      mouse = { x: e.clientX, y: e.clientY };
+      if (e.buttons && el && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > 4) leave();
     };
     const scrolled = (e: Event) => {
       if (!el || (e.target instanceof Element && !e.target.contains(el))) return;

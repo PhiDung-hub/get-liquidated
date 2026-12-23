@@ -126,14 +126,17 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
   };
   const point = (v: View, x: number, y: number) => ({ t: v.t(x), p: v.p(y) ?? NaN });
   /** Follows the pointer, mouse or finger, until release; lightweight-charts never saw the press, so it neither pans nor scales. */
-  const track = (move: (x: number, y: number) => void, up: (x: number, y: number) => void) => {
+  const track = (x: number, y: number, move: (x: number, y: number) => void, up: (x: number, y: number) => void) => {
     const over = new AbortController();
     const { signal } = over;
+    let at = { x, y };
     const end = (e: PointerEvent) => {
       over.abort();
-      up(local(e).x, local(e).y);
+      // A touch the browser takes over ends at 0,0, so its last point stands.
+      if (e.type !== 'pointercancel') at = local(e);
+      up(at.x, at.y);
     };
-    addEventListener('pointermove', (e) => move(local(e).x, local(e).y), { signal });
+    addEventListener('pointermove', (e) => ((at = local(e)), move(at.x, at.y)), { signal });
     addEventListener('pointerup', end, { signal });
     addEventListener('pointercancel', end, { signal });
   };
@@ -158,7 +161,7 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
       if (Number.isFinite(b.t) && Number.isFinite(b.p)) measure.m.b = b;
       measure.m.done = done;
     };
-    track((x2, y2) => to(x2, y2, false), (x2, y2) => to(x2, y2, true));
+    track(x, y, (x2, y2) => to(x2, y2, false), (x2, y2) => to(x2, y2, true));
     return true;
   }
 
@@ -169,7 +172,7 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     const before = $state.snapshot(drawings.list);
     const [start, pts0] = [point(v, x, y), before.find((d) => d.id === g.id)!.pts];
     let moved = false;
-    track((x2, y2) => ((moved = true), dragPoint(g, point(view(), x2, y2), start, pts0, times(), step())), () => moved && commit(undefined, before));
+    track(x, y, (x2, y2) => ((moved = true), dragPoint(g, point(view(), x2, y2), start, pts0, times(), step())), () => moved && commit(undefined, before));
     return true;
   }
 
@@ -181,12 +184,11 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     return zone ? { coin: market.coin, interval: settings.chart.interval, type: 'zone', a: Math.min(a.p, b.p), b: Math.max(a.p, b.p), t0: Math.min(at, to), t1: Math.max(at, to) } : { coin: market.coin, interval: settings.chart.interval, type: 'level', a: a.p, t0: at, t1: at };
   };
   function askDown(e: PointerEvent) {
-    if (drawings.tool !== 'ask' || e.button !== 0) return;
+    if (e.button !== 0 || onControl(e)) return;
     const v = view();
     const { x, y } = local(e);
     if (x < 0 || x >= v.w || y < 0 || y >= v.h) return;
-    e.preventDefault();
-    e.stopPropagation();
+    claim(e);
     const a = snap(x, y);
     if (!(a.p > 0) || !Number.isFinite(a.t)) return;
     asking = { x, y, a, b: a };
@@ -209,31 +211,43 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     addEventListener('pointerup', up, { once: true });
     addEventListener('pointercancel', up, { once: true });
   }
-  /** lightweight-charts pans on touchstart, which follows pointerdown, so an armed tool, or the press that just used it up (the ruler), keeps the touch for itself. */
+  /** lightweight-charts pans on touchstart, which follows pointerdown, so an armed tool, or the press that just used it up (the ruler), keeps the touch for itself, over a label too, whose ✕ would act on it as well. */
   let claimed = false;
+  /** The press belongs to a tool: a mouse or pen still clicks what lies under it, which preventDefault does not stop. */
+  let taken = false;
+  const claim = (e: PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    [taken, claimed] = [true, e.pointerType === 'touch'];
+  };
+  /** The chart's own buttons and panels answer over a tool; a label's ✕ does not. */
+  const onControl = (e: PointerEvent) => {
+    const on = e.target as Element;
+    return !!on.closest('.rows') || (!on.closest('.tag') && !!on.closest('button, input, textarea, .annotation-chat, .copilot'));
+  };
   const claimTouch = (e: TouchEvent) => {
-    const keep = (drawings.tool || claimed) && (e.target as Element).closest('canvas');
+    const keep = claimed || (drawings.tool && (e.target as Element).closest('canvas'));
     claimed = false;
     if (keep) e.preventDefault(), e.stopPropagation();
   };
   /** A finger with a tool armed: a tap or a drag's release places a line; a trend or fib goes from the press to the release, or from one tap to the next; the eraser takes a wider hit. */
   function touchDown(e: PointerEvent) {
+    taken = claimed = false;
     if (drawings.tool === 'ask') return askDown(e);
-    if (e.pointerType === 'mouse' || !drawings.tool || !e.isPrimary || e.button !== 0) return;
+    if (e.pointerType === 'mouse' || !drawings.tool || !e.isPrimary || e.button !== 0 || onControl(e)) return;
     const v = view();
     const { x, y } = local(e);
     if (x < 0 || x >= v.w || y < 0 || y >= v.h) return;
-    e.preventDefault();
-    e.stopPropagation();
-    claimed = true;
+    claim(e);
     if (drawings.tool === 'ruler') return void startMeasure(x, y);
     if (drawings.tool === 'eraser') {
-      const hit = hitDrawing(v, x, y, 12);
+      const hit = hitDrawing(v, x, y) ?? hitDrawing(v, x, y, 12);
       return void (hit && ((drawings.sel = hit.id), deleteSelected()));
     }
     if (drawings.pending) return placePoint(point(v, x, y));
     if (drawings.tool === 'trend' || drawings.tool === 'fib') placePoint(point(v, x, y));
     track(
+      x, y,
       (x2, y2) => drawings.pending && (drawings.hover = point(view(), x2, y2)),
       (x2, y2) => (!drawings.pending || Math.hypot(x2 - x, y2 - y) >= 6) && placePoint(point(view(), x2, y2))
     );
@@ -292,6 +306,7 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
   }, { signal });
   el.addEventListener('pointerdown', touchDown, { capture: true, signal });
   el.addEventListener('touchstart', claimTouch, { capture: true, passive: false, signal });
+  el.addEventListener('click', (e) => void (taken && e.detail && (e.preventDefault(), e.stopPropagation())), { capture: true, signal });
   window.addEventListener('keydown', onKey, { capture: true, signal });
   const offFx = $effect.root(() => {
     onTheme(() => {

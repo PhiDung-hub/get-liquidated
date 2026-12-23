@@ -234,7 +234,7 @@ function got(o: Part): number {
 function partOf({ oid, cloid }: { oid?: number; cloid?: string }): Part[] {
   const row = openOrders.list.find((o) => o.oid === oid || (!!cloid && o.cloid === cloid));
   const e = !row && cloid ? entryOf(cloid) : undefined;
-  if (!e?.oid || e.reduceOnly) return row ? [row] : [];
+  if (!e?.oid || e.reduceOnly || e.kind === 'scale') return row ? [row] : [];
   const exit = (kind: 'tp' | 'sl') => ledger.entries.find((x) => x.group === e.group && x.exit === kind)?.px;
   return [{ coin: e.coin, side: e.isBuy ? 'B' : 'A', oid: e.oid, sz: e.sz, origSz: e.sz, tp: exit('tp'), sl: exit('sl') }];
 }

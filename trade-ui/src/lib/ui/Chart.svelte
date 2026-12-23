@@ -29,7 +29,7 @@
   import { bindingsFor, keyLabel, type ActionId } from '$lib/hotkeys/keymap';
   import ZenToggle from './ZenToggle.svelte';
   import { chartTools, escapeChart, pickSelected } from './chart/tools.svelte';
-  import { measure } from './chart/measure.svelte';
+  import { clearMeasure, measure } from './chart/measure.svelte';
   import { armTool, clearDrawings, deleteSelected, drawings } from './chart/drawings.svelte';
   import { timeToLogical } from './chart/geometry';
   import GoTo from './chart/GoTo.svelte';
@@ -361,9 +361,11 @@
     clearTimeout(revealTimer);
     revealTimer = setTimeout(() => (revealed = 0), 4000);
   }
+  // A tap makes the browser hover the label, which shows the ✕, and then lands on it, so only a press that began on the ✕ (or a key) closes.
+  let closePressed = false;
   const closeShown = (e: MouseEvent & { currentTarget: HTMLElement }) => {
     e.currentTarget.blur();
-    if (!revealed || performance.now() - revealed >= 400) void closeLine(market.coin);
+    if ((closePressed || !e.detail) && (!revealed || performance.now() - revealed >= 400)) void closeLine(market.coin);
   };
   type GroupRow = (typeof lineLabels.groups)[number]['rows'][number];
   const SORTS = { px: (r: GroupRow) => (r.o.isTrigger ? r.o.triggerPx : r.o.limitPx), sz: (r: GroupRow) => r.o.sz, pnl: (r: GroupRow) => r.pnl ?? 0, pos: (r: GroupRow) => r.projected };
@@ -863,7 +865,7 @@
       if (covered && (type !== 'click' || (e as MouseEvent).detail) && !(e.target as Element).closest('.tv-lightweight-charts')) e.stopPropagation();
     }, true);
     // Before the tools' own listener, which can put the tool away.
-    el.addEventListener('pointerdown', () => void (toolPress = !!drawings.tool), true);
+    el.addEventListener('pointerdown', (e) => void ([toolPress, closePressed] = [!!drawings.tool, !!(e.target as Element).closest('.close')]), true);
     const tools = chartTools(c, candles, el, () => bars, barTimes, () => MS[settings.chart.interval], () => legendH + 4);
     const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4);
     const offCompare = compareLines(c, candles, () => bars, () => canCompare, el, readRanges);
@@ -914,6 +916,7 @@
     el.addEventListener('pointerup', (e) => {
       if (e.pointerType !== 'touch' || !e.isPrimary || drawings.tool || (e.target as Element).closest('button, input, textarea, .tag, .legends, .annotation-chat')) return;
       if (e.timeStamp - press.t > 400 || Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 10) return void (tap.t = 0);
+      if (measure.m?.done) clearMeasure();
       const second = e.timeStamp - tap.t < 300 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
       tap = second ? { t: 0, x: 0, y: 0 } : { t: e.timeStamp, x: e.clientX, y: e.clientY };
       if (second) void (onAxis(e) ? autoscale() : toggleFullscreen());
@@ -950,6 +953,7 @@
     // 5.2 keeps a stretched or panned range in the old mode's units, which blanks the chart, so a new mode starts from auto-scale.
     const mode = scale.mode === MODES.percent ? PriceScaleMode.Normal : scale.mode;
     untrack(labelPrices);
+    lineLabels.priced = scale.mode === MODES.percent;
     ps.applyOptions({ mode, invertScale: scale.invert, ...(ps.options().mode !== mode && { autoScale: true }) });
     applied = { mode: PriceScaleMode[scale.mode], invert: ps.options().invertScale };
     readRanges();
@@ -1394,7 +1398,7 @@
     {#each lineLabels.groups as g (g.rows[0].key)}
       {@const open = lineLabels.open === g.key}
       <div class="tag fill" class:buy={g.buy} class:open hidden={g.y < 0} data-testid="line-group" data-key={g.key} data-oids={g.rows.map((r) => r.o.oid).join(',')} style:left="{g.left}px" style:transform="translate3d(0,{g.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width="{Math.max(0, lineLabels.max)}px" style:visibility={g.w ? null : 'hidden'} bind:offsetWidth={g.w}>
-        <span class="clip" title={g.text}>{g.text}</span>{' '}
+        <span class="clip" title={g.text}>{g.label}</span>{' '}
         <button class="x" data-testid="group-open" style:width="{lineLabels.size}px" title={open ? 'Hide these orders' : 'List these orders'} aria-expanded={open} aria-label="List {g.rows.length} orders" onclick={(e) => (e.currentTarget.blur(), toggleGroup(g.key))}>{open ? '▾' : '▸'}</button>
         {#if open && !narrow.current}
           <div class="rows" class:up={g.up} popover="manual" {@attach (n) => n.showPopover()} data-testid="group-list" onscroll={measureRows} style:--cols={spot ? 4 : null} style:left="{g.vx}px" style:top="{g.vy}px" style:max-width="{g.span}px" style:max-height="{g.room}px" style:grid-auto-rows="minmax({Math.max(30, lineLabels.size * 2)}px, max-content)">
@@ -1411,6 +1415,7 @@
         {#each t.parts as part, i}
           {@const est = !!t.est && part === t.est}
           {@const pnl = est || (t.kind === 'position' && i === 0)}
+          {#if t.named && !lineLabels.priced && i === (t.tag ? 0 : 1)}<span>{t.px}</span>{' '}{/if}
           <span class:clip={est || (quiet && i > 0)} class:est class:pnl class:buy={pnl && t.pnl! > 0} class:sell={pnl && t.pnl! < 0} style:color={t.why && part === t.why ? 'var(--dim)' : null}>{#if quiet && i === 0 && t.pnl !== undefined}{part.slice(0, part.indexOf(' · '))} · <b class="pnl" class:buy={t.pnl > 0} class:sell={t.pnl < 0}>{signed(t.pnl)}</b>{:else}{part}{/if}</span>{' '}
         {/each}
         {#if t.x && t.o}
@@ -1666,6 +1671,7 @@
   .row:first-child > * { border-top: 0; }
   .x { min-width: 0; min-height: 0; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; cursor: pointer; }
   .under .x, .row.under .x, .tag:not(:hover, .shown) > .close { visibility: hidden; }
+  @media (pointer: coarse) { .tag:not(.shown) > .close { visibility: hidden; } }
   .x:disabled { opacity: 0.4; cursor: default; }
   .x:enabled:hover { color: var(--side); background: color-mix(in srgb, var(--side) 25%, transparent); }
   .chart-full { display: grid; place-items: center; min-width: 32px; min-height: 32px; }

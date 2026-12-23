@@ -3,20 +3,27 @@ export const sideOf = (isBuy: boolean): Side => (isBuy ? 'buy' : 'sell');
 export interface Toast { id: number; kind: 'info' | 'error'; text: string; side?: Side; action?: { label: string; run: () => void }; key?: string; onDismiss?: () => void }
 export const toasts = $state({ list: [] as Toast[] });
 let next = 1;
-const timers = new Map<number, ReturnType<typeof setTimeout>>();
+const timers = new Map<number, { ms: number; timer?: ReturnType<typeof setTimeout> }>();
 const dismissed = new Map<string, string>();
 
 function drop(id: number) {
-  clearTimeout(timers.get(id));
+  clearTimeout(timers.get(id)?.timer);
   timers.delete(id);
   toasts.list = toasts.list.filter((x) => x.id !== id);
 }
+
+/** Its time runs only while the page is seen, and starts over on the way back. */
+function arm(id: number, ms: number) {
+  clearTimeout(timers.get(id)?.timer);
+  timers.set(id, { ms, timer: document.hidden ? undefined : setTimeout(() => drop(id), ms) });
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => timers.forEach(({ ms }, id) => arm(id, ms)));
 
 /** The cap counts timed toasts; persistent warnings take no room from a new failure and stay until dismissed or their cause clears. */
 function capped(list: Toast[]) {
   const timed = list.filter((t) => timers.has(t.id));
   if (timed.length >= 4) {
-    clearTimeout(timers.get(timed[0].id));
+    clearTimeout(timers.get(timed[0].id)?.timer);
     timers.delete(timed[0].id);
     list.splice(list.indexOf(timed[0]), 1);
   }
@@ -29,9 +36,9 @@ function push(kind: Toast['kind'], text: string, side?: Side, ms: number | null 
   const id = old?.id ?? next++;
   const t = { id, kind, text, side, action, key, onDismiss };
   toasts.list = old ? toasts.list.map((x) => (x.id === id ? t : x)) : capped([...toasts.list, t]);
-  clearTimeout(timers.get(id));
+  clearTimeout(timers.get(id)?.timer);
   timers.delete(id);
-  if (ms !== null) timers.set(id, setTimeout(() => drop(id), ms));
+  if (ms !== null) arm(id, ms);
   return () => drop(id);
 }
 

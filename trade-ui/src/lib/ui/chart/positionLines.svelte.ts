@@ -24,11 +24,11 @@ import { narrow } from './measure.svelte';
 import { css, onTheme } from './theme.svelte';
 
 type Kind = 'position' | 'liq' | 'order' | 'exit' | 'mfe' | 'mae';
-interface Line { key: string; kind: Kind; price: number; parts: string[]; buy: boolean; o?: OpenOrder; sz?: number; tag?: boolean; est?: string; pnl?: number; gain?: number; why?: string; hint?: string }
+interface Line { key: string; kind: Kind; price: number; parts: string[]; buy: boolean; o?: OpenOrder; sz?: number; tag?: boolean; est?: string; pnl?: number; gain?: number; why?: string; hint?: string; px?: string }
 interface Tag { key: string; price: number; under: boolean; y: number; left: number; w: number; over?: boolean }
-interface Label extends Line, Tag { x: boolean; drag: boolean; busy: boolean; group: string; cap: number; over: boolean }
+interface Label extends Line, Tag { x: boolean; drag: boolean; busy: boolean; group: string; cap: number; over: boolean; named: boolean }
 interface Row { key: string; o: OpenOrder; cells: string[]; filled: number; projected: number; pnl?: number; phase: 'close' | 'flip' | 'add' | 'open'; x: boolean; busy: boolean; under: boolean }
-interface Group extends Tag { buy: boolean; text: string; members: string[]; rows: Row[]; up: boolean; room: number; vx: number; vy: number; span: number }
+interface Group extends Tag { buy: boolean; label: string; text: string; members: string[]; rows: Row[]; up: boolean; room: number; vx: number; vy: number; span: number }
 export interface Box { top: number; bot: number; left: number; w: number; t?: Tag; hit?: boolean }
 interface Held { coin: string; key: string; from: number; px: number; ghost: IPriceLine; sent: boolean; why: string; end: () => void; positionContext?: string; exit?: ReturnType<typeof positionExitForDrag> }
 const PAD = 8;
@@ -43,8 +43,8 @@ export const signed = (v: number) => ((r) => `${r >= 0 ? '+' : ''}${fmtUsdShort(
 // lightweight-charts floors a price to the axis precision, so an averaged entry or a liquidation price is rounded first.
 const round = (px: number, dec = 0) => Number(px.toFixed(pxDecimals(px, dec)));
 
-/** Each line's label, centred on its line in the price pane (see follow): y and left in chart pixels, y -1 off the price pane; x when it has a ✕, busy while that ✕'s cancel is in flight or confirmed, under while a later label, the legend or the open group list overlaps it; cap the width an MFE or MAE label clips at off home (0: max), over while one is drawn over the legend's text. */
-export const lineLabels = $state({ list: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0 });
+/** Each line's label, centred on its line in the price pane (see follow): y and left in chart pixels, y -1 off the price pane; x when it has a ✕, busy while that ✕'s cancel is in flight or confirmed, under while a later label, the legend or the open group list overlaps it; cap the width an MFE or MAE label clips at off home (0: max), over while one is drawn over the legend's text; named while an order's label also shows its price, because the scale rounds it or a like order's line is under a label's height away. priced on the % scale, which shows no prices, so the orders' labels do. */
+export const lineLabels = $state({ list: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false });
 export const toggleGroup = (key: string) => (lineLabels.open = lineLabels.open === key ? '' : key);
 // Oids in flight or confirmed cancelled; an oid is never reused, so a confirmed one stays disabled until its order leaves the feed.
 export const cancelling = new SvelteSet<number>();
@@ -65,21 +65,23 @@ export function cancelLine(o: OpenOrder) {
     .then((ok) => ok || cancelling.delete(o.oid));
 }
 
+const words = (...parts: (string | false)[]) => parts.filter(Boolean).join(' ');
+
 function orderLine(o: OpenOrder, p: Position | undefined, dec: number | undefined, price = o.isTrigger ? o.triggerPx : o.limitPx): Line {
   const reduces = !!p && ((o.side === 'B') !== p.szi > 0 || o.reduceOnly);
   // A position TP/SL rests with size 0: it closes the whole position.
   const sz = o.sz || Math.abs(p?.szi ?? 0);
-  // The side names a resting limit; a trigger keeps its kind after the side.
-  const kind = `${o.side === 'B' ? 'Buy' : 'Sell'}${!o.isTrigger ? '' : o.orderType.startsWith('Take') ? ' TP' : reduces ? ' SL' : ' Stop'}`;
+  const kind = !o.isTrigger ? '' : o.orderType.startsWith('Take') ? 'TP' : reduces ? 'SL' : 'Stop';
   // An order on the other side of the position shows its close PnL before fees.
   const pnl = p && (o.side === 'B') !== p.szi > 0 ? Math.round((price - p.entryPx) * Math.sign(p.szi) * Math.min(sz, Math.abs(p.szi)) * 100) / 100 : undefined;
   const estimate = pnl === undefined ? '' : signed(pnl);
   const move = o.isTrigger && estimate && p && p.entryPx > 0 ? fmtPct((price - p.entryPx) / p.entryPx) : '';
   const est = move ? `${estimate} (${move})` : estimate;
-  const at = `${kind} ${fmtPx(price, dec, meta.byName.get(o.coin)?.spot)}`;
-  const parts = est ? [at, est, fmtSz(sz, dec)] : [at, fmtSz(sz, dec)];
-  const hint = move && p ? `Estimated close PnL before fees ${estimate}. Price move from entry (${fmtPx(p.entryPx, dec)}) ${move}.` : undefined;
-  return { key: `o${o.oid}`, kind: 'order', price, parts, buy: o.side === 'B', o, sz, tag: !o.isTrigger, est, pnl, hint };
+  const px = fmtPx(price, dec, meta.byName.get(o.coin)?.spot);
+  // The label's colour tells the side and the price scale the price.
+  const parts = [words(kind, lineLabels.priced && px), est, fmtSz(sz, dec)].filter(Boolean);
+  const hint = words(o.side === 'B' ? 'Buy' : 'Sell', kind, px) + (move && p ? `. Estimated close PnL before fees ${estimate}. Price move from entry (${fmtPx(p.entryPx, dec)}) ${move}.` : '');
+  return { key: `o${o.oid}`, kind: 'order', price, parts, buy: o.side === 'B', o, sz, tag: !o.isTrigger, est, pnl, hint, px };
 }
 
 /** The TP or SL a position-label drag would place or move to px. */
@@ -115,7 +117,7 @@ function linesFor(coin: string, held?: Held | null): Line[] {
   const p = found?.szi ? found : undefined;
   const at = (o: OpenOrder) => (held?.key === `o${o.oid}` ? held.px : undefined);
   const dragged = held?.key === 'position' ? 'exit' : held?.key;
-  const refused = (l: Line): Line => (!held?.why || l.key !== dragged ? l : { ...l, parts: [l.parts[0], held.why, ...l.parts.slice(l.est ? 2 : 1)], est: '', pnl: undefined, hint: undefined, why: held.why });
+  const refused = (l: Line): Line => (!held?.why || l.key !== dragged ? l : { ...l, parts: [...l.parts.slice(0, -1).filter((x) => x !== l.est), held.why, l.parts.at(-1)!], est: '', pnl: undefined, hint: undefined, why: held.why });
   const all = openOrders.list.filter((o) => o.coin === coin && !isTrailing(o)).map((o) => refused(orderLine(o, p, dec, at(o)))).sort((a, b) => b.price - a.price);
   const [tags, orders] = [all.filter((l) => l.tag), all.filter((l) => !l.tag)];
   if (!p) return [...tags, ...orders];
@@ -187,12 +189,12 @@ function groupOf(run: Label[], coin: string, dec: number | undefined, paneHeight
   }
   const first = rows[0].price, last = rows.at(-1)!.price;
   const lo = fmtPx(Math.min(first, last), dec, spot), hi = fmtPx(Math.max(first, last), dec, spot);
-  const text = `${at.buy ? 'Buy' : 'Sell'} ×${run.length} · ${lo === hi ? lo : `${lo}–${hi}`}`;
+  const range = `×${run.length} · ${lo === hi ? lo : `${lo}–${hi}`}`;
   const row = (t: Label): Row => {
     const projection = projections.get(t.key)!;
     return { key: t.key, o: t.o!, cells: [fmtPx(t.price, dec, spot), fmtSz(t.sz ?? 0, dec), ...(spot ? [] : [projection.transition])], filled: projection.filled, projected: projection.position, pnl: projection.pnl, phase: projection.phase, x: t.x, busy: t.busy, under: true };
   };
-  return { key: `g${at.key}`, price: at.price, buy: at.buy, text, members: run.map((t) => t.key), rows: rows.map(row), under: false, y, left: PAD, w: 0, up: false, room: 0, vx: 0, vy: 0, span: 0 };
+  return { key: `g${at.key}`, price: at.price, buy: at.buy, label: lineLabels.priced ? range : `×${run.length}`, text: `${at.buy ? 'Buy' : 'Sell'} ${range}`, members: run.map((t) => t.key), rows: rows.map(row), under: false, y, left: PAD, w: 0, up: false, room: 0, vx: 0, vy: 0, span: 0 };
 }
 
 export const meets = (a: Box, gap: number) => (b: Box) => a.top < b.bot && b.top < a.bot && a.left < b.left + b.w + gap && b.left < a.left + a.w + gap;
@@ -206,12 +208,12 @@ export function legendBoxes(el: HTMLElement): Box[] {
   });
 }
 
-/** Puts each label on its line at home, stepping right past each box it meets; one that no longer fits goes back home, on top, and the labels it covers there lose their ✕. Returns the boxes placed. */
-function place(list: Tag[], placed: Box[], h: number, home: number, fits: (x: number, t: Tag) => boolean): Box[] {
+/** Puts each label on its line at home, stepping right past each box it meets; one that no longer fits goes back home (or to `back`), on top, and the labels it covers there lose their ✕. Returns the boxes placed. */
+function place(list: Tag[], placed: Box[], h: number, home: number, fits: (x: number, t: Tag) => boolean, back = (_: Tag) => home): Box[] {
   for (const t of list) {
     const a: Box = { top: t.y - h / 2, bot: t.y + h / 2, left: home, w: t.w, t };
     for (let hit = placed.find(meets(a, GAP)); hit && t.y >= 0; hit = placed.find(meets(a, GAP))) a.left = hit.left + hit.w + GAP;
-    a.left = fits(a.left, t) ? a.left : home;
+    a.left = fits(a.left, t) ? a.left : back(t);
     [t.left, t.under] = [a.left, placed.some((b) => !b.t && meets(a, 0)(b))];
     if (t.y < 0) continue;
     placed.filter(meets(a, 0)).forEach((b) => b.t && (b.t.under = true));
@@ -227,20 +229,23 @@ function slot(y: number, w: number, h: number, home: number, bs: Box[]) {
   return a.left;
 }
 
-/** A line for each group's label, taken in turn, and the total cost: one that would cover a label already placed (a phone has no room for two side by side) moves to the nearest free line in the pane under the legend, if it can on its own orders' side of the position's label and of the groups placed (below for a buy's when `down`), and past the other labels where that is near. */
-function stack(groups: Group[], position: Box[], others: Box[], h: number, home: number, room: number, top: number, bottom: number, down: boolean) {
+/** A line for each group's label, taken in turn, and the total cost: one that place would lay over a label already placed (a phone often has no room for two side by side) moves to the nearest free line in the pane under the legend, if it can on its own orders' side of the position's label and of the groups placed (below for a buy's when `down`), and past the other labels where that is near. */
+function stack(groups: Group[], position: Box[], others: Box[], text: Box[], h: number, home: number, room: number, top: number, bottom: number, down: boolean) {
   const placed = [...position];
   const ys = new Map<Group, number>();
   let cost = 0;
   for (const g of groups.filter((g) => g.y >= 0)) {
     const lean = g.buy === down ? h : -h;
     const own = g.y + lean / 2;
-    const at = (y: number): Box => ({ top: y - h / 2, bot: y + h / 2, left: slot(y, g.w, h, home, placed), w: g.w });
-    const fits = (y: number) => at(y).left === home || at(y).left + g.w <= room;
+    const at = (y: number): Box => {
+      const left = slot(y, g.w, h, home, [...text, ...placed]);
+      return { top: y - h / 2, bot: y + h / 2, left: left + g.w <= room ? left : home, w: g.w };
+    };
+    const fits = (y: number) => !placed.some(meets(at(y), 0));
     const inside = (y: number) => y >= Math.min(g.y, top + h / 2) && y <= bottom - h / 2;
     const passed = (y: number) => [...ys.values()].filter((b) => (y - b) * lean < 0).length;
     const crossed = (y: number) => position.filter((b) => y - h / 2 < b.top !== own - h / 2 < b.top).length;
-    const far = (y: number) => Math.abs(y - own) + 6 * h * (passed(y) + crossed(y)) + (others.some(meets(at(y), 0)) ? 2.5 * h : 0);
+    const far = (y: number) => Math.abs(y - own) + 6 * h * (passed(y) + crossed(y) + Number([...ys.values()].includes(y))) + (others.some(meets(at(y), 0)) ? 2.5 * h : 0);
     const free = fits(g.y) && !passed(g.y) ? [{ y: g.y, far: 0 }] : [...placed, ...others].flatMap((b) => [b.top - h / 2, b.bot + h / 2]).filter((y) => inside(y) && fits(y)).map((y) => ({ y, far: far(y) }));
     const best = free.sort((a, b) => a.far - b.far)[0] ?? { y: g.y, far: 9 * h };
     cost += best.far;
@@ -286,7 +291,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   let ends = new Set<string>();
   const restyle = () => drawn.forEach((d, key) => d.line.applyOptions(style(d.l, grouped.has(key), ends.has(key))));
   const regroup = (next: Group[]) => {
-    const s = JSON.stringify(next.map((g) => [g.key, g.text, g.rows.map((r) => [r.key, r.cells, r.filled, r.projected, r.pnl, r.phase, r.x, r.busy])]));
+    const s = JSON.stringify(next.map((g) => [g.key, g.label, g.text, g.rows.map((r) => [r.key, r.cells, r.filled, r.projected, r.pnl, r.phase, r.x, r.busy])]));
     if (s === sig) return next.forEach((g, i) => (lineLabels.groups[i].y = g.y));
     sig = s;
     grouped = new Set(next.flatMap((g) => g.members));
@@ -324,8 +329,9 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   const inputs = () => {
     const r = series.priceScale().getVisibleRange();
     const { mode, invertScale } = series.priceScale().options();
-    return `${mode},${invertScale},${r?.from},${r?.to},${series.getPane().getHeight()},${width},${tableW},${series.priceScale().width()},${newest()},${inset()},${legendBottom()},${lineLabels.size},${lineLabels.list.map((t) => t.w)},${lineLabels.groups.map((g) => g.w)}`;
+    return `${mode},${invertScale},${axisDigits()},${r?.from},${r?.to},${series.getPane().getHeight()},${width},${tableW},${series.priceScale().width()},${newest()},${inset()},${legendBottom()},${lineLabels.size},${lineLabels.list.map((t) => t.w)},${lineLabels.groups.map((g) => g.w)}`;
   };
+  const axisDigits = () => ((f) => ('precision' in f ? f.precision : undefined))(series.options().priceFormat);
   let seen = '';
   let banded = false;
   const follow = () => {
@@ -350,20 +356,33 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const member = new Map(groups.flatMap((g) => g.members.map((k) => [k, g.key] as const)));
     for (const t of lineLabels.list) t.group = member.get(t.key) ?? '';
     const single = lineLabels.list.filter((t) => !t.group);
+    const digits = axisDigits();
+    const close = new Set<Label>();
+    // Side and kind, all that tells two labels apart but their sizes; sorted, so only neighbours are compared.
+    const orders = single.filter((t) => t.o && t.y >= 0).map((t) => ({ t, y: t.y, named: t.named, like: `${t.buy}${t.tag ? '' : t.parts[0].split(' ')[0]}` })).sort((a, b) => a.like.localeCompare(b.like) || a.y - b.y);
+    orders.forEach((b, i) => {
+      const a = orders[i - 1];
+      if (a?.like === b.like && b.y - a.y < h * (a.named && b.named ? 1.25 : 1)) close.add(a.t).add(b.t);
+    });
+    for (const t of single) t.named = !!t.px && t.y >= 0 && (close.has(t) || (digits !== undefined && Number(t.price.toFixed(digits)) !== t.price));
     const boxes = (on: (t: Label) => boolean): Box[] => single.filter((t) => t.y >= 0 && on(t)).map((t) => ({ top: t.y - h / 2, bot: t.y + h / 2, left: home, w: t.w }));
     const [position, others] = [boxes((t) => t.kind === 'position'), boxes((t) => t.kind !== 'position' && !quiet(t))];
+    // Legend text sits only above the price pane's first labels and under its bottom edge (the volume legend), so it is measured only when a label is there.
+    banded = [...single, ...groups].some((t) => t.y >= 0 && (t.y - h / 2 < legendBottom() || t.y + h / 2 > paneH));
+    const text = banded ? legendBoxes(el) : [];
+    for (const b of position) {
+      const left = slot(b.top + h / 2, b.w, h, home, text);
+      if (left + b.w <= room) b.left = left;
+    }
     const down = !series.priceScale().options().invertScale;
     // The side placed first can take the only room the other had (at a pane edge, or beside the entry), so both turns are tried.
-    const turns = [down, !down].map((buy) => stack([...groups.filter((g) => g.buy === buy), ...groups.filter((g) => g.buy !== buy)], position, others, h, home, room, legendBottom(), paneH, down));
+    const turns = [down, !down].map((buy) => stack([...groups.filter((g) => g.buy === buy), ...groups.filter((g) => g.buy !== buy)], position, others, text, h, home, room, legendBottom(), paneH, down));
     turns[Number(turns[1].cost < turns[0].cost)].ys.forEach((y, g) => (g.y = y));
     regroup(groups);
-    // Legend text sits only above the price pane's first labels and under its bottom edge (the volume legend), so it is measured only when a label is there.
-    banded = [...single, ...lineLabels.groups].some((t) => t.y >= 0 && (t.y - h / 2 < legendBottom() || t.y + h / 2 > paneH));
-    const text = banded ? legendBoxes(el) : [];
     const docked = place([...single.filter((t) => t.kind === 'position'), ...lineLabels.groups], [...text], h, home, (x, t) => x + t.w <= room).filter((b) => b.t);
-    // Liquidation and trigger labels take their slots before resting limits; a crowded line may step past room (the newest bars), never onto the price axis.
+    // Liquidation and trigger labels take their slots before resting limits; a crowded line may step past room (the newest bars), never onto the price axis. One that fits nowhere ends at that axis, so its ✕ stays clear of the position's label, which is drawn over it.
     const rest = single.filter((t) => !quiet(t) && t.kind !== 'position');
-    const lefts = place([...rest.filter((t) => !t.tag), ...rest.filter((t) => t.tag)], [...text, ...docked], h, home, (x, t) => x + t.w <= pane - GAP).filter((b) => b.t);
+    const lefts = place([...rest.filter((t) => !t.tag), ...rest.filter((t) => t.tag)], [...text, ...docked], h, home, (x, t) => x + t.w <= pane - GAP, (t) => Math.max(home, pane - GAP - t.w)).filter((b) => b.t);
     const headOf = (t: Label) => (el.querySelector<HTMLElement>(`.tag.quiet[data-key="${t.key}"] > span`)?.offsetWidth ?? 0) + 2;
     const near = [...lefts];
     for (const t of single.filter(quiet)) {
@@ -442,7 +461,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const want = settings.chart.indicators.positions.on ? linesFor(market.coin, held) : [];
     const busy = (l: Line) => (l.kind === 'position' && closing.n > 0) || (!!l.o && (cancelling.has(l.o.oid) || (!!held?.sent && (held.key === l.key || held.exit?.order?.oid === l.o.oid))));
     const drag = (l: Line) => movable() && (l.kind === 'position' || (l.kind === 'order' && !chased(l.o)));
-    lineLabels.list = want.map((l) => ({ ...l, x: (!!l.o || l.kind === 'position') && trade(), drag: drag(l), busy: busy(l), under: false, y: -1, left: PAD, w: w.get(l.key)?.w ?? 0, group: w.get(l.key)?.group ?? '', cap: 0, over: false }));
+    lineLabels.list = want.map((l) => ({ ...l, x: (!!l.o || l.kind === 'position') && trade(), drag: drag(l), busy: busy(l), under: false, y: -1, left: PAD, w: w.get(l.key)?.w ?? 0, group: w.get(l.key)?.group ?? '', cap: 0, over: false, named: w.get(l.key)?.named ?? false }));
     untrack(follow);
     untrack(kick);
   };

@@ -527,7 +527,7 @@
       <div class="opt">{@render check('Max Chase Distance', capOn, (v) => (capOn = v), 'panel-chase-cap')}</div>
       {#if capOn}<Field label="Distance (%)" bind:value={capText} cut={typeAmt} testid="panel-chase-distance" />{/if}
       <p class="dim" data-testid="panel-chase-note">
-        Cap {capShown}% · timeout {settings.chase.timeoutSec ? `${settings.chase.timeoutSec}s` : 'off'} · on stop {settings.chase.onStop === 'rest' ? 'leave resting' : 'market'}
+        Cap {capShown}% · timeout {settings.chase.timeoutSec ? `${settings.chase.timeoutSec}s` : 'off'} · on stop {settings.chase.onStop === 'rest' ? 'leave resting' : 'market'}. Leaving this tab stops it and leaves the order resting.
       </p>
     {/if}
     {#if ladder.length}

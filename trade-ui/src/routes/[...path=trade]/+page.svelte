@@ -197,6 +197,7 @@
 
   let leaving = $state(false);
   const chasing = () => chases.list.some((c) => c.state !== 'stopped');
+  const sending = () => inFlight() || moving.size > 0;
   /** iPhones never show the beforeunload prompt, so work a reload would cut short is asked about here. */
   function reload() {
     // With no connection a reload would leave the browser's error page, which an installed app cannot get out of.
@@ -212,7 +213,7 @@
       }
     };
     if (chasing()) toast.act('info', 'A chase is running. Reloading leaves its order on Hyperliquid at its last price.', 'Reload', go, 'reload');
-    else if (inFlight()) toast.act('info', 'An order is still being sent.', 'Reload', go, 'reload');
+    else if (sending()) toast.act('info', 'An order is still being sent.', 'Reload', go, 'reload');
     else go();
   }
 
@@ -236,7 +237,7 @@
     }, 3000);
     const noPinch = (e: Event) => { if (phone.current) e.preventDefault(); };
     document.addEventListener('gesturestart', noPinch);
-    const guard = (e: BeforeUnloadEvent) => !leaving && chasing() && e.preventDefault();
+    const guard = (e: BeforeUnloadEvent) => !leaving && sending() && e.preventDefault();
     addEventListener('beforeunload', guard);
     return () => {
       clearTimeout(due);

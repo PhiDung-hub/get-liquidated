@@ -4,6 +4,15 @@ import { MediaQuery } from 'svelte/reactivity';
 export const phone = new MediaQuery('(max-width: 900px), (pointer: coarse) and (max-height: 500px)');
 export const isTouch = (): boolean => matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
 
+type Watcher = { onclose: () => void; destroy(): void };
+/** Android Chrome gives Back to the newest CloseWatcher, not to the history, where it could leave the site. Calls `close` once on Back, unless ended first by the function it returns. */
+export function watchBack(close: () => void) {
+  const { CloseWatcher } = window as { CloseWatcher?: new () => Watcher };
+  if (!CloseWatcher || !isTouch()) return () => {};
+  const watcher = Object.assign(new CloseWatcher(), { onclose: close });
+  return () => watcher.destroy();
+}
+
 const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'password', 'tel', 'url', 'range', 'date', 'time']);
 
 export const isTyping = (t: EventTarget | null) =>

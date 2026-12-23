@@ -130,7 +130,7 @@
   :is(.tools, .body) :global(.sweep) { background: none; color: var(--sell-text); padding: 0 4px; white-space: nowrap; font-weight: 600; }
   :is(.tools, .body) :global(.sweep:hover) { text-decoration: underline; }
   .body :global(.pin-last :is(th, td):last-child) { position: sticky; right: 0; background: var(--panel); }
-  .body :global(.pin-last th:last-child) { z-index: 1; }
+  .body :global(.pin-last th) { z-index: 1; }
   .body :global(.pin-last tbody tr:hover > td:last-child) { background: var(--surface); }
   :where(.body) :global(.cards) { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; }
   .body :global(.cards .card) { gap: 4px; padding: 6px 10px; }

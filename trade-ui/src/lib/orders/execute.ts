@@ -117,7 +117,7 @@ function report(coin: string, entries: Entry[], group: string, head: string) {
   });
 }
 
-function failure(e: unknown): string {
+export function failure(e: unknown): string {
   if (!(e instanceof ExchangeError)) return (e as Error).message;
   // A key replaced or expired on Hyperliquid fails every order; re-checking it drops it and offers Enable trading.
   if (e.possibleSigFault) refreshAgentExpiry().catch((err) => toast.error(err.message));
@@ -220,11 +220,13 @@ export function moved(was: number | undefined, now: number) {
   movedTo.set(was, now);
 }
 /** Moves HL has not answered yet, by the oid they replace. */
-const moving = new Map<number, Promise<unknown>>();
+export const moving = new Map<number, Promise<unknown>>();
 function liveOid(oid: number): number {
   while (movedTo.has(oid)) oid = movedTo.get(oid)!;
   return oid;
 }
+/** Also while HL has not answered the move. */
+export const replaced = (oid: number) => moving.has(oid) || movedTo.has(oid);
 
 /** Toasts the outcome unless `quiet`; either way returns how many the exchange confirmed cancelled and the first real failure. */
 export async function cancelOrders(all: { coin: string; oid: number }[], quiet = false): Promise<{ n: number; error: string }> {

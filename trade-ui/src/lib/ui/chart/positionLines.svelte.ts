@@ -33,7 +33,7 @@ export interface Box { top: number; bot: number; left: number; w: number; t?: Ta
 interface Held { coin: string; key: string; from: number; px: number; ghost: IPriceLine; sent: boolean; why: string; end: () => void; positionContext?: string; exit?: ReturnType<typeof positionExitForDrag> }
 const PAD = 8;
 const GAP = 4;
-const SETTLE = 400;
+export const SETTLE = 400;
 const GRAB = 4;
 const DEAD = 4;
 const HOLD = 3000;
@@ -47,7 +47,7 @@ const round = (px: number, dec = 0) => Number(px.toFixed(pxDecimals(px, dec)));
 export const lineLabels = $state({ list: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0 });
 export const toggleGroup = (key: string) => (lineLabels.open = lineLabels.open === key ? '' : key);
 // Oids in flight or confirmed cancelled; an oid is never reused, so a confirmed one stays disabled until its order leaves the feed.
-const cancelling = new SvelteSet<number>();
+export const cancelling = new SvelteSet<number>();
 
 /** The position label's ✕: the whole chart position at market, as `c` sends it. */
 export async function closeLine(coin: string) {
@@ -57,6 +57,7 @@ export async function closeLine(coin: string) {
   finally { closing.n--; }
 }
 
+/** An order's own Cancel, on its chart line or its Open orders row. */
 export function cancelLine(o: OpenOrder) {
   cancelling.add(o.oid);
   cancelOpenOrder(o)

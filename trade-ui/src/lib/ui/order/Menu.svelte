@@ -1,21 +1,25 @@
 <script lang="ts" module>
+  import { phone, watchBack } from '../touch';
+
   /** Open menus; while any is, order keys are refused. close shuts the open one, closedAt is when the last one went. */
   export const menus = { open: 0, close: null as (() => void) | null, closedAt: 0 };
   /** Counts a menu open, closed by `close` on Back; returns its end. */
   export function menuOpen(close: () => void) {
     menus.open++;
     menus.close = close;
+    const unwatch = watchBack(close);
     return () => {
       menus.open--;
       menus.close = null;
       menus.closedAt = Date.now();
+      // A Back swipe's own touch closes the menu first.
+      setTimeout(unwatch, 800);
     };
   }
 </script>
 
 <script lang="ts">
   import { tick } from 'svelte';
-  import { phone } from '../touch';
 
   type Option = { value: string; label: string; testid?: string; description?: string; group?: string; pinned?: boolean; pinDisabled?: boolean };
   let { value, options, onpick, testid, text, align = 'right', ariaLabel, triggerLabel, dropdown = false, onpin, pinHint }: {
@@ -28,6 +32,7 @@
   let root = $state<HTMLDivElement>();
   let list = $state<HTMLUListElement>();
   let trigger = $state<HTMLButtonElement>();
+  let picked: MouseEvent | undefined;
   const anchored = $derived(dropdown || phone.current);
   let at = $state({ top: 0, left: 0, maxHeight: 320, maxWidth: 0 });
   const helpId = $props.id();
@@ -135,7 +140,17 @@
     // Inside a Field's <label> the click would go on to focus the label's input.
     e.preventDefault();
     const option = options[Number(i)];
-    if (option) pick(option.value);
+    if (!option) return;
+    picked = e;
+    pick(option.value);
+  }
+
+  /** On a phone the second tap of a double tap on an option lands on what the list covered, such as Place Order: it does nothing. */
+  function again(e: MouseEvent) {
+    if (!phone.current || menus.open || !picked || e.timeStamp - picked.timeStamp > 350 || Math.hypot(e.clientX - picked.clientX, e.clientY - picked.clientY) > 40) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
   }
 
   $effect(() => {
@@ -162,7 +177,7 @@
 </script>
 
 <!-- A user scroll elsewhere closes the list; a scroll event would also fire when focus reveals the list near an edge. -->
-<svelte:window onpointerdowncapture={outside} onwheelcapture={outside} ontouchmovecapture={outside} onblur={() => open && close()} />
+<svelte:window onpointerdowncapture={outside} onwheelcapture={outside} ontouchmovecapture={outside} onclickcapture={again} onblur={() => open && close()} />
 
 <div class="menu" class:open bind:this={root}>
   <button type="button" bind:this={trigger} data-testid={testid} aria-label={triggerLabel} title={triggerLabel} aria-haspopup={onpin ? 'menu' : 'listbox'} aria-expanded={open} onclick={() => (open ? close() : show())}>

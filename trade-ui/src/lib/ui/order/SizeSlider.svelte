@@ -7,7 +7,7 @@
   const DOTS = [0, 25, 50, 75, 100];
   const KEYS: Record<string, number> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10, Home: -100, End: 100 };
   let track = $state<HTMLDivElement>();
-  let press = $state<number | null>(null);
+  let press = $state.raw<PointerEvent | null>(null);
   let dragging = false;
   let rect: DOMRect;
 
@@ -21,30 +21,43 @@
 
   const at = (e: PointerEvent) => set(((e.clientX - rect.left) / rect.width) * 100);
 
-  /** A dot gives its exact value; anywhere else rounds the pointer position. preventDefault keeps a press from selecting or dragging page text, which cancels the pointer. */
-  function down(e: PointerEvent) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    track!.setPointerCapture(e.pointerId);
-    rect = track!.getBoundingClientRect();
-    press = e.clientX;
+  /** A dot gives its exact value; anywhere else rounds the pointer position. */
+  function pick(e: PointerEvent) {
     const dot = (e.target as HTMLElement).dataset.v;
     if (dot === undefined) at(e);
     else set(Number(dot), true);
   }
 
-  /** Moves under 3px are a click, so a hand tremor on a dot keeps its exact value. */
+  /** A touch sets nothing yet, as it may be a scroll. preventDefault keeps a press from selecting or dragging page text, which cancels the pointer. */
+  function down(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    track!.setPointerCapture(e.pointerId);
+    rect = track!.getBoundingClientRect();
+    press = e;
+    if (e.pointerType === 'mouse') pick(e);
+  }
+
+  /** Moves under 3px are a click, so a hand tremor on a dot keeps its exact value. A finger must go clearly sideways, or it is scrolling. */
   function move(e: PointerEvent) {
-    if (press === null || (!dragging && Math.abs(e.clientX - press) < 3)) return;
+    if (!press) return;
+    const x = Math.abs(e.clientX - press.clientX), y = Math.abs(e.clientY - press.clientY);
+    if (!dragging && (e.pointerType === 'mouse' ? x < 3 : x < 8 || x <= y)) return;
     dragging = true;
     at(e);
   }
 
-  function up() {
-    if (press === null) return;
+  function up(e: PointerEvent) {
+    if (!press) return;
+    if (!dragging && e.pointerType !== 'mouse' && Math.abs(e.clientY - press.clientY) < 10) pick(press);
+    drop();
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+
+  /** Also how a touch ends once the browser scrolls with it. */
+  function drop() {
     press = null;
     dragging = false;
-    (document.activeElement as HTMLElement | null)?.blur();
   }
 
   function key(e: KeyboardEvent) {
@@ -72,7 +85,7 @@
 <div class="slider">
   <div
     class="track"
-    class:pressed={press !== null}
+    class:pressed={press}
     role="slider"
     tabindex="0"
     aria-label="Size percent"
@@ -84,7 +97,7 @@
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
-    onlostpointercapture={up}
+    onlostpointercapture={drop}
     onkeydown={key}
   >
     <span class="fill" style:width="{pct}%"></span>
@@ -101,7 +114,7 @@
 
 <style>
   .slider { display: grid; grid-template-columns: 1fr minmax(calc(var(--fs) * 5), auto); gap: 10px; align-items: center; }
-  .track { position: relative; height: 8px; margin: 0 9px; border-radius: var(--radius); background: var(--surface); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
+  .track { position: relative; height: 8px; margin: 0 9px; border-radius: var(--radius); background: var(--surface); cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; outline: none; }
   .track::after { content: ''; position: absolute; inset: -8px -9px; }
   .fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 15%, var(--bg)); }
   .dot { position: absolute; top: 50%; z-index: 1; width: 6px; height: 6px; border-radius: var(--radius); background: var(--faint); transform: translate(-50%, -50%); }

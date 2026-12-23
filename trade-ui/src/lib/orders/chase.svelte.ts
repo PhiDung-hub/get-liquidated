@@ -4,26 +4,28 @@ import { applyOrderUpdate, applyStatuses, entryOf, ledger, markOwnCancel, newClo
 import { signer, viewAddress } from '$lib/session/session.svelte';
 import { orderInfo } from '$lib/transport/info';
 import { socket } from '$lib/transport/ws.svelte';
-import { asset, nameOf } from '$lib/market/meta.svelte';
+import { asset, nameOf, quoteOf } from '$lib/market/meta.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo, watchBbo } from '$lib/market/book.svelte';
 import { filledSizeOf, fillEvents, fills } from '$lib/account/fills.svelte';
-import { nextFeed } from '$lib/account/inventory.svelte';
+import { freeOf, nextFeed } from '$lib/account/inventory.svelte';
 import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { MIN_NOTIONAL, roundPx, roundSz, tickSize } from '$lib/signing/wire';
 import { settings } from '$lib/settings/settings.svelte';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
-import { BENIGN_CANCEL, aggressorRef, cancelFailure, cancelOrders, freshRef, minLabel, moved, place, readable, spotGrowth, validate } from './execute';
-import { grow, reprove, unshown } from '$lib/account/spotPending';
+import { BENIGN_CANCEL, aggressorRef, cancelFailure, cancelOrders, failure, freshRef, minLabel, moved, place, readable, replaced, spotGrowth, validate } from './execute';
+import { grow, reprove, spotFree, unshown } from '$lib/account/spotPending';
 import { limitDraft } from './limit';
 import { marketDraft } from './market';
 
 export interface Chase {
   id: string; coin: string; isBuy: boolean; sz: number; cap: number; deadline: number | null; onStop: 'rest' | 'market';
   reduceOnly: boolean; cloid: string; oids: number[]; filled: number; px: number; state: 'chasing' | 'stopping' | 'stopped'; reason: string;
+  /** The size the live order was sent with. */
+  live: number;
   /** The live order may differ from what orderStatus shows, so no market leg may size from it. */
   uncertain?: boolean;
-  /** A flatten or cancel-all vetoed any market leg still to come. */
+  /** A flatten or cancel-all came: no market leg, and the live order goes too, as theirs may name one a modify in flight replaced. */
   abort?: boolean;
   /** The exchange answered 'success' to this chase's own cancel. */
   cleared?: boolean;
@@ -50,12 +52,16 @@ export const capFromPct = (isBuy: boolean, ref: number, pct: number) => ref * (1
 const beyondCap = (c: { isBuy: boolean; cap: number }, px: number) => (c.isBuy ? px > c.cap : px < c.cap);
 const best = (c: { isBuy: boolean }, b: Book) => (c.isBuy ? b.bid : b.ask);
 const throttleMs = () => Math.max(500, settings.chase.throttleMs || 2000);
-const remaining = (c: Chase) => roundSz(c.sz - c.filled, asset(c.coin).szDecimals);
+// Subtracting a sum of fills leaves float noise that would floor a lot away.
+const lots = (c: Chase, x: number) => roundSz(Number(x.toFixed(8)), asset(c.coin).szDecimals);
+const remaining = (c: Chase) => lots(c, c.sz - c.filled);
 /** Read once, off the reactive chase: every fill asks this of every chase of the session. */
 const filledOf = (c: Chase) => {
   const { cloid } = c, oids = new Set(c.oids);
   return fills.list.reduce((s, f) => s + (f.cloid === cloid || oids.has(f.oid) ? f.sz : 0), 0);
 };
+/** A reprice is sized by the fills seen so far, so one that raced it leaves an order that would fill past the size asked. */
+const excess = (c: Chase) => lots(c, c.live - filledSizeOf({ coin: c.coin, oid: c.oids.at(-1)! }) - Math.max(0, remaining(c))) > 0;
 const marketsOnStop = (c: Chase, reason: string) =>
   c.onStop === 'market' && (reason === 'cap' || reason === 'timeout' || (reason === belowMin(c.coin) && c.reduceOnly));
 
@@ -109,6 +115,7 @@ async function placeResting(c: Chase, px: number, sz: number): Promise<string> {
   const e = sent.state === 'pending' ? await waitAck(sent.cloid, 20_000).catch(() => sent) : sent;
   if (e.oid !== undefined) c.oids.push(e.oid);
   c.px = e.px;
+  c.live = e.sz;
   c.filled = filledOf(c);
   if (e.state === 'resting') return '';
   if (e.state === 'unknown' || e.state === 'pending') return (c.uncertain = true), PLACEMENT_UNKNOWN;
@@ -120,7 +127,7 @@ export async function startChase(p: { coin: string; isBuy: boolean; sz: number; 
   // Listed before the book wait, so a flatten or cancel-all during it stops this chase too.
   chases.list = [...chases.list, {
     id: newCloid(), coin: p.coin, isBuy: p.isBuy, sz: p.sz, cap: p.cap, onStop: p.onStop, reduceOnly: p.reduceOnly,
-    deadline: p.timeoutSec > 0 ? Date.now() + p.timeoutSec * 1000 : null, cloid: '', oids: [], filled: 0, px: 0, state: 'chasing', reason: ''
+    deadline: p.timeoutSec > 0 ? Date.now() + p.timeoutSec * 1000 : null, cloid: '', oids: [], filled: 0, px: 0, live: 0, state: 'chasing', reason: ''
   }];
   const c = chases.list[chases.list.length - 1];
   const rt: Runtime = { offs: [], op: null, lastModify: Date.now(), last: { bid: 0, ask: 0 }, net: socket.reconnects };
@@ -210,13 +217,13 @@ function onBbo(c: Chase, rt: Runtime) {
   if (rt.op) return;
   if (cancelledElsewhere(c)) return void stopChase(c.id, 'cancelled elsewhere');
   const a = asset(c.coin);
-  if (Math.abs(target - c.px) < tickSize(c.px, a) / 2) return;
+  if (Math.abs(target - c.px) < tickSize(c.px, a) / 2 && !excess(c)) return;
   const wait = rt.lastModify + throttleMs() - Date.now();
   if (wait > 0) return recheck(c, rt, wait);
   rt.lastModify = Date.now();
   rt.op = modify(c, rt, roundPx(target, a, c.isBuy))
     .catch((e: Error) => void stopChase(c.id, e.message))
-    .finally(() => ((rt.op = null), recheck(c, rt, throttleMs())));
+    .finally(() => ((rt.op = null), onBbo(c, rt)));
 }
 
 async function modify(c: Chase, rt: Runtime, px: number) {
@@ -238,7 +245,7 @@ async function modify(c: Chase, rt: Runtime, px: number) {
   const done = grow(c.coin, c.isBuy, { cloid: c.cloid, oid: c.oids.at(-1), px: c.px, sz }, px, sz);
   try {
     const [st] = await sendAction(s, batchModifyAction([{ oid: c.cloid, order: wire }]));
-    if (typeof st === 'object' && 'resting' in st) return void (done(st.resting.oid), reprove(), adopt(c, { px, oid: st.resting.oid }));
+    if (typeof st === 'object' && 'resting' in st) return void (done(st.resting.oid), reprove(), adopt(c, { px, origSz: sz, oid: st.resting.oid }), excess(c) && (rt.lastModify = 0));
     if (typeof st === 'object' && 'filled' in st) return void (done(st.filled.oid), reprove(), stopChase(c.id, 'filled'));
     const err = statusError(st);
     if (err) done(false);
@@ -246,11 +253,12 @@ async function modify(c: Chase, rt: Runtime, px: number) {
   } catch (e) {
     const refused = e instanceof ExchangeError && e.layer === 'status';
     if (refused) done(false);
+    if (refused && (e as ExchangeError).possibleSigFault) return void stopChase(c.id, failure(e));
     await (refused ? resync(c, rt, (e as Error).message) : unsure(c));
   }
 }
 
-const adopt = (c: Chase, o: Pick<OrderState, 'px' | 'oid'>) => void (moved(c.oids.at(-1), o.oid), (c.px = o.px), c.oids.includes(o.oid) || c.oids.push(o.oid));
+const adopt = (c: Chase, o: Pick<OrderState, 'px' | 'origSz' | 'oid'>) => void (moved(c.oids.at(-1), o.oid), (c.px = o.px), (c.live = o.origSz), c.oids.includes(o.oid) || c.oids.push(o.oid));
 
 /** After a definite rejection the modify placed nothing new, but its cancel half may have run. Ask, never resend blind. */
 async function resync(c: Chase, rt: Runtime, why: string) {
@@ -282,9 +290,18 @@ async function replace(c: Chase, rt: Runtime, why: string, unfilled: number) {
   if (reason) void stopChase(c.id, reason === 'filled' || reason === PLACEMENT_UNKNOWN ? reason : `re-place failed after ${why}: ${reason}`);
 }
 
+/** The user moved or resized the order a stop left resting, here or on another device: its size is theirs. */
+const edited = (c: Chase) => replaced(c.oids.at(-1)!) || fills.list.some((f) => f.cloid === c.cloid && !c.oids.includes(f.oid));
+
 function onFills(c: Chase) {
   c.filled = filledOf(c);
-  if (c.state === 'chasing' && remaining(c) <= 0) void stopChase(c.id, 'filled');
+  if (c.state === 'chasing' && remaining(c) <= 0) return void stopChase(c.id, 'filled');
+  const rt = runtime.get(c.id);
+  if (!rt || !excess(c)) return;
+  // The order is now known to be too big: one resize goes out without waiting for the throttle.
+  rt.lastModify = 0;
+  if (c.state === 'chasing') return onBbo(c, rt);
+  if (c.state === 'stopped' && !c.cleared && openOrders.list.some((o) => o.cloid === c.cloid && c.oids.includes(o.oid)) && !edited(c)) void ending(c, () => trim(c, rt));
 }
 // Stopped ones too: the fill can come after the update that stopped the chase.
 fillEvents.on(() => chases.list.forEach(onFills));
@@ -314,7 +331,11 @@ async function cancelOwn(c: Chase): Promise<boolean> {
 /** Markets only what the exchange confirms is no longer resting, so a cancel that did not land never doubles the position. */
 async function marketRest(c: Chase) {
   if (c.uncertain) return void (await cancelOwn(c), toast.error(`${named(c)}: order state unconfirmed, market leg skipped`, sideOf(c.isBuy)));
-  if (!c.reduceOnly && remaining(c) * c.px < MIN_NOTIONAL) return toast.error(`${named(c)}: ${belowMin(c.coin)}, order left resting`, sideOf(c.isBuy));
+  if (!c.reduceOnly && remaining(c) * c.px < MIN_NOTIONAL) {
+    const gone = excess(c) && (await cancelOwn(c));
+    return toast.error(`${named(c)}: ${belowMin(c.coin)}, order ${gone ? 'cancelled' : 'left resting'}`, sideOf(c.isBuy));
+  }
+  const quote = quoteOf(c.coin), before = freeOf(quote);
   // orderStatus can show a stale record beside a modified order it does not list; only a cancel answer proves the cloid is clear.
   const cleared = await cancelOwn(c);
   // Off the chart coin the price read runs beside orderStatus; the size still comes only from orderStatus.
@@ -329,9 +350,21 @@ async function marketRest(c: Chase) {
   const d = marketDraft(c.coin, c.isBuy, sz, ref, { slippage: settings.market.slippage, reduceOnly: c.reduceOnly });
   // On spot the balance still shows the cancelled order's hold until the next push.
   const held = () => spotGrowth({ coin: c.coin, side: c.isBuy ? 'B' : 'A', limitPx: 0, sz: 0 }, d.px, sz);
-  for (const end = Date.now() + 3000; !c.abort && Date.now() < end && held(); ) await Promise.race([nextFeed(), new Promise((r) => setTimeout(r, 100))]);
+  // A buy of the whole balance never fits at the market price, so its wait ends once the hold is back and its own order no longer counted, and it buys what that covers.
+  const back = () => c.isBuy && !unshown(c.cloid) && freeOf(quote) - before > (c.px * o.sz) / 2;
+  for (const end = Date.now() + 3000; !c.abort && Date.now() < end && held() && !back(); ) await Promise.race([nextFeed(), new Promise((r) => setTimeout(r, 100))]);
   if (c.abort) return;
-  await place('market', c.coin, [d]);
+  // Under half, the hold is not back: the whole size is then refused, saying what is free.
+  const fit = c.isBuy && held() ? roundSz(Math.max(0, spotFree(quote)) / d.px, asset(c.coin).szDecimals) : sz;
+  await place('market', c.coin, [{ ...d, sz: fit < sz / 2 ? sz : fit }]);
+}
+
+/** 'stopping' while `work` runs, so a cancel-all reaches the chase and waits for it. */
+function ending(c: Chase, work: () => Promise<void>): Promise<void> {
+  c.state = 'stopping';
+  const done = work().finally(() => ((c.state = 'stopped'), (c.ended = Date.now()), stops.delete(c.id)));
+  stops.set(c.id, done);
+  return done;
 }
 
 /** Marks the chase stopping and tears it down at once; the promise settles after its cleanup. `abort` vetoes a market leg still to come, also on a chase already stopping. */
@@ -340,26 +373,32 @@ export function stopChase(id: string, reason: string, abort = false): Promise<vo
   if (!c) return Promise.resolve();
   if (abort) c.abort = true;
   if (c.state !== 'chasing') return stops.get(id) ?? Promise.resolve();
-  c.state = 'stopping';
   c.reason = reason;
   const rt = runtime.get(id);
-  runtime.delete(id);
+  // HL can hold a fill back for some 5 s, so one that raced the last reprice can show after the stop.
+  setTimeout(() => runtime.delete(id), 10_000);
   rt?.offs.forEach((off) => off());
-  const done = cleanup(c, rt, reason).finally(() => ((c.state = 'stopped'), (c.ended = Date.now()), stops.delete(id)));
-  stops.set(id, done);
-  return done;
+  return ending(c, () => cleanup(c, rt, reason));
+}
+
+/** An order a stop leaves resting is cut to what is left, again if a fill raced the cut, else cancelled. */
+async function trim(c: Chase, rt: Runtime) {
+  for (let was: number | undefined; excess(c) && was !== c.oids.at(-1) && !c.abort && !c.uncertain && !blocked(c, c.px, remaining(c)); ) {
+    was = c.oids.at(-1);
+    await modify(c, rt, c.px);
+  }
+  if (c.abort || c.uncertain || excess(c)) await cancelOwn(c);
 }
 
 async function cleanup(c: Chase, rt: Runtime | undefined, reason: string) {
   // Let an in-flight placement or modify land first, so c.cloid names the order that is actually live.
   if (!(rt?.reading && CANCELS.has(reason))) await rt?.op?.catch(() => {});
   if (reason !== 'filled' && reason !== 'cancelled') toast.error(`${named(c)} stopped: ${reason}`, sideOf(c.isBuy));
-  // A reprice sized before a partial fill showed can leave the excess resting after the chase has filled.
-  const left = reason === 'filled' && openOrders.list.find((o) => o.cloid === c.cloid);
   try {
-    if (CANCELS.has(reason) || (left && filledSizeOf(left) < left.origSz - 1e-9)) await cancelOwn(c);
+    if (CANCELS.has(reason) || c.abort || (reason === 'filled' && excess(c))) await cancelOwn(c);
     else if (marketsOnStop(c, reason) && cancelledElsewhere(c)) toast.error(`${named(c)}: cancelled elsewhere, market leg skipped`, sideOf(c.isBuy));
     else if (marketsOnStop(c, reason)) await marketRest(c);
+    else if (rt && reason !== 'cancelled elsewhere' && excess(c)) await trim(c, rt);
   } catch (e) {
     toast.error(`${named(c)}: ${(e as Error).message}`, sideOf(c.isBuy));
   }
@@ -374,10 +413,10 @@ export function chaseOwning(coin: string, isBuy: boolean, cloid: string): Chase 
   return placing.length === 1 ? placing[0] : undefined;
 }
 
-/** One open order's Cancel: a running chase would re-place its order, so the chase is stopped instead. True when the exchange confirmed it. */
+/** One open order's Cancel: a running chase would re-place its order and a stopping one can be cutting it to a new oid, so the chase cancels it. True when the exchange confirmed it. */
 export async function cancelOpenOrder(o: OpenOrder): Promise<boolean> {
-  const c = o.cloid ? chaseOwning(o.coin, o.side === 'B', o.cloid) : undefined;
-  if (c) return stopChase(c.id, 'cancelled').then(() => !!c.cleared);
+  const c = o.cloid ? (chaseOwning(o.coin, o.side === 'B', o.cloid) ?? chases.list.find((x) => x.state === 'stopping' && x.cloid === o.cloid)) : undefined;
+  if (c) return stopChase(c.id, 'cancelled', true).then(() => !!c.cleared);
   const r = await cancelOrders([{ coin: o.coin, oid: o.oid }]);
   return r.n > 0 && !r.error;
 }

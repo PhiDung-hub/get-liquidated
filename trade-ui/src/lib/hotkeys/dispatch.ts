@@ -9,7 +9,7 @@ import { openOrders } from '$lib/account/orders.svelte';
 import { balanceOn, positionsOn } from '$lib/orders/execute';
 import { viewAddress } from '$lib/session/session.svelte';
 import { toast } from '$lib/ui/toast.svelte';
-import { ui } from '$lib/ui/state.svelte';
+import { enter, ui } from '$lib/ui/state.svelte';
 import { ticket } from '$lib/orders/ticket.svelte';
 import { isTouch, isTyping, openDialog } from '$lib/ui/touch';
 import { MODIFIER_CODES, ACTIONS, SIDE, codeOf, dropShadowed, lookup, type ActionDef, type ActionId } from './keymap';
@@ -62,15 +62,14 @@ function swallowed(e: KeyboardEvent) {
 const ACTIVATE = new Set(['Enter', 'NumpadEnter', 'Space']);
 const EDITS = /^(Backspace|Delete|Home|End|Period|NumpadDecimal|Arrow\w+)$/;
 /** Enter or Space that something else used, or a pick in a select that blurs itself, can leave focus on the page, where the next press would be Place ticket. That press does nothing until a plain key or a pointer press. A key typed in a dialog's field holds it too, as the dialog can close by itself before the Enter meant for it, and a correction key that lands on the page then keeps the hold. */
-let keyUsed = false;
 function noteKey(e: KeyboardEvent) {
   const used = ACTIVATE.has(e.code) ? e.target !== document.body || menus.open || !!ui.overlay : e.target instanceof HTMLSelectElement;
-  if (used) keyUsed = true;
-  else if (!ACTIVATE.has(e.code) && !e.ctrlKey && !e.metaKey && !MODIFIER_CODES.test(e.code)) keyUsed = ui.overlay ? isTyping(e.target) && e.code !== 'Escape' : keyUsed && EDITS.test(e.code);
+  if (used) enter.held = true;
+  else if (!ACTIVATE.has(e.code) && !e.ctrlKey && !e.metaKey && !MODIFIER_CODES.test(e.code)) enter.held = ui.overlay ? isTyping(e.target) && e.code !== 'Escape' : enter.held && EDITS.test(e.code);
 }
-const clearKeyUsed = () => void (keyUsed = false);
+const clearKeyUsed = () => void (enter.held = false);
 // A select's open popup keeps its keys from the page, so only the pick shows.
-const noteChange = (e: Event) => void (e.target instanceof HTMLSelectElement && (keyUsed = true));
+const noteChange = (e: Event) => void (e.target instanceof HTMLSelectElement && (enter.held = true));
 
 function resolve(e: KeyboardEvent): ActionDef | undefined {
   if (e.code === 'Escape' && isTyping(e.target)) return escape;
@@ -80,7 +79,7 @@ function resolve(e: KeyboardEvent): ActionDef | undefined {
   if (isTyping(e.target)) return void swallowed(e);
   // Enter and Space belong to a focused button or link; only on the page itself are they hotkeys.
   if (ACTIVATE.has(e.code) && e.target instanceof Element && e.target !== document.body) return;
-  if (ACTIVATE.has(e.code) && keyUsed) {
+  if (ACTIVATE.has(e.code) && enter.held) {
     const a = lookup(codeOf(e), e.shiftKey, e.altKey);
     if (a?.gate !== 'X') return a;
     return void toast.error(blocked(a) ?? `click the page first (${a.label})`, SIDE[a.id]);
@@ -244,7 +243,7 @@ function confirmActiveForm(e: KeyboardEvent) {
     toast.error(button.dataset.confirmError || 'Complete the required fields before confirming.');
     return;
   }
-  keyUsed = true;
+  enter.held = true;
   button.click();
 }
 

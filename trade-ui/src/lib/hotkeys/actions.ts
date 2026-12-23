@@ -66,9 +66,10 @@ async function entry(kind: 'market' | 'limit', isBuy: boolean, held?: number) {
   return place(kind, c, ...withExits(c, isBuy, kind, d));
 }
 
+const chaseCap = (isBuy: boolean) => capFromPct(isBuy, refPx(coin()), settings.chase.capPct);
 const chase = (isBuy: boolean, sz: number, reduceOnly: boolean) =>
   startChase({
-    coin: coin(), isBuy, sz, reduceOnly, cap: capFromPct(isBuy, refPx(coin()), settings.chase.capPct),
+    coin: coin(), isBuy, sz, reduceOnly, cap: chaseCap(isBuy),
     timeoutSec: settings.chase.timeoutSec, onStop: settings.chase.onStop
   });
 
@@ -161,7 +162,7 @@ export const HANDLERS: Record<ActionId, (held?: number) => unknown> = {
   sellMkt: (held) => entry('market', false, held),
   bidAlo: (held) => entry('limit', true, held),
   askAlo: (held) => entry('limit', false, held),
-  chaseBuy: () => chase(true, size(true, 'chase'), ticket.reduceOnly),
+  chaseBuy: () => chase(true, size(true, 'chase', undefined, isSpot(coin()) ? chaseCap(true) : undefined), ticket.reduceOnly),
   chaseSell: () => chase(false, size(false, 'chase'), ticket.reduceOnly),
   scaleBuy: (held) => scale(true, held),
   scaleSell: (held) => scale(false, held),

@@ -4,6 +4,7 @@
   import { fmtAddr } from '$lib/util/format';
   import { ui } from './state.svelte';
   import { toast } from './toast.svelte';
+  import { watchBack } from './touch';
 
   /** Closes the open account list; null while none is. */
   export const accountList = { close: null as (() => void) | null };
@@ -100,7 +101,8 @@
   $effect(() => {
     if (!open) return;
     accountList.close = close;
-    return () => void (accountList.close = null);
+    const unwatch = watchBack(() => close());
+    return () => (unwatch(), (accountList.close = null));
   });
   const act = (f: () => unknown) => (e: MouseEvent) => {
     close(e.detail === 0);

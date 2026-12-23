@@ -32,11 +32,7 @@
   let retraceText = $state('');
   let activationText = $state('');
   let pct = $state(100);
-  const sending = confirming(() => error, () => placeTrailing(coin, szi, sz, retracement, activation));
-
-  $effect(() => {
-    if (Math.sign(szi) !== Math.sign(opened) || viewAddress() !== owner || net.current !== network) sending.close();
-  });
+  const sending = confirming(() => error, () => placeTrailing(coin, szi, sz, retracement, activation), () => Math.sign(szi) !== Math.sign(opened) || viewAddress() !== owner || net.current !== network);
 
   const finite = (text: string) => ((v) => (Number.isFinite(v) ? v : NaN))(Number(text));
   const sz = $derived(pct === 100 ? held : roundSz((held * pct) / 100, d));

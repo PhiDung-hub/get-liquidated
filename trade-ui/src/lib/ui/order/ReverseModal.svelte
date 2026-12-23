@@ -37,11 +37,8 @@
     : ''
   );
   let top = $state({ bid: 0, ask: 0, at: 0 });
-  const sending = confirming(() => error, () => reversePosition(coin, szi, fresh()));
+  const sending = confirming(() => error, () => reversePosition(coin, szi, fresh()), () => Math.sign(szi) !== Math.sign(opened) || viewAddress() !== owner || net.current !== network);
 
-  $effect(() => {
-    if (Math.sign(szi) !== Math.sign(opened) || viewAddress() !== owner || net.current !== network) sending.close();
-  });
   $effect(() => untrack(() => watchBbo(coin, (b) => (top = { bid: b.bid, ask: b.ask, at: Date.now() }))));
   const fresh = () => (top.bid > 0 && top.ask > 0 && Date.now() - top.at < 3000 ? (long ? top.bid : top.ask) : undefined);
 

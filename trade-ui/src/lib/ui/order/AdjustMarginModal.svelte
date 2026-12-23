@@ -9,7 +9,7 @@
   import { adjustMargin } from '$lib/orders/execute';
   import { cutDecimals } from '$lib/signing/wire';
   import { fmtPx, fmtUsd } from '$lib/util/format';
-  import { closer } from '$lib/ui/state.svelte';
+  import { closer, enter } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
 
   const STRICT = 'Strict isolated: margin cannot be removed, it is released as the position closes.';
@@ -25,7 +25,9 @@
 
   const close = closer();
   $effect(() => {
-    if (!p || p.szi === 0 || p.leverage.type !== 'isolated') close();
+    if (p && p.szi !== 0 && p.leverage.type === 'isolated') return;
+    if (!busy) enter.held = true;
+    close();
   });
   // The page's own activeAssetData feed covers only the selected coin.
   $effect(() => {

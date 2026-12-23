@@ -156,8 +156,9 @@
   // A USDC size buys that much at the order's own limit, as on Hyperliquid.
   const limitPx = $derived((priced && Number(ticket.px)) || undefined);
   const sizing = (): Sizing => (ticket.unit === 'usd' && limitPx ? { value: ticket.size / limitPx, unit: 'coin', basis: ticket.basis } : ticketSizing());
-  // A % of balance must fit at the order's own price: a spot buy's held quote, a limit's price.
-  const orderPx = $derived(kind === 'market' ? (spot ? tryOr(() => marketBuyPx(coin), undefined) : undefined) : (kind === 'limit' && Number(ticket.px)) || undefined);
+  // A % of balance must fit at the order's own price: a spot buy's held quote (a chase's, up at its cap), a limit's price.
+  const buyPx = () => (kind === 'market' ? marketBuyPx(coin) : kind === 'chase' ? capFromPct(true, refPx(coin), capPct()) : undefined);
+  const orderPx = $derived((spot && tryOr(buyPx, undefined)) || (kind === 'limit' && Number(ticket.px)) || undefined);
   const sized = $derived(tryOr<number | null>(() => resolveSize(coin, ticket.isBuy, sizing(), undefined, orderPx), null));
   const sz = $derived(sized ?? 0);
   const maxSz = $derived(tryOr(() => maxSize(coin, ticket.isBuy, ticket.reduceOnly, undefined, orderPx), 0));

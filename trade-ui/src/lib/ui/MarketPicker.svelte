@@ -61,7 +61,6 @@
   function sortBy(metric: Metric) {
     descending = sort === metric ? !descending : true;
     sort = metric;
-    rows.scrollTop = 0;
   }
   function metricValue(a: Asset, metric: Metric) {
     const c = meta.ctxs.get(a.name);
@@ -110,6 +109,11 @@
         return descending ? y.value - x.value : x.value - y.value;
       })
       .map((r) => r.a);
+  });
+  // Before the effect that adds rows, which would count the old scroll as reaching the end.
+  $effect(() => {
+    void [q, tab, sub, starredOnly, sort, descending];
+    rows.scrollTop = 0;
   });
   // Rows render 60 first, then 80 more whenever the end is within a screen, so opening, a tab, a keystroke or a price frame paints at once; a new filter starts over.
   let limit = $derived.by(() => (void [q, tab, sub, starredOnly], 60));

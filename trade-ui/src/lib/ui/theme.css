@@ -58,7 +58,8 @@
 ::-webkit-scrollbar-thumb:hover { background: var(--dim); }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 40%, transparent) transparent; } }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* A pull down past the top would reload the page on Android and lose the typed order. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior-y: none; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: var(--fs)/1.4 var(--sans); font-variant-numeric: tabular-nums; }
 /* iOS draws the Home Screen app's clock and battery in white over the page, whatever the theme. */
 :root[data-theme='paper'] body::before { content: ''; position: fixed; z-index: 100; inset: 0 0 auto; height: env(safe-area-inset-top); background: #111214; }
@@ -129,4 +130,6 @@ td { padding: 3px 8px; white-space: nowrap; }
   html [data-sheet] > .confirm:disabled { opacity: 1; background: color-mix(in srgb, var(--accent) 45%, var(--panel)); color: color-mix(in srgb, var(--bg) 45%, var(--panel)); }
   /* The tap that opens a dialog lands where Confirm now sits: the second tap of a double tap must miss it. */
   html [data-sheet] > .actions > .go, html [data-sheet] > .confirm { animation: arm 300ms; }
+  /* So must a tap that closes a dialog over Place, or that opens the Trade tab. */
+  :root:not(:has([role=dialog])) .mobile-trade.shown [data-testid=panel-submit] { animation: arm 350ms; }
 }

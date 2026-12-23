@@ -17,10 +17,11 @@
   import { fmtPx } from '$lib/util/format';
   import { chases } from '$lib/orders/chase.svelte';
   import { sweep } from '$lib/orders/sweep.svelte';
+  import { moving } from '$lib/orders/execute';
   import { closing } from '$lib/orders/ticket.svelte';
   import { BOOK_MIN, DEFAULTS, PANEL_MIN, persist, settings, type Layout, type PhoneTab } from '$lib/settings/settings.svelte';
   import { toast } from '$lib/ui/toast.svelte';
-  import { modal, ui } from '$lib/ui/state.svelte';
+  import { enter, modal, ui } from '$lib/ui/state.svelte';
   import { applyDisplay } from '$lib/ui/display.svelte';
   import TopBar from '$lib/ui/TopBar.svelte';
   import QuickMarkets from '$lib/ui/QuickMarkets.svelte';
@@ -57,7 +58,7 @@
   import Divider from '$lib/ui/Divider.svelte';
   import ZenStrip from '$lib/ui/ZenStrip.svelte';
   import { inZen, setZen } from '$lib/ui/zen';
-  import { isTouch, notePress, phone, tabStops } from '$lib/ui/touch';
+  import { isTouch, notePress, phone, tabStops, watchBack } from '$lib/ui/touch';
   import { accountList } from '$lib/ui/AccountSwitch.svelte';
   import { lineLabels } from '$lib/ui/chart/positionLines.svelte';
   import { startExtremes } from '$lib/ui/chart/extremes.svelte';
@@ -110,6 +111,12 @@
     if (!ui.overlay) return (lineLabels.open = ''), accountList.close?.();
     if (!closing.n && !sweep.busy) ui.overlay = null;
   }
+  // Counts Backs, so a dialog that stays open watches for the next one.
+  let backs = $state(0);
+  $effect(() => {
+    void backs;
+    if (ui.overlay || lineLabels.open) return watchBack(() => (closeSheet(), backs++));
+  });
   let undo: ReturnType<typeof setTimeout> | undefined;
   /** On a phone Back closes the open sheet or menu and forward() returns to the market's own entry, so the typed order stays. Then its popstate, or the timer if nothing was ahead, puts the market on screen back in the URL: any other one would be switched to at the next Back. */
   function onHistory() {
@@ -411,7 +418,10 @@
   const editing = $derived(m?.kind === 'editOrder' ? openOrders.list.find((o) => o.oid === m.oid && listed(o.coin)) : undefined);
   // The modal unmounts with its order before its own close runs, and a spot order never mounts it; either would leave hotkeys blocked.
   $effect(() => {
-    if (m?.kind === 'editOrder' && !editing) ui.overlay = null;
+    if (m?.kind !== 'editOrder' || editing) return;
+    // A moved order can leave the feed under its old id before its own answer.
+    if (!moving.has(m.oid)) enter.held = true;
+    ui.overlay = null;
   });
   const tabContext = $derived(market.ctx ?? meta.ctxs.get(market.coin));
   const tabPrice = $derived(tabContext && Number.isFinite(tabContext.markPx) && tabContext.markPx > 0 ? fmtPx(tabContext.markPx, meta.byName.get(market.coin)?.szDecimals, isSpot(market.coin)) : '');

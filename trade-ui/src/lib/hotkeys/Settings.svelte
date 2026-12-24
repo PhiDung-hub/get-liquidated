@@ -157,7 +157,9 @@
     settings.hotkeySizes[t] = { value: seen[`${session.master}|${t}|${m}`] ?? 0, unit, basis, ...(coin && { coin }) };
   }
 
-  const pct = (v: number) => Number((v * 100).toFixed(4));
+  // null is a number still being typed, such as '.': written back as 0 it would turn .5 into 05.
+  const pct = (v: number) => (v === null ? null : Number((v * 100).toFixed(4))) as number;
+  const share = (v: number) => (v === null ? null : v / 100) as number;
   /** Reset all wipes favourites, layout, bindings and every account's sizes, so it takes a second press. */
   let resetting = $state(false);
   let resetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -170,12 +172,20 @@
   }
   /** The wheel over a focused number box would change the value instead of scrolling. */
   const unwheel = (e: Event) => { if (e.target === document.activeElement && e.target instanceof HTMLInputElement && e.target.type === 'number') e.target.blur(); };
-  onDestroy(() => (clearTimeout(resetTimer), stopCapture(), persist()));
+  /** The ticket takes a comma as the decimal point; a number box in an English browser drops it, and 0,5 would become 5. Safari tells of it only by the key, an Android keyboard only by the input. */
+  function comma(e: KeyboardEvent | InputEvent) {
+    if ('key' in e ? e.key !== ',' || e.altKey || e.ctrlKey || e.metaKey : e.data !== ',') return;
+    if (!(e.target instanceof HTMLInputElement) || e.target.type !== 'number' || (1.5).toLocaleString().includes(',')) return;
+    e.preventDefault();
+    document.execCommand('insertText', false, '.');
+  }
+  // Later, as here Svelte still reads the values from before a box reverted.
+  onDestroy(() => (clearTimeout(resetTimer), stopCapture(), queueMicrotask(persist)));
 </script>
 
 <div class="scrim" role="presentation" onclick={() => (ui.overlay = null)}></div>
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<div class="settings" role="dialog" tabindex="-1" aria-label="Settings" data-testid="settings" onclick={(e) => e.detail && e.target instanceof HTMLButtonElement && e.target.blur()} onwheelcapture={unwheel}>
+<div class="settings" role="dialog" tabindex="-1" aria-label="Settings" data-testid="settings" onclick={(e) => e.detail && e.target instanceof HTMLButtonElement && e.target.blur()} onwheelcapture={unwheel} onkeydown={comma} onbeforeinput={comma}>
   <header>
     <h3>Settings</h3>
     {#if ui.settingsTab !== 'data'}<button class:sure={resetting} data-testid="settings-reset" onclick={reset}>{resetting ? 'Reset all?' : 'Reset all'}</button>{/if}
@@ -213,7 +223,7 @@
           <div class="hk">
             <span class="keys">{keyPair(['sizeDown', 'sizeUp']).join(' / ')}</span>
             <span>Panel step</span>
-            <input type="number" {...bound('sizeStep', 100)} aria-label="Panel size step %" bind:value={() => pct(settings.sizeStep), (v) => (settings.sizeStep = v / 100)} />
+            <input type="number" {...bound('sizeStep', 100)} aria-label="Panel size step %" bind:value={() => pct(settings.sizeStep), (v) => (settings.sizeStep = share(v))} />
             <span class="dim">%</span>
           </div>
         </section>
@@ -221,7 +231,7 @@
       <div>
         <section>
           <h4>Market</h4>
-          <label>Slippage <span class="u"><input type="number" {...bound('market.slippage', 100)} step="0.05" bind:value={() => pct(settings.market.slippage), (v) => (settings.market.slippage = v / 100)} /><i>%</i></span></label>
+          <label>Slippage <span class="u"><input type="number" {...bound('market.slippage', 100)} step="0.05" bind:value={() => pct(settings.market.slippage), (v) => (settings.market.slippage = share(v))} /><i>%</i></span></label>
         </section>
         <section>
           <h4>Scale</h4>
@@ -236,7 +246,7 @@
           {#each [['positionTp', 'Take profit'], ['positionSl', 'Stop loss']] as [id, label] (id)}
             <div class="keyrow" data-testid="exec-key-{id}"><span class="keys">{keysOf(id as ActionId)}</span><span>{label} · full position, price you type</span></div>
           {/each}
-          <label>Worst-fill slippage <span class="u"><input type="number" {...bound('tpsl.slippage', 100)} step="0.5" bind:value={() => pct(settings.tpsl.slippage), (v) => (settings.tpsl.slippage = v / 100)} /><i>%</i></span></label>
+          <label>Worst-fill slippage <span class="u"><input type="number" {...bound('tpsl.slippage', 100)} step="0.5" bind:value={() => pct(settings.tpsl.slippage), (v) => (settings.tpsl.slippage = share(v))} /><i>%</i></span></label>
         </section>
       </div>
       <div>

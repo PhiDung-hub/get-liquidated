@@ -5,7 +5,7 @@ import { ledger, unsettled, type Entry } from '$lib/exchange/ledger.svelte';
 import { session } from '$lib/session/session.svelte';
 import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
-import { assertOrdersLoaded, cancelCloids, cancelOrders, flattenCoins, justOpened, warnIfNotFlat } from './execute';
+import { assertOrdersLoaded, cancelCloids, cancelOrders, flattenCoins, justOpened, warnIfNotFlat, exitOfEntry } from './execute';
 import { chaseOwning, chases, stopChase } from './chase.svelte';
 import { clearQueued } from '$lib/hotkeys/armed.svelte';
 
@@ -111,11 +111,10 @@ async function flatten(coins: string[]) {
   const taken = new Set(entries.flat().map((e) => e.cloid));
   cancelGroups(entries);
   // The exits sent with an entry stay: they are its stop should it fill, and go with it if it is cancelled.
-  const exit = (e: Entry) => e.reduceOnly && ledger.entries.some((x) => x.group === e.group && !x.reduceOnly);
   let late: Entry[] = [];
   // Read together, so an order that settles meanwhile is in one list or the other.
   const flat = await flattenCoins(coins, () => {
-    late = unsure().filter((e) => coins.includes(e.coin) && !taken.has(e.cloid) && !exit(e));
+    late = unsure().filter((e) => coins.includes(e.coin) && !taken.has(e.cloid) && !exitOfEntry(e));
     return restingOrders().filter((o) => !o.cloid || !taken.has(o.cloid));
   }, any);
   cancelGroups(flat.map((c) => late.filter((e) => e.coin === c)).filter((g) => g.length));

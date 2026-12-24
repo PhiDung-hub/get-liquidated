@@ -57,11 +57,14 @@ export async function sendAction(signer: Signer, action: Action, timeoutMs = 500
     const signature = signDigest(l1Digest(action, nonce, signer.isMainnet, expiresAfter), signer.key);
     return post({ action, nonce, signature, vaultAddress: null, ...(expiresAfter && { expiresAfter }) }, timeoutMs);
   };
-  return send().catch((e) => {
+  const statuses = await send().catch((e) => {
     if ((e as Error).message !== DROPPED || !REPEATABLE.has(action.type)) throw e;
     // The first one may have run, so an unproven second changes nothing about that.
     return send().catch((again) => { throw unproven(again) ? e : again; });
   });
+  // An error HL finds before running anything comes once for the whole action.
+  const n = 'orders' in action ? action.orders.length : 'cancels' in action ? action.cancels.length : 1;
+  return statuses.length === 1 && statusError(statuses[0]) ? Array<Status>(n).fill(statuses[0]) : statuses;
 }
 
 /** Starts the error of a cancel nobody answered: it may have run. */

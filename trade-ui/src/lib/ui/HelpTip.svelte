@@ -165,7 +165,7 @@
   .help-tip {
     position: fixed; right: auto; bottom: auto; margin: 0; z-index: 50; width: max-content; max-width: min(360px, calc(100vw - 16px)); padding: 8px 11px;
     background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);
-    box-shadow: 0 6px 20px #0006; font-size: max(8px, calc(var(--fs) * 0.95)); line-height: 1.45; white-space: pre-line; pointer-events: none;
+    box-shadow: 0 6px 20px #0006; font-size: max(8px, calc(var(--fs) * 0.95)); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none;
   }
   /* A phone held sideways: a wider, shorter tip ends above the dialog's Confirm. */
   @media (max-height: 500px) { .help-tip { max-width: min(560px, calc(100vw - 16px)); } }

@@ -71,12 +71,12 @@ export const notePress = (e: PointerEvent) => {
   }, ...presses.slice(0, 9)];
   keepTap(e);
 };
-/** Phones hand a button taps that landed a few px beside it: Safari its click, Chrome the press too. A click no press led to (a key, a screen reader) counts. */
-export function pressedOn(e: MouseEvent) {
+/** Phones hand a button taps that landed a few px beside it: Safari its click, Chrome the press too. A click no press led to (a key, a screen reader) counts. One pressed before `since`, when the button came to where it is, was aimed at what was there. */
+export function pressedOn(e: MouseEvent, since = 0) {
   const { pointerId, pointerType } = e as PointerEvent;
   // 1 is always the mouse, and some WebKit builds give it to a finger's click.
   const press = presses.find((p) => p.id !== 1 && p.id === pointerId) ?? presses[0];
-  return !e.detail || !e.isTrusted || !press || pointerType === '' || (!press.beside && !press.second && press.path.includes(e.currentTarget!));
+  return !e.detail || !e.isTrusted || !press || pointerType === '' || (press.at >= since && !press.beside && !press.second && press.path.includes(e.currentTarget!));
 }
 
 let kept: Element | null = null;

@@ -142,6 +142,7 @@
     closing.n++;
     attempted = true;
     const outcomes: string[] = [];
+    let accepted = 0;
     try {
       for (const change of changes) {
         if (changed() || !authorized) {
@@ -162,11 +163,12 @@
         const ok = change.order ? await moveOrder(change.order, change.px, change.sz) : await addPositionExit(coin, change.px, change.sz || undefined);
         outcomes.push(`${change.kind}: ${ok ? 'accepted' : 'failed or unconfirmed; check Open orders'}.`);
         if (!ok) break;
+        accepted++;
       }
     } catch (e) {
       outcomes.push(`Stopped: ${(e as Error).message}. Check Open orders.`);
     } finally {
-      result = `${outcomes.join(' ')} Review Open orders before reopening; any remaining changes were not sent.`;
+      result = outcomes.join(' ') + (accepted < changes.length ? ' Review Open orders before reopening; any remaining changes were not sent.' : '');
       busy = false;
       closing.n--;
     }

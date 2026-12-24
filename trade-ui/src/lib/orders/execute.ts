@@ -22,6 +22,7 @@ import { limitDraft, bestPx } from './limit';
 import { tpslDrafts } from './tpsl';
 import { triggerDraft } from './trigger';
 import { chases } from './chase.svelte';
+import { sweep } from './sweep.svelte';
 import { closing } from './ticket.svelte';
 
 const isLimit = (d: Draft): d is Draft & { type: { tif: string } } => 'tif' in d.type;
@@ -266,6 +267,31 @@ function tellBare(rows: Part[]) {
   toast.sticky(`${what} had filled. Hyperliquid cancelled its TP/SL with the rest of the order: check your TP/SL`, { label: 'Add TP/SL', run: () => (ui.overlay = { kind: 'positionTpsl', coin: bare[0].coin, focus: 'SL' }) });
 }
 
+const filledFirst = (n: number) => toast.error(`${n} order(s) filled before the cancel. Check Positions`, undefined, true);
+/** Sent with an entry: the stop or target of one that fills, and cancelled by HL with one that rests. */
+export const exitOfEntry = (e: Entry) => !!e.reduceOnly && ledger.entries.some((x) => x.group === e.group && !x.reduceOnly);
+const landing = new Set<string>();
+/** HL answers 'never placed' for an order still on its way, whose own cancel can even run first. One that comes to rest after all is cancelled then; `sweep.late` keeps the signer till it settles. True if any can rest. */
+export function cancelIfLands(coin: string, cloids: string[]): boolean {
+  const late = cloids.map(entryOf).filter((e): e is Entry => !!e && unsettled(e) && !e.stale && !exitOfEntry(e));
+  const settled = async () => {
+    const done = late.filter((e) => landing.has(e.cloid) && (!unsettled(e) || e.stale));
+    done.forEach((e) => landing.delete(e.cloid));
+    const [filled, resting] = (['filled', 'resting'] as const).map((s) => done.filter((e) => e.state === s));
+    const lost = done.length && !late.some((e) => landing.has(e.cloid)) ? late.filter((e) => e.state === 'unknown') : [];
+    if (filled.length) filledFirst(filled.length);
+    if (lost.length) toast.sticky(`${nameOf(coin)}: ${lost.length} order(s) never confirmed, so not cancelled. Check Open orders`);
+    if (resting.length) await cancelCloids(coin, resting.map((e) => e.cloid), true);
+  };
+  for (const { cloid } of late.filter((e) => !landing.has(e.cloid))) {
+    landing.add(cloid);
+    sweep.late++;
+    // The ledger's checks always end it. A limit here would run out first on a phone back from a long sleep.
+    void waitAck(cloid, 2 ** 31 - 1).then(settled).finally(() => sweep.late--);
+  }
+  return late.some((e) => !e.ioc);
+}
+
 /** `rest`: the others of its group are being cancelled already. */
 export async function cancelCloids(coin: string, cloids: string[], rest = false, everything = false): Promise<unknown> {
   const pending = (c: string) => entryOf(c)?.state === 'pending';
@@ -280,7 +306,7 @@ export async function cancelCloids(coin: string, cloids: string[], rest = false,
   await Promise.allSettled(waiting.map((c) => waitAck(c)));
   const live = cloids.filter(cancelable);
   const first = waiting.filter((c) => entryOf(c)?.state === 'filled').length;
-  if (first) toast.error(`${first} order(s) filled before the cancel. Check Positions`, undefined, true);
+  if (first) filledFirst(first);
   if (!live.length) return rest || !!first || toast.error('nothing live to cancel');
   const a = asset(coin);
   const parts = live.map((cloid) => partOf({ cloid }));
@@ -299,9 +325,11 @@ export async function cancelCloids(coin: string, cloids: string[], rest = false,
     const errors = answers.filter((e, i) => e !== null && !(entryGone && exit(live[i]) && BENIGN_CANCEL.test(e))) as string[];
     const unsure = errors.filter(lost);
     const err = errors.find((e) => !BENIGN_CANCEL.test(e) && !lost(e));
+    const late = cancelIfLands(coin, live.filter((_, i) => BENIGN_CANCEL.test(answers[i] ?? '')));
     if (unsure.length) toast.error(lostText(unsure), undefined, true);
     if (err) toast.error(`cancel failed: ${err}`, undefined, true);
     else if (unsure.length) return;
+    else if (late) toast.error('not confirmed yet: it may have filled. If it comes to rest it will be cancelled', undefined, true);
     else if (errors.length === statuses.length) toast.error('nothing live to cancel: it filled or was already cancelled. Check Positions', undefined, true);
     else if (errors.length) toast.error(`${errors.length} order(s) already cancelled or filled. Check Positions`);
   } catch (e) {
@@ -624,16 +652,26 @@ export function moveRefusal(o: OpenOrder, px: number): string {
   }
 }
 
+/** HL runs a modify as a cancel, then a placement: refused with this, the original is gone. Any other refusal comes before the cancel. */
+const ORIGINAL_GONE = /^Error placing new order during modify:\s*/;
 /** One batchModify of a resting order to px (and sz); the outcome toasts. True when HL accepted it. */
 export async function moveOrder(o: OpenOrder, px: number, sz = o.sz, book?: { bid: number; ask: number }): Promise<boolean> {
   const d = movedDraft(o, px, sz, book);
   const done = grow(o.coin, d.isBuy, { oid: o.oid, cloid: o.cloid, px: o.limitPx, sz: o.sz }, d.px, d.sz);
   const what = `${side(d.isBuy)} ${d.sz || 'position'} ${nameOf(o.coin)}`;
+  const parts = partOf(o);
   try {
     const sent = sendAction(signer(), batchModifyAction([{ oid: o.oid, order: orderWire({ ...d, asset: asset(o.coin).index, cloid: o.cloid }) }]));
     moving.set(o.oid, sent.catch(() => {}).finally(() => moving.delete(o.oid)));
     const [st] = await sent;
     const err = st === undefined ? 'no status' : statusError(st);
+    if (err && ORIGINAL_GONE.test(err)) {
+      const { szDecimals } = asset(o.coin);
+      done(false);
+      toast.sticky(`${side(d.isBuy)} ${o.sz ? fmtSz(o.sz, szDecimals) : 'position'} ${nameOf(o.coin)} at ${fmtPx(o.isTrigger ? o.triggerPx : o.limitPx, szDecimals, isSpot(o.coin))} is cancelled: Hyperliquid refused the changed order (${readable(o.coin, err.replace(ORIGINAL_GONE, ''))})`);
+      watchBare(parts);
+      return false;
+    }
     if (err) return st !== undefined && done(false), toast.error(`${what} not moved: ${readable(o.coin, err)}`, sideOf(d.isBuy)), false;
     if (typeof st === 'object' && !('error' in st)) done('resting' in st ? st.resting.oid : st.filled.oid), reprove();
     if (typeof st === 'object' && 'resting' in st) moved(o.oid, st.resting.oid);

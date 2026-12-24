@@ -82,7 +82,7 @@ export const RANGES: Record<string, [number, number]> = {
   ...Object.fromEntries(Object.keys(DEFAULTS.display.layout).map((k): [string, [number, number]] => [`display.layout.${k}`, [0, Infinity]])),
   'display.layout.book': [BOOK_MIN, Infinity], 'display.layout.panel': [PANEL_MIN, Infinity]
 };
-const isInteger = (path: string) => path === 'scale.count' || path === 'display.fs' || path.startsWith('display.layout.');
+const isInteger = (path: string) => path === 'scale.count' || path === 'chase.timeoutSec' || path === 'display.fs' || path.startsWith('display.layout.');
 export const validNum = (path: string, v: unknown) => {
   if (v === 0 && (path === 'display.layout.book' || path === 'display.layout.panel')) return true;
   const [min, max] = RANGES[path] ?? [-Infinity, Infinity];

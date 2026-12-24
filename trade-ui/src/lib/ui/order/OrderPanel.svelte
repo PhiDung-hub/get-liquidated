@@ -245,6 +245,15 @@
     return { n, sz, usd, min };
   });
   let ladderOpen = $state(false);
+  // The ladder is rebuilt on every quote; its length seldom changes.
+  const rungs = $derived(ladder.length);
+  let submitEl: HTMLButtonElement;
+  let [submitTop, submitMoved] = [0, 0];
+  $effect(() => {
+    void [kind, spot, ticket.tpsl, ticket.reduceOnly, capOn, rungs, ladderOpen];
+    const { top } = submitEl.getBoundingClientRect();
+    if (top !== submitTop) [submitTop, submitMoved] = [top, performance.now()];
+  });
   const fewRows = $derived(ladder.length < 3);
   $effect(() => {
     void [coin, kind, fewRows];
@@ -579,7 +588,7 @@
 
   <div class="bottom">
     <div class="place">
-      <button class="submit {mode}" class:sell={mode === 'ready' && !ticket.isBuy} data-testid="panel-submit" data-side={ticket.isBuy ? 'buy' : 'sell'} data-quantity-hint={hint} aria-label={`${LABEL[mode]}: ${hint}`} disabled={placing.busy || mode === 'readonly'} onclick={(e) => (blur(e), pressedOn(e) && submit(false))}>{LABEL[mode]}</button>
+      <button bind:this={submitEl} class="submit {mode}" class:sell={mode === 'ready' && !ticket.isBuy} data-testid="panel-submit" data-side={ticket.isBuy ? 'buy' : 'sell'} data-quantity-hint={hint} aria-label={`${LABEL[mode]}: ${hint}`} disabled={placing.busy || mode === 'readonly'} onclick={(e) => (blur(e), pressedOn(e, submitMoved) && submit(false))}>{LABEL[mode]}</button>
       {#if placing.error}<p class="err" data-testid="panel-error">{placing.error}</p>{/if}
     </div>
     <hr />

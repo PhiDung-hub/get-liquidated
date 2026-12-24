@@ -129,15 +129,17 @@
     undo = setTimeout(() => ((undo = undefined), keepUrl()), 300);
   }
 
-  const retries = new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>();
+  /** Null while the retry itself is out. */
+  const retries = new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void } | null>();
+  const reopened = new Set<string>();
   function retryList(name: string, tries: number, load: () => unknown) {
     clearTimeout(retries.get(name)?.timer);
-    const run = () => (retries.delete(name), load());
-    retries.set(name, { timer: setTimeout(run, Math.min(60_000, 5_000 * 2 ** tries)), run });
+    const run = () => (retries.set(name, null), load());
+    retries.set(name, { timer: setTimeout(run, reopened.delete(name) ? 0 : Math.min(60_000, 5_000 * 2 ** tries)), run });
   }
-  // After an outage the timers can be a minute away, and a market not listed yet can be neither closed nor cancelled.
+  // After an outage the timers can be a minute away, and a market not listed yet can be neither closed nor cancelled. A retry then still out may hang from before: failed, it goes again at once.
   $effect(() => {
-    if (socket.state === 'open') untrack(() => [...retries.values()].forEach((r) => (clearTimeout(r.timer), r.run())));
+    if (socket.state === 'open') untrack(() => [...retries].forEach(([name, r]) => (r ? (clearTimeout(r.timer), r.run()) : reopened.add(name))));
   });
   const listMarkets = (tries = 0): Promise<unknown> =>
     loadMeta()
@@ -248,7 +250,7 @@
       document.removeEventListener('visibilitychange', wake);
       removeEventListener('online', wake);
       clearTimeout(warm);
-      retries.forEach((r) => clearTimeout(r.timer));
+      retries.forEach((r) => clearTimeout(r?.timer));
       clearTimeout(undo);
       removeEventListener('beforeunload', guard);
       document.removeEventListener('gesturestart', noPinch);

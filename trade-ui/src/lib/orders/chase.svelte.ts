@@ -13,7 +13,7 @@ import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { MIN_NOTIONAL, roundPx, roundSz, tickSize } from '$lib/signing/wire';
 import { settings } from '$lib/settings/settings.svelte';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
-import { BENIGN_CANCEL, aggressorRef, cancelFailure, cancelOrders, failure, freshRef, minLabel, moved, place, readable, replaced, spotGrowth, validate } from './execute';
+import { BENIGN_CANCEL, aggressorRef, cancelFailure, cancelIfLands, cancelOrders, failure, freshRef, minLabel, moved, place, readable, replaced, spotGrowth, validate } from './execute';
 import { grow, reprove, spotFree, unshown } from '$lib/account/spotPending';
 import { limitDraft } from './limit';
 import { marketDraft } from './market';
@@ -330,7 +330,8 @@ async function cancelOwn(c: Chase): Promise<boolean> {
     applyStatuses([c.cloid], [statusError(st) ? undefined : st] as Status[]);
     if (st === 'success') c.cleared = true;
     const err = statusError(st);
-    if (err && !BENIGN_CANCEL.test(err)) toast.error(`${named(c)} cancel: ${err}`, sideOf(c.isBuy));
+    if (err && BENIGN_CANCEL.test(err)) cancelIfLands(c.coin, [c.cloid]);
+    else if (err) toast.error(`${named(c)} cancel: ${err}`, sideOf(c.isBuy));
     return st !== undefined;
   } catch (e) {
     if (!unproven(e)) markOwnCancel([c.cloid], false);

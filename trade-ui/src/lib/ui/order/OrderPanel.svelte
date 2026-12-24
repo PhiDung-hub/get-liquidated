@@ -579,7 +579,7 @@
 
   <div class="bottom">
     <div class="place">
-      <button class="submit {mode}" class:sell={mode === 'ready' && !ticket.isBuy} data-testid="panel-submit" data-side={ticket.isBuy ? 'buy' : 'sell'} data-quantity-hint={hint} aria-label={`${LABEL[mode]}: ${hint}`} disabled={placing.busy || mode === 'readonly'} onclick={(e) => (blur(e), (!e.detail || !e.isTrusted || pressedOn(e.currentTarget)) && submit(false))}>{LABEL[mode]}</button>
+      <button class="submit {mode}" class:sell={mode === 'ready' && !ticket.isBuy} data-testid="panel-submit" data-side={ticket.isBuy ? 'buy' : 'sell'} data-quantity-hint={hint} aria-label={`${LABEL[mode]}: ${hint}`} disabled={placing.busy || mode === 'readonly'} onclick={(e) => (blur(e), pressedOn(e) && submit(false))}>{LABEL[mode]}</button>
       {#if placing.error}<p class="err" data-testid="panel-error">{placing.error}</p>{/if}
     </div>
     <hr />

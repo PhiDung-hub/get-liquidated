@@ -65,7 +65,7 @@ export function fillMarkers(chart: IChartApi, series: ISeriesApi<'Candlestick'>,
       const g = by.get(key) ?? { time, buy: f.side === 'B', sz: 0, kept: 0, notional: 0, fee: 0, n: 0, ids: [] };
       g.sz += f.sz;
       g.notional += f.sz * f.px;
-      g.kept += feeInCoin(f) ? f.sz - f.fee : f.sz;
+      g.kept += !feeInCoin(f) ? f.sz : f.side === 'B' ? f.sz - f.fee : f.sz + f.fee;
       g.fee += feeInCoin(f) ? 0 : f.fee;
       g.n += 1;
       g.ids.push(`${f.tid}:${f.oid}`);

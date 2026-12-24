@@ -96,21 +96,24 @@ export function markError(cloids: string[], reason: string) {
   }
 }
 
-const ORDER_STATE: Record<string, LedgerState> = { open: 'resting', filled: 'filled', triggered: 'filled' };
+// A triggered stop goes on as a limit in the book, or fills and says so next.
+const ORDER_STATE: Record<string, LedgerState> = { open: 'resting', filled: 'filled', triggered: 'resting' };
 const toState = (status: string): LedgerState => ORDER_STATE[status] ?? (status.endsWith('Rejected') ? 'error' : 'canceled');
 
 /** Before an ack or fill settled it: 'filled' means its whole size, and a canceled order's origSz - sz is what filled. A size the fills did not give drops their average. */
 export function applyOrderUpdate(cloid: string | undefined, status: string, oid: number, o?: { origSz: string | number; sz: string | number }) {
   const e = cloid ? find(cloid) : ledger.entries.find((x) => x.oid === oid);
   if (!e) return;
-  const state = toState(status);
+  const refused = toState(status) === 'error';
+  // Refused after it rested, as a stop can be when it triggers: gone, like a cancel. A refused modify names a new oid.
+  const state = refused && e.state === 'resting' && e.oid === oid ? 'canceled' : toState(status);
   // The cancel half of a modify named the oid it replaced; the order itself went on.
   if (status === 'filled' && e.state === 'canceled' && e.oid !== oid) e.state = 'resting';
   const done = RANK[e.state] === 3 ? undefined : status === 'filled' ? e.sz : o && state === 'canceled' ? +(Number(o.origSz) - Number(o.sz)).toFixed(8) : undefined;
   const size = done === undefined || Math.abs(done - (e.filledSz ?? -1)) < 1e-9 ? {} : { filledSz: done, avgPx: undefined };
   // HL names its own cancels (marginCanceled, …); a user's is plain 'canceled'.
   const theirs = state === 'canceled' && status !== 'canceled' ? { ownCancel: false } : {};
-  settle(e, { state, oid, ...size, ...theirs, error: state === 'error' ? status : undefined });
+  settle(e, { state, oid, ...size, ...theirs, error: refused ? status : undefined });
 }
 
 /**

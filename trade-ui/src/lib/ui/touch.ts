@@ -52,32 +52,32 @@ export function tabNavigation(e: KeyboardEvent) {
 /** The open dialog a key belongs to. The annotation chat and chart coach are aria-modal="false" panels beside the page, not over it. */
 export const openDialog = () => document.querySelector('[role=dialog][aria-modal=true]') ?? document.querySelector('[role=dialog]:not([aria-modal=false])');
 
-let pressed: EventTarget[] = [];
-/** Panel buttons blur themselves on click, so Tab from body starts where the last press was (its first part still on the page: a picked menu option is gone). */
+/** `second`: it came right after one that hit something else at this spot, such as a list option or a dialog that then closed. `since`: when that run of quick presses began. */
+interface Press { id: number; at: number; x: number; y: number; since: number; path: EventTarget[]; beside: boolean; second: boolean }
+/** The latest first. On a busy page two quick taps overlap: the second finger is down before the first one's click arrives. */
+let presses: Press[] = [];
 export const notePress = (e: PointerEvent) => {
-  const near = !!last && e.timeStamp - last.timeStamp < 350 && Math.hypot(e.clientX - last.clientX, e.clientY - last.clientY) < (e.pointerType === 'mouse' ? 10 : 40);
+  const [was] = presses, { timeStamp: at, clientX: x, clientY: y } = e;
+  const near = !!was && at - was.at < 350 && Math.hypot(x - was.x, y - was.y) < (e.pointerType === 'mouse' ? 10 : 40);
+  const since = near ? was.since : at;
   const button = e.target instanceof Element && e.target.closest('button');
-  if (!near) since = e.timeStamp;
-  second = near && e.timeStamp - since < 500 && (second || !button || !pressed.includes(button));
-  last = e;
-  pressed = e.composedPath();
   const r = button && button.getBoundingClientRect();
-  // Within 1 px is on it: a button at a fractional position owns the whole pixel row it starts in.
-  beside = !!r && (e.clientX < r.left - 1 || e.clientX > r.right + 1 || e.clientY < r.top - 1 || e.clientY > r.bottom + 1);
-  fresh = true;
-  addEventListener('click', used, { capture: true, once: true });
+  presses = [{
+    id: e.pointerId, at, x, y, since, path: e.composedPath(),
+    // Within 1 px is on it: a button at a fractional position owns the whole pixel row it starts in.
+    beside: !!r && (x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1),
+    // Past a double or triple click, tapping on means the button.
+    second: near && at - since < 500 && (was.second || !button || !was.path.includes(button))
+  }, ...presses.slice(0, 9)];
   keepTap(e);
 };
-let beside = false;
-let fresh = false;
-let last: PointerEvent | undefined;
-/** The latest press came right after one that hit something else at this spot, such as a list option or a dialog that then closed. */
-let second = false;
-/** When the run of quick presses at one spot began: past a double or triple click, tapping on means the button. */
-let since = 0;
-const used = () => void setTimeout(() => (fresh = false));
-/** Phones hand a button taps that landed a few px beside it: Safari its click, Chrome the press too. A click no press was seen for counts. */
-export const pressedOn = (el: Element) => !fresh || (!beside && !second && pressed.includes(el));
+/** Phones hand a button taps that landed a few px beside it: Safari its click, Chrome the press too. A click no press led to (a key, a screen reader) counts. */
+export function pressedOn(e: MouseEvent) {
+  const { pointerId, pointerType } = e as PointerEvent;
+  // 1 is always the mouse, and some WebKit builds give it to a finger's click.
+  const press = presses.find((p) => p.id !== 1 && p.id === pointerId) ?? presses[0];
+  return !e.detail || !e.isTrusted || !press || pointerType === '' || (!press.beside && !press.second && press.path.includes(e.currentTarget!));
+}
 
 let kept: Element | null = null;
 const keep = () => {};
@@ -98,7 +98,8 @@ export function tabStops(e: KeyboardEvent) {
   const dialog = openDialog();
   if (dialog) return step(e, [...all(dialog, 'input, select, textarea, a[href]'), ...all(dialog, 'button')]);
   const active = document.activeElement;
-  const at = active && active !== document.body ? active : pressed.find((t): t is Element => t instanceof Element && t.isConnected);
+  // Panel buttons blur themselves on click, so Tab from body starts where the last press was (its first part still on the page: a picked menu option is gone).
+  const at = active && active !== document.body ? active : presses[0]?.path.find((t): t is Element => t instanceof Element && t.isConnected);
   const panel = at?.closest('[data-testid=panel]');
   if (panel) step(e, all(panel, 'input:not([type=checkbox])'), at);
 }

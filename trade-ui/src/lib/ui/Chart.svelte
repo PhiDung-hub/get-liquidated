@@ -840,7 +840,8 @@
     trackPriceRanges(c);
     c.timeScale().subscribeVisibleLogicalRangeChange(readRanges);
     c.timeScale().subscribeVisibleLogicalRangeChange((r) => r && older(r));
-    c.subscribeCrosshairMove(onCrosshair);
+    // Over an indicator's row the legend keeps the bar it shows: the latest bar's values can wrap differently, move the row from under the pointer and back again, forever.
+    c.subscribeCrosshairMove((p) => (p.point || finger || !el.querySelector('.study:hover')) && onCrosshair(p));
     // CVD and OI delta panes have their own price scales; only the price pane's axis stretches.
     const inStrip = (e: MouseEvent) => {
       const r = el.getBoundingClientRect();
@@ -913,7 +914,7 @@
     });
     el.addEventListener('mouseout', (e) => {
       const to = e.relatedTarget as Element | null;
-      if (!(e.target as Element).closest('.tag') || to?.closest('.tag') || c.chartElement().contains(to)) return;
+      if (!(e.target as Element).closest('.tag, .study') || to?.closest('.tag, .study') || c.chartElement().contains(to)) return;
       c.clearCrosshairPosition();
       hoverTime = null;
       showLegend();
@@ -1479,7 +1480,7 @@
     {#if s.at === 'drag'}<div class="strip top" data-testid="chart-strip" {@attach inView}>{@render change(s.l, s.why)}</div>
     {:else if s.at === 'tip'}<div class="strip" data-testid="chart-strip">{s.text}</div>
     {:else}
-      {@const press = (e: MouseEvent & { currentTarget: HTMLElement }, send: boolean) => (e.currentTarget.blur(), (!e.detail || pressedOn(e.currentTarget)) && s.act(send))}
+      {@const press = (e: MouseEvent & { currentTarget: HTMLElement }, send: boolean) => (e.currentTarget.blur(), pressedOn(e) && s.act(send))}
       <div class="strip" data-testid="chart-strip">
         {@render change(s.l, s.why, s.state)}
         <button data-testid="strip-discard" disabled={s.sent} onclick={(e) => press(e, false)}>Discard</button>

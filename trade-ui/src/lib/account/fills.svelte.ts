@@ -1,4 +1,4 @@
-import { isSpot, quoteOf } from '$lib/market/meta.svelte';
+import { isSpot, quoteOf, symOf } from '$lib/market/meta.svelte';
 import { info } from '$lib/transport/info';
 import { net } from '$lib/transport/network';
 import { emitter } from '$lib/util/emitter';
@@ -17,9 +17,8 @@ export const fills = new Fills();
 export const fillEvents = emitter<Fill[]>();
 /** Fills the user feed pushed after its snapshot, for the account being viewed. */
 export const liveFills = emitter<Fill[]>();
-// A spot buy's fee is charged in the coin bought, so it is priced at the fill, as Hyperliquid does.
-/** A spot buy's fee is taken out of the coins it brought. */
-export const feeInCoin = (f: Fill) => isSpot(f.coin) && f.side === 'B' && f.feeToken !== quoteOf(f.coin);
+/** A spot buy's fee is taken out of the coins it brought, and a maker's rebate on a sell is paid in the coin sold: priced at the fill, as Hyperliquid does. */
+export const feeInCoin = (f: Fill) => isSpot(f.coin) && f.feeToken !== quoteOf(f.coin) && (f.side === 'B' || f.feeToken === symOf(f.coin));
 export const netPnl = (f: Fill) => f.closedPnl - (feeInCoin(f) ? f.fee * f.px : f.fee);
 const filledByOrder = $derived.by(() => {
   const totals = new Map<string, number>();
@@ -31,7 +30,7 @@ const filledByOrder = $derived.by(() => {
 });
 export const filledSizeOf = (f: Pick<Fill, 'coin' | 'oid'>) => filledByOrder.get(`${f.coin}:${f.oid}`) ?? 0;
 export const entrySizeOf = (f: Fill) => f.liquidation ? 0
-  : f.dir === 'Open Long' || f.dir === 'Open Short' ? f.sz
+  : f.dir === 'Open Long' || f.dir === 'Open Short' || (f.dir === 'Buy' && isSpot(f.coin)) ? f.sz
     : (f.dir === 'Long > Short' || f.dir === 'Short > Long') && f.startPosition !== null
       ? Math.max(0, f.sz - Math.abs(f.startPosition)) : 0;
 /** The closed part's average entry: closedPnl (gross of fee) over the closed size moves the fill price back to it. NaN for an opening or spot fill. */
@@ -76,6 +75,8 @@ export function groupFills(list: Fill[]): FillGroup[] {
   }
   return groups.map(asGroup);
 }
+/** Hyperliquid closed the position against a liquidated trader's: no order of this account was in it. */
+export const ADL = 'Auto-Deleveraging';
 const seen = new Set<string>();
 let owner = '';
 let gen = 0;
@@ -88,9 +89,10 @@ function fill(f: any, me: string): Fill {
     dir: String(f.dir ?? ''), closedPnl: num(f.closedPnl, 'closedPnl'), fee: num(f.fee, 'fee'), oid: num(f.oid, 'oid'),
     tid: num(f.tid, 'tid'), crossed: !!f.crossed, cloid: f.cloid ?? undefined, feeToken: String(f.feeToken ?? 'USDC'),
     startPosition: optNum(f.startPosition),
-    liquidation: f.liquidation === true || (!!by && by === me),
+    // Without a liquidated user it is this account's own, as Hyperliquid's app reads it.
+    liquidation: f.liquidation === true || (!!liq && (by ? by === me : f.dir !== ADL)),
     liqMarkPx: optNum(liq ? liq.markPx : f.liqMarkPx), backstop: liq ? liq.method === 'backstop' : f.backstop === true,
-    priceImproved: liq ? !!by && by !== me : f.priceImproved === true
+    priceImproved: f.dir !== ADL && (liq ? !!by && by !== me : f.priceImproved === true)
   };
 }
 

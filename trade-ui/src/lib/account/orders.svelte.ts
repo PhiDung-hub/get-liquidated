@@ -1,4 +1,5 @@
 import { applyOrderUpdate, ledger, seen, unsettled, type Entry } from '$lib/exchange/ledger.svelte';
+import { emitter } from '$lib/util/emitter';
 import { viewAddress } from '$lib/session/session.svelte';
 import { filledSizeOf, type Fill } from './fills.svelte';
 import { fed } from './inventory.svelte';
@@ -79,7 +80,20 @@ export function applyOpenOrders(d: any) {
   fed();
 }
 
+export interface Lost { coin: string; isBuy: boolean; sz: number; oid: number; cloid?: string; type: string; status: string }
+/** Resting orders Hyperliquid itself gave up: no margin, an open-interest cap, a stop refused at its trigger. */
+export const lostOrders = emitter<Lost[]>();
+const LOST = /^(margin|openInterestCap)Canceled$|(?<!^reduceOnly)Rejected$/;
+
 export function applyOrderUpdates(d: any[]) {
-  for (const u of d) applyOrderUpdate(u.order?.cloid ?? undefined, str(u.status, 'status'), num(u.order?.oid, 'oid'), u.order);
+  const lost: Lost[] = [];
+  for (const u of d) {
+    const [status, oid, cloid] = [str(u.status, 'status'), num(u.order?.oid, 'oid'), u.order?.cloid ?? undefined];
+    const listed = openByOid.get(oid);
+    if (LOST.test(status) && (listed || ledger.entries.some((e) => e.oid === oid && e.state === 'resting')))
+      lost.push({ coin: u.order.coin, isBuy: u.order.side === 'B', sz: Number(u.order.sz), oid, cloid, type: listed?.orderType ?? 'Limit', status });
+    applyOrderUpdate(cloid, status, oid, u.order);
+  }
+  if (lost.length) lostOrders.emit(lost);
   fed();
 }

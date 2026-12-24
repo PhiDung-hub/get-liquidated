@@ -15,7 +15,7 @@
   {@render children()}
   <div class="actions">
     <button data-testid="{id}-cancel" disabled={locked} onclick={close}>Cancel</button>
-    <button class="go" class:sell data-testid="{id}-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={blocked} disabled={!!blocked} onclick={(e) => (e.currentTarget.blur(), (!e.detail || pressedOn(e.currentTarget)) && confirm())}>{busy ? 'Sending…' : 'Confirm'}</button>
+    <button class="go" class:sell data-testid="{id}-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={blocked} disabled={!!blocked} onclick={(e) => (e.currentTarget.blur(), pressedOn(e) && confirm())}>{busy ? 'Sending…' : 'Confirm'}</button>
   </div>
 </div>
 

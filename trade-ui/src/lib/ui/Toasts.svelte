@@ -1,14 +1,61 @@
+<script module lang="ts">
+  // Kept over fullscreen, which mounts its own copy of this list.
+  const sums = new Map<string, { key: string; n: number; sz: number; usd: number; pnl: number }>();
+  const told = new Set<string>();
+  const opened = Date.now();
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { entrySizeOf, liveFills, type Fill } from '$lib/account/fills.svelte';
-  import { fillProgress } from '$lib/account/orders.svelte';
+  import { ADL, entrySizeOf, fillEvents, liveFills, netPnl, shownPx, type Fill } from '$lib/account/fills.svelte';
+  import { fillProgress, lostOrders } from '$lib/account/orders.svelte';
   import { isSpot, meta, nameOf } from '$lib/market/meta.svelte';
-  import { session } from '$lib/session/session.svelte';
-  import { fmtPx, fmtSz } from '$lib/util/format';
-  import { toast, toasts } from './toast.svelte';
+  import { entryOf, ledger, notFound, unsettled } from '$lib/exchange/ledger.svelte';
+  import { accounts, session } from '$lib/session/session.svelte';
+  import { fmtAddr, fmtPx, fmtSz, fmtUsd } from '$lib/util/format';
+  import { sideOf, toast, toasts } from './toast.svelte';
   import Sided from './Sided.svelte';
 
+  /** Something Hyperliquid did on its own stays until dismissed; more of the same while it shows adds to it. */
+  function add(what: string, id: number, sz: number, usd = 0, pnl = 0) {
+    const kind = `${session.master}:${what}`, had = sums.get(kind);
+    const s = had && toasts.list.some((t) => t.key === had.key) ? had : { key: `${kind}:${id}`, n: 0, sz: 0, usd: 0, pnl: 0 };
+    sums.set(kind, s);
+    return Object.assign(s, { n: s.n + 1, sz: s.sz + sz, usd: s.usd + usd, pnl: s.pnl + pnl });
+  }
+
+  /** These stay up over an account switch, so with several accounts they name theirs. */
+  const where = () => (accounts.list.length > 1 ? ` on ${accounts.list.find((a) => a.address === session.master)?.label || fmtAddr(session.master!)}` : '');
+
+  const forced = (f: Fill) => f.liquidation || /^Liquidated |Borrow Liquidation$/.test(f.dir) ? 'Liquidated' : f.dir === ADL ? 'Closed by Hyperliquid (auto-deleveraging)' : f.dir === 'Settlement' ? 'Closed by Hyperliquid (market settled)' : '';
+  function tellForced(fills: Fill[]) {
+    for (const f of session.master ? fills : []) {
+      const why = forced(f), id = `${f.coin}:${f.tid}:${f.oid}`;
+      if (!why || told.has(id)) continue;
+      told.add(id);
+      const s = add(`${why}:${f.coin}:${f.side}`, f.tid, f.sz, f.sz * shownPx(f), netPnl(f));
+      const decimals = meta.byName.get(f.coin)?.szDecimals;
+      toast.order(s.key, `${why}${where()}: ${nameOf(f.coin)} ${f.side === 'A' ? 'long' : 'short'} ${fmtSz(s.sz, decimals)} @ ${fmtPx(s.usd / s.sz, decimals, isSpot(f.coin))} · PnL ${fmtUsd(s.pnl)}`, sideOf(f.side === 'B'), true);
+    }
+  }
+  // Every fill since the page opened, not only live ones: a locked phone gets its liquidation back in a snapshot.
+  onMount(() => fillEvents.on((fills) => tellForced(fills.filter((f) => f.time > opened))));
+
+  const WHY: [RegExp, string][] = [[/margin/i, 'not enough margin'], [/openInterest/i, 'open-interest cap'], [/SpotBalance/, 'not enough balance'], [/^iocCancel|NoLiquidity/, 'nothing to trade against']];
+  onMount(() => lostOrders.on((orders) => {
+    for (const o of session.master ? orders : []) {
+      // A batch still being confirmed names it in its own toast.
+      const group = o.cloid && entryOf(o.cloid)?.group;
+      if (group && ledger.entries.some((e) => e.group === group && (unsettled(e) || notFound(e)))) continue;
+      const why = WHY.find(([re]) => re.test(o.status))?.[1] ?? o.status;
+      const s = add(`${o.type}:${o.coin}:${o.isBuy}:${why}`, o.oid, o.sz);
+      const side = sideOf(o.isBuy), type = o.type === 'Limit' ? '' : `${o.type} `;
+      toast.order(s.key, `${s.n > 1 ? `${s.n} orders` : 'Order'} cancelled by Hyperliquid${where()}: ${type}${side} ${s.sz > 0 ? `${fmtSz(s.sz, meta.byName.get(o.coin)?.szDecimals)} ${nameOf(o.coin)}` : `${nameOf(o.coin)}, whole position`} · ${why}`, side, true);
+    }
+  }));
+
   onMount(() => liveFills.on((fills) => {
+    tellForced(fills);
     if (!session.master || document.visibilityState !== 'visible') return;
     const entries = new Map<string, { fill: Fill; sz: number; value: number }>();
     for (const fill of fills) {

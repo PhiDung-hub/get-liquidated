@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import { asGroup, entrySizeOf, fills, groupFills, netPnl, REPRICED_MS, type Fill, type FillGroup } from '$lib/account/fills.svelte';
+  import { ADL, asGroup, entrySizeOf, fills, groupFills, netPnl, REPRICED_MS, type Fill, type FillGroup } from '$lib/account/fills.svelte';
   import { fillProgress, openOrders } from '$lib/account/orders.svelte';
   import { ledger } from '$lib/exchange/ledger.svelte';
   import { isSpot, quoteOf } from '$lib/market/meta.svelte';
@@ -18,6 +18,7 @@
     ? `This was a backstop liquidation that triggered when the mark price hit ${px(f, f.liqMarkPx!)} and was unable to be liquidated against the book. This position was taken over by the protocol at a clearance price of ${px(f, f.px)}.`
     : `The liquidation was sent to the book when the mark price reached ${px(f, f.liqMarkPx!)}. The order executed at ${px(f, f.px)}.`;
   const IMPROVED = "This fill price was more favorable to you than the price chart at that time, because your order provided liquidity to another user's liquidation.";
+  const DELEVERAGED = 'Hyperliquid closed this position against a liquidated trader when the book could not take the liquidation. None of your orders were involved.';
   const liqLabel = (f: Fill) => f.dir.startsWith('Liquidated ') ? ['Backstop Liquidation', f.dir.slice(11)] : f.liquidation ? ['Market Order Liquidation', f.dir] : null;
   const known = (v: number) => (Number.isFinite(v) ? v : null);
   const sorter = new Sorter<FillGroup>([
@@ -73,7 +74,7 @@
     <span class="dim">TWAP slice fills are not listed.</span>
   </div>
 {/if}
-{#snippet dir(f: Fill)}{@const label = liqLabel(f)}{#if label}<span class="liq" data-testid="liq-marker">{label[0]}</span>: {label[1]}{:else}{f.dir}{#if f.priceImproved}{' '}<abbr data-testid="price-improved" title={IMPROVED}>(Price Improved)</abbr>{/if}{/if}{/snippet}
+{#snippet dir(f: Fill)}{@const label = liqLabel(f)}{#if label}<span class="liq" data-testid="liq-marker">{label[0]}</span>: {label[1]}{:else if f.dir === ADL}<abbr title={DELEVERAGED}>{ADL}</abbr>{:else}{f.dir}{#if f.priceImproved}{' '}<abbr data-testid="price-improved" title={IMPROVED}>(Price Improved)</abbr>{/if}{/if}{/snippet}
 {#snippet paid(f: Fill, shown: number)}{#if f.liquidation && f.liqMarkPx !== null}<abbr data-testid="liq-price" data-help-numbers title={liqNote(f)}>{px(f, shown)}</abbr>{:else}{px(f, shown)}{/if}{/snippet}
 {#snippet price(f: Fill, shown: number)}<span data-testid="fill-price">{@render paid(f, shown)}</span>{/snippet}
 {#snippet entry(f: FillGroup)}{#if Number.isNaN(f.exit)}{@render price(f, f.entry)}{:else}<span data-testid="fill-entry">{Number.isNaN(f.entry) ? '—' : px(f, f.entry)}</span>{/if}{/snippet}

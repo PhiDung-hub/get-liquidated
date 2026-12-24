@@ -38,7 +38,7 @@
           { label: 'Start', value: na(ladder.length > 0, () => fmtPx(ladder[0].px, szDec, spot)) },
           { label: 'End', value: na(ladder.length > 0, () => fmtPx(ladder[ladder.length - 1].px, szDec, spot)) }
         ]
-      : spot ? [] : [{ label: 'Current Liq. Price', value: na(!!(pos?.szi && pos.liqPx), () => fmtPx(pos!.liqPx!, szDec)) }]),
+      : spot ? [] : [{ label: 'Current Liq. Price', value: pos?.szi && pos.liqPx ? fmtPx(pos.liqPx, szDec) : 'N/A' }]),
     { label: 'Order Value', value: na(value > 0, () => usdc(value)), testid: 'panel-value' },
     ...(spot ? [] : [{ label: 'Margin Required', value: na(value > 0 && !!lev, () => usdc(ticket.reduceOnly ? 0 : value / lev!.value)) }]),
     ...(kind === 'market' ? [{ label: 'Slippage', value: `Est: ${slippage[0]} / Max: ${slippage[1]}`, short: `${slippage[0]} / ${slippage[1]}` }] : []),

@@ -1,7 +1,7 @@
 import { onDestroy } from 'svelte';
 import { closing } from '$lib/orders/ticket.svelte';
 import { toast } from './toast.svelte';
-import { phone } from './touch';
+import { isTouch, phone } from './touch';
 
 export type Modal = { kind: 'close'; coin: string; limit: boolean } | { kind: 'reverse'; coin: string } | { kind: 'trailing'; coin: string } | { kind: 'positionTpsl'; coin: string; focus: 'TP' | 'SL' } | { kind: 'isoMargin'; coin: string } | { kind: 'leverage'; coin: string } | { kind: 'editOrder'; oid: number } | { kind: 'study'; id: string };
 export type Overlay = null | 'interval' | 'goto' | 'picker' | 'quick' | 'compare' | 'help' | 'settings' | 'migration' | 'leverage' | 'margin' | 'link' | 'linkImport' | 'linkScan' | 'sweep' | 'aiConnect' | 'indicators' | 'marketFunding' | Modal;
@@ -19,10 +19,10 @@ export function closer() {
   onDestroy(() => (up = false));
   return () => { if (up) ui.overlay = null; };
 }
-/** A position dialog's one send. Once `gone`, with no send out, the dialog closes. Confirm is refused, with the reason in `blocked`, on an `error`, while a send is out, and for 350 ms after the dialog opens as a low card: the tap that opened it lands where Confirm sits, so the second of a double tap, or a key, must not confirm. A centred dialog is live at once. Nothing closes the dialog mid-send, and a send that threw keeps it open. Call during component init. */
+/** A position dialog's one send. Once `gone`, with no send out, the dialog closes. Confirm is refused, with the reason in `blocked`, on an `error`, while a send is out, and for 350 ms after the dialog opens on a touch screen: the tap that opened it lands where Confirm sits, so the second of a double tap, or a key, must not confirm. A centred dialog is live at once. Nothing closes the dialog mid-send, and a send that threw keeps it open. Call during component init. */
 export function confirming(error: () => string, send: () => Promise<unknown>, gone: () => boolean) {
   const done = closer();
-  let armed = $state(!phone.current);
+  let armed = $state(!phone.current && !isTouch());
   let busy = $state(false);
   $effect(() => {
     const t = setTimeout(() => (armed = true), 350);

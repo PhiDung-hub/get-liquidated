@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { phone, watchBack } from '../touch';
+  import { isTouch, phone, watchBack } from '../touch';
 
   /** Open menus; while any is, order keys are refused. close shuts the open one, closedAt is when the last one went. */
   export const menus = { open: 0, close: null as (() => void) | null, closedAt: 0 };
@@ -145,9 +145,9 @@
     pick(option.value);
   }
 
-  /** On a phone the second tap of a double tap on an option lands on what the list covered, such as Place Order: it does nothing. */
+  /** On a touch screen the second tap of a double tap on an option lands on what the list covered, such as Place Order: it does nothing. */
   function again(e: MouseEvent) {
-    if (!phone.current || menus.open || !picked || e.timeStamp - picked.timeStamp > 350 || Math.hypot(e.clientX - picked.clientX, e.clientY - picked.clientY) > 40) return;
+    if (!(phone.current || isTouch()) || menus.open || !picked || e.timeStamp - picked.timeStamp > 350 || Math.hypot(e.clientX - picked.clientX, e.clientY - picked.clientY) > 40) return;
     e.preventDefault();
     e.stopPropagation();
     close();

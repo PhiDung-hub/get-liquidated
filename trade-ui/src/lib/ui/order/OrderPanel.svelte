@@ -302,7 +302,10 @@
   };
   function setTpsl(v: boolean) {
     ticket.tpsl = v;
-    if (v) ticket.reduceOnly = false;
+    if (!v) return;
+    ticket.reduceOnly = false;
+    // On a short screen the boxes open under the button.
+    void tick().then(() => [...document.querySelectorAll('.leg')].at(-1)?.scrollIntoView({ block: 'nearest' }));
   }
   const setPx = (price: (isBuy: boolean) => number) => (e: MouseEvent) => {
     blur(e);
@@ -577,7 +580,6 @@
 </div>
 
 <style>
-  .place { display: contents; }
   .panel {
     --ctl: max(32px, calc(var(--fs) * 2.4));
     container: order-ticket / inline-size;
@@ -633,7 +635,9 @@
   .more { display: block; width: 100%; height: auto; padding: 0; border: 0; background: none; font: inherit; text-align: right; cursor: pointer; }
   .more:hover { color: var(--bright); }
   .more:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
-  .bottom { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 8px; }
+  .bottom { display: contents; }
+  /* Solid, so a tap the button ignores for a moment cannot reach what scrolls under it. */
+  .place { display: grid; position: sticky; bottom: 0; z-index: 1; margin-top: auto; padding: 8px 0; background: var(--panel); }
   .submit {
     position: relative; height: var(--ctl); border: 1px solid transparent; border-radius: var(--radius); font-size: var(--fs);
     transition: background-color 0.2s ease-in-out, color 0.2s ease-in-out;
@@ -642,9 +646,12 @@
   .submit.readonly { background: var(--surface); color: var(--dim); }
   .submit.ready { background: var(--buy); color: var(--bg); }
   .submit.ready.sell { background: var(--sell-action); }
-  .err { color: var(--sell); }
+  /* Out of the flow, so a refusal never moves the button. */
+  .err { position: absolute; right: 0; bottom: 100%; left: 0; color: var(--sell); background: var(--panel); }
+  /* With room below the button it covers no field. */
+  @media (min-width: 901px) and (min-height: 861px) { .err { top: calc(100% - 4px); bottom: auto; } }
   .warn { color: var(--warn); }
-  hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); }
+  hr { width: 100%; margin: 0 0 6px; border: 0; border-top: 1px solid var(--line); }
   @container order-ticket (max-width: 260px) {
     .acct { grid-template-columns: minmax(0, 1fr) auto auto; }
     .acct button { min-width: 0; padding-inline: 6px; }
@@ -675,11 +682,9 @@
   }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .panel { gap: 6px; }
-    .bottom { display: contents; }
-    hr { margin-top: auto; }
+    hr { margin: auto 0 0; }
     .place {
-      order: 1; position: sticky; bottom: max(0px, calc(var(--kb, 0px) - var(--below, 0px))); z-index: 1;
-      display: flex; flex-direction: column-reverse; gap: 2px; padding: 4px 0; background: var(--panel);
+      order: 1; bottom: max(0px, calc(var(--kb, 0px) - var(--below, 0px))); margin-top: 0; padding: 4px 0;
     }
     .submit { min-height: 44px; }
   }

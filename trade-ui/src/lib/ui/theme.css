@@ -131,6 +131,8 @@ td { padding: 3px 8px; white-space: nowrap; }
   html [data-sheet] > .confirm:disabled { opacity: 1; background: color-mix(in srgb, var(--accent) 45%, var(--panel)); color: color-mix(in srgb, var(--bg) 45%, var(--panel)); }
   /* The tap that opens a dialog lands where Confirm now sits: the second tap of a double tap must miss it. */
   html [data-sheet] > .actions > .go, html [data-sheet] > .confirm { animation: arm 300ms; }
-  /* So must a tap that closes a dialog over Place, or that opens the Trade tab. */
-  :root:not(:has([role=dialog])) .mobile-trade.shown [data-testid=panel-submit] { animation: arm 350ms; }
+}
+/* So must a tap that closes a dialog or the market list over the ticket, or that opens the Trade tab. The whole ticket, as a finger near its button would reach the slider. */
+@media (max-width: 900px), (pointer: coarse) {
+  :root:not(:has([role=dialog])) [data-testid=panel] { animation: arm 350ms; }
 }

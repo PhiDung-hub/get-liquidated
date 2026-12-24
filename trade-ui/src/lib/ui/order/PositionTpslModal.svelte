@@ -5,7 +5,7 @@
   import { feeFor } from '$lib/account/fees.svelte';
   import { isTrailing, openOrders } from '$lib/account/orders.svelte';
   import { asset, quoteOf, symOf } from '$lib/market/meta.svelte';
-  import { addPositionExit, moveOrder } from '$lib/orders/execute';
+  import { addPositionExit, moveOrder, plainTrigger } from '$lib/orders/execute';
   import { markOf } from '$lib/orders/size';
   import { fmtPx, fmtNum, fmtSz } from '$lib/util/format';
   import { net } from '$lib/transport/network';
@@ -28,10 +28,11 @@
   const long = size > 0;
   const t = asset(coin);
   const d = t.szDecimals;
-  const exits = () => openOrders.list.filter((o) => o.coin === coin && o.isTrigger && !isTrailing(o) && o.side === (long ? 'A' : 'B'));
+  const exits = () => openOrders.list.filter((o) => o.coin === coin && o.isTrigger && !isTrailing(o) && o.reduceOnly && o.side === (long ? 'A' : 'B'));
+  const plain = $derived(plainTrigger(coin));
   const signature = () => JSON.stringify(exits().toSorted((a, b) => a.oid - b.oid));
   const original = untrack(() => signature());
-  const existing = untrack(() => exits().filter((o) => o.reduceOnly));
+  const existing = untrack(exits);
   const kinds = ['TP', 'SL'] as const;
   const orders = kinds.map((kind) => existing.filter((o) => o.orderType.startsWith('Take') === (kind === 'TP')));
   let tp = $state(String(orders[0][0]?.triggerPx ?? ''));
@@ -122,8 +123,6 @@
       const above = kind === 'TP' ? long : !long;
       if ((above ? px <= mark : px >= mark) || Math.abs(px - mark) < tickSize(mark, t))
         throw new Error(`${kind} must be ${above ? 'above' : 'below'} current mark (${mark}), by at least one tick.`);
-      if (!order && exits().some((o) => o.orderType.startsWith('Take') === (kind === 'TP')))
-        throw new Error(`An existing ${kind} order must be managed in Open orders.`);
       return [{ kind, px, order, sz }];
     });
   }
@@ -189,6 +188,7 @@
 <div class="modal" role="dialog" data-sheet aria-modal="true" aria-label="Position TP/SL" data-testid="position-tpsl-modal">
   <header><h3>Take Profit / Stop Loss</h3><span class="how" data-help data-testid="position-tpsl-how" title={`Exits are reduce-only trigger market orders. With Size blank a new exit covers the whole position and follows it as it changes; a size places it for that much only, and resizes an exit that already has its own size. Existing exits keep their order type. A blank price leaves an exit unchanged; remove exits in Open orders.\n\nPositive values mean profit for TP and loss for SL; negative values reverse that direction. ROE uses entry margin at ${leverage}× leverage. PnL targets are before fees; the preview subtracts closing fees. Funding and slippage are excluded.`}>How it works</span><button class="x" aria-label="Close TP/SL" disabled={busy} onclick={close}>✕</button></header>
   <div class="position"><Coin {coin} /><span class:buy={long} class:sell={!long}>{long ? 'Long' : 'Short'} {Math.abs(size)}</span></div>
+  {#if plain}<p class="warn" data-testid="position-tpsl-plain">{plain}</p>{/if}
   <div class="prices">
     <span class="dim">Entry price</span><span>{entry ? fmtPx(entry, d) : '—'}</span>
     <span class="dim">Mark price</span><span data-testid="position-tpsl-mark" data-price={Number.isFinite(mark) && mark > 0 ? mark : undefined}>{Number.isFinite(mark) && mark > 0 ? fmtPx(mark, d) : '—'}</span>
@@ -229,6 +229,7 @@
   .modal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21; width: min(420px, calc(100vw - 32px)); padding: 20px; display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); max-height: 90dvh; overflow-y: auto; font-size: var(--fs); }
   header, .position, .unit, .changes > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   h3, h4, p { margin: 0; }
+  .warn { color: var(--warn); }
   h3 { margin-right: auto; font-size: max(8px, calc(var(--fs) * 1.286)); font-weight: 600; color: var(--bright); }
   h4 { font-size: inherit; font-weight: 500; }
   .x { background: none; color: var(--dim); padding: 4px; }

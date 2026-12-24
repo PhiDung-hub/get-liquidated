@@ -12,7 +12,7 @@ import { isTrailing, openCount, openOrders, unlisted, type OpenOrder } from '$li
 import { grow, near, reprove, spotFree } from '$lib/account/spotPending';
 import { settings } from '$lib/settings/settings.svelte';
 import { MAX_OPEN, MAX_SCALE, MIN_NOTIONAL, tickSize } from '$lib/signing/wire';
-import { fmtIn, fmtNum, fmtSz } from '$lib/util/format';
+import { fmtIn, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
 import { arr, num, str } from '$lib/util/parse';
 import { ui } from '$lib/ui/state.svelte';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
@@ -648,8 +648,15 @@ function positionExitAt(coin: string, px: number) {
   if (Math.abs(px - mark) < tickSize(mark, asset(coin))) throw new Error('TP/SL at mark: not placed');
   const long = p.szi > 0;
   const tp = long ? px > mark : px < mark;
-  const orders = openOrders.list.filter((o) => o.coin === coin && o.isTrigger && !isTrailing(o) && o.side === (long ? 'A' : 'B') && o.orderType.startsWith('Take') === tp);
+  const orders = openOrders.list.filter((o) => o.coin === coin && o.isTrigger && !isTrailing(o) && o.reduceOnly && o.side === (long ? 'A' : 'B') && o.orderType.startsWith('Take') === tp);
   return { p, long, tp, orders };
+}
+
+/** What stays behind when an exit closes the position: a trigger on its side that is not reduce-only. */
+export function plainTrigger(coin: string): string {
+  const long = (positionOf(coin)?.szi ?? 0) > 0;
+  const o = openOrders.list.find((o) => o.coin === coin && o.isTrigger && !isTrailing(o) && !o.reduceOnly && o.side === (long ? 'A' : 'B'));
+  return o ? `The ${o.orderType.startsWith('Take') ? 'take' : 'stop'} order at ${fmtPx(o.triggerPx, asset(coin).szDecimals)} is not reduce-only: it stays when an exit closes the position, and can then open a ${long ? 'short' : 'long'}.` : '';
 }
 
 /** A position drag can move a single matching reduce-only exit or add an exit when none exists. */
@@ -658,7 +665,6 @@ export function positionExitForDrag(coin: string, px: number) {
   const kind = tp ? 'TP' : 'SL';
   const order = orders.at(0);
   if (orders.length > 1) throw new Error(`Multiple ${kind} orders: manage them in Open orders`);
-  if (order && !order.reduceOnly) throw new Error(`Existing ${kind} is not reduce-only: manage it in Open orders`);
   if (order) movedDraft(order, px, order.sz);
   return { tp, order, side: long ? 'A' : 'B' };
 }

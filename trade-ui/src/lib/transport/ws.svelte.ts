@@ -348,10 +348,10 @@ export class Socket {
     this.openedAt = 0;
     if (stable) this.backoff = RECONNECT_MIN_MS;
     if (!this.wanted) return;
-    // HL allows 30 new connections/min: one that stayed open 10 s is replaced at once, any other after 2 s, doubling. Offline, a first try would only fail and its wait outlast the outage.
+    // HL allows 30 new connections/min: one that stayed open 10 s is replaced at once, any other after 2 s, doubling to 8 s, so three clients on one address stay under it. Offline, a first try would only fail and its wait outlast the outage.
     if (stable && navigator.onLine) return this.again(0);
     this.again(this.backoff);
-    this.backoff = Math.min(this.backoff * 2, 15_000);
+    this.backoff = Math.min(this.backoff * 2, 8_000);
   }
 
   private onMessage(raw: string) {

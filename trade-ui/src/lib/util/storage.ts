@@ -29,8 +29,9 @@ const openDb = () =>
   (db ??= new Promise((resolve, reject) => {
     const r = indexedDB.open('trade-ui', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('fills');
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
+    // Safari can drop the connection of a page that slept.
+    r.onsuccess = () => { r.result.onclose = () => (db = undefined); resolve(r.result); };
+    r.onerror = () => { db = undefined; reject(r.error); };
   }));
 
 async function request<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest): Promise<T> {

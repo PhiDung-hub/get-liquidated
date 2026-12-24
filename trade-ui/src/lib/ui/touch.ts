@@ -29,6 +29,8 @@ function step(e: KeyboardEvent, stops: HTMLElement[], at: Element = document.act
   const ahead = (el: HTMLElement) => !!(at.compareDocumentPosition(el) & (back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING));
   const next = i >= 0 ? list.at((i + (back ? -1 : 1)) % list.length)! : ((back ? list.findLast(ahead) : list.find(ahead)) ?? list.at(back ? -1 : 0)!);
   next.focus();
+  // Safari leaves a field behind the ticket's sticky button there.
+  next.scrollIntoView({ block: 'nearest' });
   if (next instanceof HTMLInputElement) next.select();
 }
 
@@ -53,15 +55,25 @@ export const openDialog = () => document.querySelector('[role=dialog][aria-modal
 let pressed: EventTarget[] = [];
 /** Panel buttons blur themselves on click, so Tab from body starts where the last press was (its first part still on the page: a picked menu option is gone). */
 export const notePress = (e: PointerEvent) => {
+  const near = !!last && e.timeStamp - last.timeStamp < 350 && Math.hypot(e.clientX - last.clientX, e.clientY - last.clientY) < (e.pointerType === 'mouse' ? 10 : 40);
+  second = near && (second || !pressed.some((t) => t instanceof Element && t.matches('[data-testid=panel-submit]')));
+  last = e;
   pressed = e.composedPath();
   const r = e.target instanceof Element && e.target.closest('button')?.getBoundingClientRect();
   // Within 1 px is on it: a button at a fractional position owns the whole pixel row it starts in.
   beside = !!r && (e.clientX < r.left - 1 || e.clientX > r.right + 1 || e.clientY < r.top - 1 || e.clientY > r.bottom + 1);
+  fresh = true;
+  addEventListener('click', used, { capture: true, once: true });
   keepTap(e);
 };
 let beside = false;
-/** Phones hand a button taps that landed a few px beside it: Safari its click, Chrome the press too. */
-export const pressedOn = (el: Element) => !beside && pressed.includes(el);
+let fresh = false;
+let last: PointerEvent | undefined;
+/** The latest press came right after one that hit something else at this spot, such as a list option or a dialog that then closed. */
+let second = false;
+const used = () => void setTimeout(() => (fresh = false));
+/** Phones hand a button taps that landed a few px beside it: Safari its click, Chrome the press too. A click no press was seen for counts. */
+export const pressedOn = (el: Element) => !fresh || (!beside && !second && pressed.includes(el));
 
 let kept: Element | null = null;
 const keep = () => {};

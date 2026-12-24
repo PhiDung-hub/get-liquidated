@@ -17,9 +17,7 @@ export const inventory = $state({
   accountValue: 0, pmRatio: 0, borrowRatio: 0,
   abstraction: '', rate: null as { used: number; cap: number } | null, loaded: false, spotLoaded: false,
   /** spotState pushes so far; what a feed showed before push n is in every push from n on. */
-  spotPushes: 0,
-  /** The unnamed agent, which extraAgents leaves out; HL's API page lists it as app.hyperliquid.xyz. */
-  unnamedAgent: null as { address: string; validUntil: number | null } | null
+  spotPushes: 0
 });
 
 const position = (dex: string, p: any): Position => ({

@@ -1,7 +1,6 @@
 import { createSubscriber } from 'svelte/reactivity';
 import { clickedWallet, discoverWallets, selectedWallet, parseAccounts, rememberWallet, walletChoices, wallets, type WalletProvider } from './wallet.svelte';
 import { ENDPOINTS, net, type Network } from '$lib/transport/network';
-import { inventory } from '$lib/account/inventory.svelte';
 import { info } from '$lib/transport/info';
 import { timedOut, TransportError } from '$lib/transport/ws.svelte';
 import { load, save } from '$lib/util/storage';
@@ -35,7 +34,9 @@ export const session = $state({
   agent: null as { address: string; validUntil: number | null } | null,
   holdsSigner: false,
   readOnlyReason: '',
-  linked: false
+  linked: false,
+  /** Keys this page had approved, so the Devices list reads again. */
+  approvals: 0
 });
 
 let agentKey: Uint8Array | null = null;
@@ -443,6 +444,7 @@ export async function enableTrading() {
   if (g !== gen) return;
   agentKey = key;
   session.agent = { address, validUntil };
+  session.approvals++;
   warmUp();
   if (!kept) toast.error('This browser would not store the trading key — it trades in this tab until you close or reload it; free up site storage, then enable trading again');
 }
@@ -464,29 +466,29 @@ export async function approvePhone(): Promise<LinkPayload> {
   const key = newKey();
   const agentAddr = addressOf(key);
   await walletApprove(master, agentAddr, `${PHONE_AGENT_NAME} valid_until ${Date.now() + AGENT_TTL_MS}`);
+  session.approvals++;
   return { net: net.current, master, agentKey: keyToHex(key), agentAddr, ts: Date.now() };
 }
 
-export async function revokeDevice(device: ExtraAgent & { agentName?: string }) {
+export async function revokeDevice(device: ExtraAgent) {
   const master = session.master;
   const network = net.current;
   const generation = gen;
   if (!master || session.linked || !session.holdsSigner) throw new Error(session.readOnlyReason || 'Connect the source wallet to remove devices');
   if (walletBlocked()) throw new Error('Wait for pending wallet requests, orders and chases before removing a device');
-  const name = device.agentName ?? device.name;
+  const name = device.name;
   const address = device.address.toLowerCase();
-  if (!ADDR.test(address) || address === ZERO_ADDRESS || typeof name !== 'string' || name.length > 100 || /[\x00-\x1f\x7f]/.test(name)) throw new Error('Invalid device');
+  if (!ADDR.test(address) || address === ZERO_ADDRESS || typeof name !== 'string' || !name || name.length > 100 || /[\x00-\x1f\x7f]/.test(name)) throw new Error('Invalid device');
   if (address === session.agent?.address.toLowerCase()) throw new Error('You cannot remove this device from itself');
   const verify = async () => {
     if (gen !== generation || net.current !== network || session.master !== master || session.linked || !session.holdsSigner) throw new Error('Account or network changed — refresh Devices');
-    const devices = name ? await info<ExtraAgent[]>({ type: 'extraAgents', user: master }) : inventory.unnamedAgent ? [{ name: '', ...inventory.unnamedAgent }] : [];
+    const devices = await info<ExtraAgent[]>({ type: 'extraAgents', user: master });
     if (!Array.isArray(devices)) throw new Error('Devices could not be verified');
     const matches = devices.filter((d) => d.name === name);
     if (matches.length !== 1 || matches[0].address.toLowerCase() !== address) throw new Error('Device approval changed — refresh Devices before removing it');
   };
   await verify();
   await walletApprove(master, ZERO_ADDRESS, name, verify);
-  if (!name && inventory.unnamedAgent?.address.toLowerCase() === address) inventory.unnamedAgent = null;
 }
 
 /** Over REST to the payload's own network: the socket only talks to the network this page loaded with. */

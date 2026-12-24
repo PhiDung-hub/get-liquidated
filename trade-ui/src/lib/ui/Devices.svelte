@@ -7,7 +7,7 @@
 
   const DAY = 86_400_000;
   const ZERO = /^0x0{40}$/;
-  let agents = $state<ExtraAgent[]>([]);
+  let agents = $state<ExtraAgent[] | null>(null);
   let error = $state('');
   let confirming = $state('');
   let revoking = $state(false);
@@ -25,13 +25,19 @@
   }
   $effect(() => {
     void viewAddress();
-    agents = [];
+    agents = null;
     confirming = '';
+  });
+  $effect(() => {
+    void viewAddress();
     untrack(refresh);
+    // Hyperliquid can list a key moments after it approved it.
+    const again = session.approvals ? setTimeout(refresh, 4000) : 0;
+    return () => clearTimeout(again);
   });
 
   const rows = $derived(
-    agents.filter((d) => (d.name === AGENT_NAME || d.name === PHONE_AGENT_NAME) && /^0x[0-9a-f]{40}$/i.test(d.address) && !ZERO.test(d.address.toLowerCase()))
+    (agents ?? []).filter((d) => (d.name === AGENT_NAME || d.name === PHONE_AGENT_NAME) && /^0x[0-9a-f]{40}$/i.test(d.address) && !ZERO.test(d.address.toLowerCase()))
   );
   const mine = (d: ExtraAgent) => d.address.toLowerCase() === session.agent?.address;
   const own = $derived(rows.find(mine));
@@ -58,7 +64,7 @@
 <div class="devices" data-testid="devices-list">
   <h4 data-tone="access">Devices</h4>
   {#if error}<p class="sell" data-testid="devices-error">{error}</p>{/if}
-  {#if !rows.length && !error}<p class="dim" data-testid="devices-empty">No devices from this app are approved for this account.</p>{/if}
+  {#if !rows.length && !error}<p class="dim" data-testid="devices-empty">{agents ? 'No devices from this app are approved for this account.' : 'Loading devices…'}</p>{/if}
   <ul>
     {#each rows as d (d.address)}
       {@const days = daysLeft(d)}

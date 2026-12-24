@@ -34,7 +34,7 @@ async function pollRate(user: string) {
 function resetAccount() {
   Object.assign(inventory, {
     positions: [], balances: [], dexStates: [], broken: [], accountValue: 0, pmRatio: 0,
-    borrowRatio: 0, abstraction: '', rate: null, loaded: false, spotLoaded: false, unnamedAgent: null
+    borrowRatio: 0, abstraction: '', rate: null, loaded: false, spotLoaded: false
   });
   resetOrders();
   Object.assign(funding, { list: [], ready: false });
@@ -81,8 +81,6 @@ function userFeeds(user: string, pm: boolean) {
     socket.subscribe({ type: 'webData3', user }, safe('webData3', (d) => {
       if (String(d.userState?.user ?? user).toLowerCase() !== user.toLowerCase()) return;
       inventory.abstraction = String(d.userState?.abstraction ?? 'default');
-      const a = d.userState?.agentAddress;
-      inventory.unnamedAgent = typeof a === 'string' ? { address: a.toLowerCase(), validUntil: Number(d.userState.agentValidUntil) || null } : null;
     })),
     socket.subscribe({ type: 'orderUpdates', user }, safe('orderUpdates', (d) => (applyOrderUpdates(d), proved(prove(d)), fresh.ask()))),
     socket.subscribe({ type: 'userFills', user, aggregateByTime: false }, safe('userFills', (d) => {

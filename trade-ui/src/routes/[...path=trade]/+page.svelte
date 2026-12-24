@@ -608,7 +608,7 @@
   .trade-section { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; }
   .trade-section.minimized { flex: 1; }
   .minimized .side-tabs { z-index: 6; flex: 1; min-height: 0; border-bottom: 0; }
-  .trade-body { min-height: 0; overflow: auto; }
+  .trade-body { min-height: 0; overflow: auto; scroll-padding-bottom: calc(max(32px, var(--fs) * 2.4) + 20px); }
   .trade-body[hidden], .summary-body[hidden], .account-summary[hidden] { display: none; }
   .account-summary { flex: 1 1 0; min-height: min(140px, 50%); display: flex; flex-direction: column; border-top: 1px solid var(--line); }
   .account-summary.minimized { flex: none; min-height: 34px; }

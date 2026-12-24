@@ -1,7 +1,7 @@
 import { net } from '$lib/transport/network';
 
 // Hyperliquid's picker lists spot pairs by base token ID. Snapshot from
-// https://app.hyperliquid.xyz/assets/HIP4DisclaimerModal-BKFPUlNW.js
+// https://app.hyperliquid.xyz/assets/HIP4DisclaimerModal-B5N1oQcg.js
 const tokenIds = new Set(net.isMainnet ? [
   '0xc1fb593aeffbeb02f85e0308e9956a90', '0xbaf265ef389da684513d98d68edf4eae',
   '0xbb03842e1f71ed27ed8fa012b29affd4', '0xfcf28885456bf7e7cbe5b7a25407c5bc',
@@ -35,7 +35,8 @@ const tokenIds = new Set(net.isMainnet ? [
   '0x2c4a311a3e3ecbb71bb802ab3571144e', '0xb91b6d60d85d9c7d85d2d0d96898612b',
   '0x06cc89c2b3ef95ed5ea0eb680b63e056', '0xb1cbb325020d0ee18163f19cd7495105',
   '0x0cbd6f054ea7f520aa2a7de9d4d68814', '0x61c8a247686d0e6e2589b0b3d8a54055',
-  '0x112d84b7a42e962197fac264c83a982c',
+  '0x112d84b7a42e962197fac264c83a982c', '0x1247a62c5c066fe47b0ee8db7b1b9136',
+  '0x1a0d7ef3946be2742b75133328c06eb1', '0xba91b8fcaf3f411aaa2ccd4f96cbad18',
 ] : [
   '0xc4bf3f870c0e9465323c0b6ed28096c2', '0xd986b6fd648918a55dafc525b79f9095',
   '0x3a66f36f388dd3b7f04bcf55855482a2', '0x7317beb7cceed72ef0b346074cc8e7ab',

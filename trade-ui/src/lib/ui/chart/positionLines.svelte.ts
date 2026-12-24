@@ -7,7 +7,7 @@ import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svel
 import { market } from '$lib/market/market.svelte';
 import { meta, quoteOf } from '$lib/market/meta.svelte';
 import { cancelOpenOrder, chaseOwning } from '$lib/orders/chase.svelte';
-import { addPositionExit, closePosition, moveOrder, moveRefusal, positionExitForDrag } from '$lib/orders/execute';
+import { addPositionExit, closePosition, moveOrder, moveRefusal, plainTrigger, positionExitForDrag } from '$lib/orders/execute';
 import { closing } from '$lib/orders/ticket.svelte';
 import { editable, editOrder } from '$lib/ui/order/EditOrderModal.svelte';
 import { session, viewAddress } from '$lib/session/session.svelte';
@@ -534,9 +534,13 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     if (o && !o.isTrigger && !(o.sz > 0)) return toast.error('order already filled: not moved'), release();
     h.sent = true;
     show();
+    const plain = o ? '' : plainTrigger(h.coin);
     (o ? moveOrder(o, h.px) : addPositionExit(h.coin, h.px))
       .catch((err) => (toast.error(err?.message || 'failed'), false))
-      .then((ok) => (ok ? setTimeout(() => held === h && release(), HOLD) : held === h && release()));
+      .then((ok) => {
+        if (ok && plain) toast.info(plain);
+        return ok ? setTimeout(() => held === h && release(), HOLD) : held === h && release();
+      });
   };
   /** A clicked label opens its editor: a resting limit's Edit, or the position TP/SL sheet at a reduce-only TP or SL that closes the position. */
   const edit = (o: OpenOrder) => {

@@ -122,13 +122,14 @@
     return untrack(() => watchBbo(c, (b) => (own = { coin: c, bid: b.bid, ask: b.ask, time: b.time })));
   });
   /** The box holds nothing, or the app's own price with no TP or SL set against it. */
-  const fillable = () => ticket.px === autoPx.text && !placing.busy && !(ticket.px && ticket.tpsl && (ticket.tp || ticket.sl));
-  // Filled each time the box comes into view, unless a price was typed or picked, so it never holds an old mid.
+  const fillable = () => ticket.px === autoPx.text && !(ticket.px && ticket.tpsl && (ticket.tp || ticket.sl));
+  // Filled each time the box comes into view or the side changes, unless a price was typed or picked, so it never holds an old mid nor one that crosses.
   $effect(() => {
     const a = meta.byName.get(coin);
     if (!priced || !shown) return void (seededFor = '');
-    if (own.time < due || own.coin !== coin || seededFor === coin || !a || !(own.bid > 0 && own.ask > 0)) return;
-    seededFor = coin;
+    const key = `${coin} ${ticket.isBuy}`;
+    if (own.time < due || own.coin !== coin || seededFor === key || !a || !(own.bid > 0 && own.ask > 0)) return;
+    seededFor = key;
     untrack(() => {
       if (fillable()) ticket.px = autoPx.text = String(roundPx((own.bid + own.ask) / 2, a, ticket.isBuy));
     });
@@ -275,6 +276,7 @@
 
   // Every box is cut to what Hyperliquid accepts as it is typed (signing/wire.ts); quote amounts and percentages keep 2 places.
   const typePx = (v: string) => cutPx(v, meta.byName.get(coin));
+  const ref = $derived(tryOr(() => refPx(coin), 0));
   const typeSz = (v: string) => (unit === 'coin' ? cutSz(v, szDecimals) : cutDecimals(v, 2));
   const typeAmt = (v: string) => cutDecimals(v, 2);
   const typeGain = (v: string) => cutDecimals(v, 2, true);
@@ -461,9 +463,9 @@
 
 {#snippet leg(k: Leg, label: string, short: string, aria: string, gainLabel: string, gainAria: string, placeholder: string)}
   <div class="two leg" onfocusout={() => (legs[k].text = '')}>
-    <Field {label} {short} bind:value={() => ticket[k], (v) => (ticket[k] = v)} cut={typePx} ariaLabel={aria} {placeholder} />
+    <Field {label} {short} bind:value={() => ticket[k], (v) => (ticket[k] = v)} cut={typePx} grouped near={ref} ariaLabel={aria} {placeholder} />
     <!-- The blank short label leaves the placeholder to name a box too narrow for the label. -->
-    <Field label={gainLabel} short=" " bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} ariaLabel={gainAria} placeholder={gainLabel}>
+    <Field label={gainLabel} short=" " bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} grouped={legs[k].unit === '$'} ariaLabel={gainAria} placeholder={gainLabel}>
       {#snippet suffix()}
         <Menu
           testid="panel-{k}-unit" ariaLabel="{gainLabel} unit" align="right" value={legs[k].unit} onpick={(v) => pickGainUnit(k, v)}
@@ -507,14 +509,14 @@
       </div>
     {/if}
     {#if isTrigger(kind)}
-      <Field label="Trigger Price ({quote})" short="Trigger" bind:value={ticket.trigger} cut={typePx} testid="panel-trigger" />
+      <Field label="Trigger Price ({quote})" short="Trigger" bind:value={ticket.trigger} cut={typePx} grouped near={ref} testid="panel-trigger" />
     {/if}
     {#if priced}
-      <Field label="Price ({quote})" short="Price" bind:value={() => ticket.px, (v) => { ticket.px = v; autoPx.text = ''; }} cut={typePx} testid="panel-px">
+      <Field label="Price ({quote})" short="Price" bind:value={() => ticket.px, (v) => { ticket.px = v; autoPx.text = ''; }} cut={typePx} grouped near={ref} testid="panel-px">
         {#snippet suffix()}<button class="mid" data-testid="panel-mid" onclick={setPx(midPx)}>Mid</button>{#if kind === 'limit' && ticket.tif === 'Alo'}<button class="mid" data-testid="panel-best" title="Best maker price: the {ticket.isBuy ? 'bid' : 'ask'}" onclick={setPx(best)}>Best</button>{/if}{/snippet}
       </Field>
     {/if}
-    <div class="size-field"><Field label={kind !== 'scale' ? 'Size' : 'Total size'} short={kind === 'scale' ? 'Total' : undefined} bind:value={() => sizeShown, typeSize} cut={typeSz} testid="panel-size">
+    <div class="size-field"><Field label={kind !== 'scale' ? 'Size' : 'Total size'} short={kind === 'scale' ? 'Total' : undefined} bind:value={() => sizeShown, typeSize} cut={typeSz} grouped={unit !== 'coin'} testid="panel-size">
       {#snippet suffix()}
         <Menu
           testid="panel-unit" ariaLabel="size unit" align="right" value={unit} onpick={pickUnit} dropdown
@@ -526,8 +528,8 @@
     {#if !ticket.reduceOnly && maxSz > 0 && sz > maxSz * 1.0001}<p class="warn" data-testid="panel-max">Max {fmtSz(maxSz, szDecimals)} {spot ? base : symOf(coin)}{spot ? '' : ` at ${levX}x`}</p>{/if}
 
     {#if kind === 'scale'}
-      <Field label="Start ({quote})" short="Start" bind:value={scaleFrom} cut={typePx} placeholder={defRange.from > 0 ? fmtPx(defRange.from, szDec, spot) : undefined} testid="panel-scale-start" />
-      <Field label="End ({quote})" short="End" bind:value={scaleTo} cut={typePx} placeholder={defRange.to > 0 ? fmtPx(defRange.to, szDec, spot) : undefined} testid="panel-scale-end" />
+      <Field label="Start ({quote})" short="Start" bind:value={scaleFrom} cut={typePx} grouped near={ref} placeholder={defRange.from > 0 ? fmtPx(defRange.from, szDec, spot) : undefined} testid="panel-scale-start" />
+      <Field label="End ({quote})" short="End" bind:value={scaleTo} cut={typePx} grouped near={ref} placeholder={defRange.to > 0 ? fmtPx(defRange.to, szDec, spot) : undefined} testid="panel-scale-end" />
       <div class="form">
         <div class="two scale-options">
           <Field label="Total Orders" short="Orders" bind:value={ticket.scaleCount} cut={typeCount} ariaLabel="Total orders" inputmode="numeric" />

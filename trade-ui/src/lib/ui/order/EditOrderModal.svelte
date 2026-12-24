@@ -13,12 +13,11 @@
 <script lang="ts">
   import { isTouch } from '$lib/ui/touch';
   import { untrack } from 'svelte';
-  import { filledSizeOf } from '$lib/account/fills.svelte';
   import { positionOf } from '$lib/account/inventory.svelte';
   import { asset, nameOf, symOf } from '$lib/market/meta.svelte';
   import { bbo, watchBbo } from '$lib/market/book.svelte';
   import { market } from '$lib/market/market.svelte';
-  import { minLabel, moveOrder, pastExit, quoteIn, spotGrowth, underMin } from '$lib/orders/execute';
+  import { minLabel, moveOrder, openSize, pastExit, quoteIn, spotGrowth, underMin } from '$lib/orders/execute';
   import { MIN_NOTIONAL, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
   import { fmtIn, fmtPx, fmtSz } from '$lib/util/format';
   import { toast } from '$lib/ui/toast.svelte';
@@ -48,8 +47,7 @@
   const sz = $derived(roundSz(Number(sizeText) || 0, d));
   const held = $derived(Math.abs(positionOf(coin)?.szi ?? 0));
   const no = $derived(order ? pastExit(order, px) || spotGrowth(order, px, sz) : '');
-  // The order row can trail the fill feed by a couple of seconds.
-  const left = $derived(!order ? 0 : order.origSzKnown ? Math.min(order.sz, roundSz(order.origSz - filledSizeOf(order), d)) : order.sz);
+  const left = $derived(order ? openSize(order) : 0);
   const error = $derived(
     !order ? 'The order has left the book.'
     : left < first.sz - 1e-9 || order.sz !== first.sz ? `Its size is now ${fmtSz(left, d)}: close and reopen to edit it.`
@@ -88,7 +86,7 @@
 
 <Dialog id="edit" aria-label="Edit order" sell={!isBuy} {busy} locked={false} blocked={busy ? 'Submission in progress.' : error} {close} {confirm}>
   <h3>Edit · <Coin {coin} /> <span class:buy={isBuy} class:sell={!isBuy}>{isBuy ? 'Buy' : 'Sell'}</span> <span class="dim">{first.tif}{first.reduceOnly ? ' · reduce-only' : ''}</span></h3>
-  <Field label="Price" bind:value={pxText} cut={(v) => cutPx(v, t)} testid="edit-price" placeholder="0" />
+  <Field label="Price" bind:value={pxText} cut={(v) => cutPx(v, t)} grouped near={(top.bid + top.ask) / 2 || first.limitPx} testid="edit-price" placeholder="0" />
   <Field label="Size" bind:value={sizeText} cut={(v) => cutSz(v, d)} testid="edit-size" placeholder="0">
     {#snippet suffix()}{symOf(coin)}{/snippet}
   </Field>

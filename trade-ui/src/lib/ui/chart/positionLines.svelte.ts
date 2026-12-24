@@ -2,19 +2,18 @@ import { LineStyle, type IPriceLine, type ISeriesApi, type ISeriesPrimitive, typ
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { liqDist, positionOf, type Position } from '$lib/account/inventory.svelte';
-import { filledSizeOf } from '$lib/account/fills.svelte';
 import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { market } from '$lib/market/market.svelte';
 import { meta, quoteOf } from '$lib/market/meta.svelte';
 import { cancelOpenOrder, chaseOwning } from '$lib/orders/chase.svelte';
-import { addPositionExit, closePosition, exitsOf, moveOrder, moveRefusal, plainTrigger, positionExitForDrag } from '$lib/orders/execute';
+import { addPositionExit, closePosition, exitsOf, moveOrder, moveRefusal, openSize, plainTrigger, positionExitForDrag } from '$lib/orders/execute';
 import { closing } from '$lib/orders/ticket.svelte';
 import { editable, editOrder } from '$lib/ui/order/EditOrderModal.svelte';
 import { session, viewAddress } from '$lib/session/session.svelte';
 import { ui } from '$lib/ui/state.svelte';
 import { settings } from '$lib/settings/settings.svelte';
-import { priceDecimals, roundSz, tickSize } from '$lib/signing/wire';
+import { priceDecimals, tickSize } from '$lib/signing/wire';
 import { net } from '$lib/transport/network';
 import { socket } from '$lib/transport/ws.svelte';
 import { toast } from '$lib/ui/toast.svelte';
@@ -49,8 +48,6 @@ const LOW = 100;
 const STALE = 3000;
 const USED = 'trade-ui:finger-drag';
 const chased = (o?: OpenOrder) => !!o?.cloid && !!chaseOwning(o.coin, o.side === 'B', o.cloid);
-/** An order's size less what filled: its row can trail the fill feed, and a modify at the old size would trade the filled part again. */
-const openSize = (o: OpenOrder) => (o.origSzKnown && !o.isTrigger ? Math.min(o.sz, roundSz(o.origSz - filledSizeOf(o), meta.byName.get(o.coin)?.szDecimals ?? 0)) : o.sz);
 const quiet = (l: Line) => l.kind === 'mfe' || l.kind === 'mae';
 export const signed = (v: number) => ((r) => `${r >= 0 ? '+' : ''}${fmtUsdShort(r)}`)(Math.round(v * 100) / 100 || 0);
 // lightweight-charts floors a price to the axis precision, so an averaged entry or a liquidation price is rounded first.

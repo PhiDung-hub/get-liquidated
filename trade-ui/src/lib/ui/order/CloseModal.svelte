@@ -80,7 +80,7 @@
     untrack(() => (byPct ? setPct(pct) : (pct = share())));
     // Rewriting a focused box drops its selection, so the next key would join the new number.
     const el = document.activeElement as HTMLInputElement | null;
-    if (el?.dataset.testid === (byPct ? 'close-size' : 'close-pct')) void tick().then(() => el.select());
+    if (byPct && el?.dataset.testid === 'close-size') void tick().then(() => el.select());
   });
   const setPx = (f: () => number) => (e: MouseEvent) => {
     (e.currentTarget as HTMLElement).blur();
@@ -101,7 +101,7 @@
 <Dialog id="close" aria-label="{limit ? 'Limit' : 'Market'} Close" data-kind={limit ? 'limit' : 'market'} oninput={syncPct} sell={long} {...sending}>
   <h3 data-testid="close-title">{limit ? 'Limit' : 'Market'} Close · <Coin {coin} /> <span class:buy={long} class:sell={!long}>{long ? 'long' : 'short'}</span> {fmtSz(held, d)}</h3>
   {#if limit}
-    <Field label="Price" bind:value={pxText} cut={(v) => cutPx(v, t)} testid="close-price" placeholder="0">
+    <Field label="Price" bind:value={pxText} cut={(v) => cutPx(v, t)} grouped near={p ? markOf(p) : 0} testid="close-price" placeholder="0">
       {#snippet suffix()}
         <button class="pick" data-testid="close-mid" onclick={setPx(mid)}>Mid</button>
         {#if tif === 'Alo'}<button class="pick" data-testid="close-best" title="Best maker price: the {long ? 'ask' : 'bid'}" onclick={setPx(best)}>Best</button>{/if}

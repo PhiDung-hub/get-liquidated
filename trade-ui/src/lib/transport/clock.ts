@@ -8,6 +8,8 @@ export function heard(time: unknown) {
 }
 
 const LIFE_MS = 10_000;
+/** How long to wait for the answer of an action that must not run twice: by then Hyperliquid refuses one it has not run. */
+export const LAST_ANSWER_MS = LIFE_MS + 1000;
 /**
  * When Hyperliquid refuses an action signed now; null until a message has told its time.
  * Up to a minute behind is taken for late messages, as after an outage, not for a fast computer: an expiry too early would refuse every order, a Close included.

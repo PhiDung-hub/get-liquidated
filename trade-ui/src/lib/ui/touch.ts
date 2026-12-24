@@ -1,4 +1,5 @@
 import { MediaQuery } from 'svelte/reactivity';
+import { commaPoint } from '$lib/signing/wire';
 
 /** The phone layout: up to 900px wide, or a phone held sideways, which can be wider. The stylesheets repeat this condition. */
 export const phone = new MediaQuery('(max-width: 900px), (pointer: coarse) and (max-height: 500px)');
@@ -18,6 +19,20 @@ const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'password', 't
 export const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement &&
   (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t instanceof HTMLInputElement && TEXT_INPUTS.has(t.type)));
+
+/** A wheel over a focused number box would change its value instead of scrolling. `to` takes the focus. */
+export function unwheel(e: Event, to?: HTMLElement) {
+  if (e.target !== document.activeElement || !(e.target instanceof HTMLInputElement) || e.target.type !== 'number') return;
+  if (to) to.focus();
+  else e.target.blur();
+}
+/** The ticket takes a comma as the decimal point; a number box that takes decimals in an English browser drops it, and 0,5 would become 5. Safari tells of it only by the key, an Android keyboard only by the input. */
+export function comma(e: KeyboardEvent | InputEvent) {
+  if ('key' in e ? e.key !== ',' || e.altKey || e.ctrlKey || e.metaKey : e.data !== ',') return;
+  if (!(e.target instanceof HTMLInputElement) || e.target.type !== 'number' || commaPoint() || Number.isInteger(Number(e.target.step))) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, '.');
+}
 
 /** Steps through `stops` in order and wraps; from anywhere else it goes to the nearest stop after (Shift: before) the focus. */
 function step(e: KeyboardEvent, stops: HTMLElement[], at: Element = document.activeElement ?? document.body) {

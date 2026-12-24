@@ -67,7 +67,7 @@
 
 <Dialog id="trailing" aria-label="Trailing Stop" sell={long} {...sending}>
   <h3 data-testid="trailing-title">Trailing Stop · <Coin {coin} /> <span class:buy={long} class:sell={!long}>{long ? 'long' : 'short'}</span> {fmtSz(held, d)}</h3>
-  <Field label="Retracement" bind:value={retraceText} cut={(v) => cutDecimals(v, unit === 'pct' ? 2 : mark > 0 ? priceDecimals(mark, t) : maxDecimals(t))} testid="trailing-retracement" placeholder="0">
+  <Field label="Retracement" bind:value={retraceText} cut={(v) => cutDecimals(v, unit === 'pct' ? 2 : mark > 0 ? priceDecimals(mark, t) : maxDecimals(t))} grouped={unit === 'px'} testid="trailing-retracement" placeholder="0">
     {#snippet suffix()}
       <button class="pick" aria-pressed={unit === 'pct'} data-testid="trailing-unit-pct" onclick={(e) => setUnit(e, 'pct')}>%</button>
       <button class="pick" aria-pressed={unit === 'px'} data-testid="trailing-unit-px" onclick={(e) => setUnit(e, 'px')}>{quote}</button>
@@ -80,7 +80,7 @@
       {/each}
     </div>
   {/if}
-  <Field label="Activation price (optional)" short="Activation" bind:value={activationText} cut={(v) => cutPx(v, t)} testid="trailing-activation" placeholder="At once" />
+  <Field label="Activation price (optional)" short="Activation" bind:value={activationText} cut={(v) => cutPx(v, t)} grouped near={mark} testid="trailing-activation" placeholder="At once" />
   <div class="chips">
     {#each [25, 50, 75, 100] as v (v)}
       <button aria-pressed={pct === v} data-testid="trailing-size-{v}" onclick={(e) => ((e.currentTarget as HTMLElement).blur(), (pct = v))}>{v}%</button>

@@ -446,7 +446,7 @@
   $effect(() => {
     if (m?.kind !== 'editOrder' || editing) return;
     // A moved order can leave the feed under its old id before its own answer.
-    if (!moving.has(m.oid)) enter.held = true;
+    if (moving.get(m.oid)?.late !== false) enter.held = true;
     ui.overlay = null;
   });
   const tabContext = $derived(market.ctx ?? meta.ctxs.get(market.coin));

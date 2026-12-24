@@ -6,11 +6,11 @@
   import { THEMES } from '$lib/settings/themes';
   import { market } from '$lib/market/market.svelte';
   import { meta, symOf } from '$lib/market/meta.svelte';
-  import { cutDecimals, cutSz } from '$lib/signing/wire';
+  import { cutDecimals, cutSz, grouping } from '$lib/signing/wire';
   import { ui, type SettingsTab } from '$lib/ui/state.svelte';
   import { session } from '$lib/session/session.svelte';
   import Integrations from '$lib/ui/Integrations.svelte';
-  import { tabNavigation } from '$lib/ui/touch';
+  import { comma, tabNavigation, unwheel } from '$lib/ui/touch';
 
   const bound = (path: string, k = 1) => { const [lo, hi] = RANGES[path]; return { min: lo * k, max: hi === Infinity ? undefined : hi * k }; };
   const TABS: { id: SettingsTab; label: string }[] = [
@@ -141,7 +141,12 @@
   // A box with no digit yet holds NaN, which the change check refuses and replaces with the previous size.
   const sizeOf = (s: string) => (/\d/.test(s) ? Number(s) : NaN);
   const sizeShown = (t: HotkeyType) => ((s, v) => (s !== undefined && Object.is(sizeOf(s), v) ? s : v))(sizeText[t], settings.hotkeySizes[t].value);
-  const typeSize = (t: HotkeyType, el: HTMLInputElement) => (settings.hotkeySizes[t].value = sizeOf((el.value = sizeText[t] = typeHotkeySize(t, el.value))));
+  const groups: Partial<Record<HotkeyType, ReturnType<typeof grouping>>> = {};
+  function typeSize(t: HotkeyType, el: HTMLInputElement) {
+    const cut = (v: string) => typeHotkeySize(t, v);
+    el.value = sizeText[t] = settings.hotkeySizes[t].unit === 'usd' ? (groups[t] ??= grouping())(sizeText[t] ?? '', el.value, cut) : cut(el.value);
+    settings.hotkeySizes[t].value = sizeOf(el.value);
+  }
   const modeOf = (t: HotkeyType) => {
     const s = settings.hotkeySizes[t];
     return s.unit === 'pct' ? `pct-${s.basis}` : s.unit === 'coin' ? `coin:${s.coin}` : s.unit;
@@ -170,22 +175,13 @@
     resetSettings();
     msg = 'defaults restored';
   }
-  /** The wheel over a focused number box would change the value instead of scrolling. */
-  const unwheel = (e: Event) => { if (e.target === document.activeElement && e.target instanceof HTMLInputElement && e.target.type === 'number') e.target.blur(); };
-  /** The ticket takes a comma as the decimal point; a number box in an English browser drops it, and 0,5 would become 5. Safari tells of it only by the key, an Android keyboard only by the input. */
-  function comma(e: KeyboardEvent | InputEvent) {
-    if ('key' in e ? e.key !== ',' || e.altKey || e.ctrlKey || e.metaKey : e.data !== ',') return;
-    if (!(e.target instanceof HTMLInputElement) || e.target.type !== 'number' || (1.5).toLocaleString().includes(',')) return;
-    e.preventDefault();
-    document.execCommand('insertText', false, '.');
-  }
   // Later, as here Svelte still reads the values from before a box reverted.
   onDestroy(() => (clearTimeout(resetTimer), stopCapture(), queueMicrotask(persist)));
 </script>
 
 <div class="scrim" role="presentation" onclick={() => (ui.overlay = null)}></div>
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<div class="settings" role="dialog" tabindex="-1" aria-label="Settings" data-testid="settings" onclick={(e) => e.detail && e.target instanceof HTMLButtonElement && e.target.blur()} onwheelcapture={unwheel} onkeydown={comma} onbeforeinput={comma}>
+<div class="settings" role="dialog" tabindex="-1" aria-label="Settings" data-testid="settings" onclick={(e) => e.detail && e.target instanceof HTMLButtonElement && e.target.blur()} onwheelcapture={(e) => unwheel(e)} onkeydown={comma} onbeforeinput={comma}>
   <header>
     <h3>Settings</h3>
     {#if ui.settingsTab !== 'data'}<button class:sure={resetting} data-testid="settings-reset" onclick={reset}>{resetting ? 'Reset all?' : 'Reset all'}</button>{/if}
@@ -223,7 +219,7 @@
           <div class="hk">
             <span class="keys">{keyPair(['sizeDown', 'sizeUp']).join(' / ')}</span>
             <span>Panel step</span>
-            <input type="number" {...bound('sizeStep', 100)} aria-label="Panel size step %" bind:value={() => pct(settings.sizeStep), (v) => (settings.sizeStep = share(v))} />
+            <input type="number" {...bound('sizeStep', 100)} step="any" aria-label="Panel size step %" bind:value={() => pct(settings.sizeStep), (v) => (settings.sizeStep = share(v))} />
             <span class="dim">%</span>
           </div>
         </section>
@@ -258,7 +254,7 @@
           <label>Min gap between modifies <span class="u"><input type="number" {...bound('chase.throttleMs')} step="100" bind:value={settings.chase.throttleMs} /><i>ms</i></span></label>
         </section>
         <section>
-          <h4>Close (Shift+C)</h4>
+          <h4>Close ({keysOf('closeLimit')})</h4>
           <label>Mode <select bind:value={settings.closeMode}><option value="limit">limit at best</option><option value="chase">chase</option></select></label>
         </section>
         <section>
@@ -291,7 +287,7 @@
     <div class="cols" onchange={onEdit}>
       <section>
         <h4>Arming</h4>
-        <label>Disarm after idle min <input type="number" {...bound('idleMin')} bind:value={settings.idleMin} /></label>
+        <label>Disarm after idle min <input type="number" {...bound('idleMin')} step="any" bind:value={settings.idleMin} /></label>
       </section>
     </div>
     <section class="io">

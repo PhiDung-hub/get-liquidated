@@ -1,12 +1,13 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
+  import { grouping } from '$lib/signing/wire';
 
-  let { label, short, value = $bindable(), testid, ariaLabel, placeholder, readonly = false, inputmode = 'decimal', cut = (t: string) => t, suffix }: {
+  let { label, short, value = $bindable(), testid, ariaLabel, placeholder, readonly = false, inputmode = 'decimal', cut = (t: string) => t, grouped = false, near = 0, suffix }: {
     label: string; short?: string; value: string; testid?: string; ariaLabel?: string; placeholder?: string; inputmode?: 'decimal' | 'numeric'; suffix?: Snippet;
   } & (
-    | { readonly: true; cut?: never }
+    | { readonly: true; cut?: never; grouped?: never; near?: never }
     /** What an editable box may hold, applied as each key lands: Hyperliquid's precision (see signing/wire.ts), never free text. */
-    | { readonly?: false; cut: (typed: string) => string }
+    | { readonly?: false; cut: (typed: string) => string; /** A typed 12,500 is 12500; `near` is the market's price, for a price box. */ grouped?: boolean; near?: number }
   ) = $props();
 
   // A number still being typed ("-", "." or "1.") stays on screen while it reads as the value the parent kept; anything else the parent changed replaces it.
@@ -23,10 +24,12 @@
       if (input && document.activeElement === input) void tick().then(() => input?.select());
     });
   });
+  const group = grouping();
   function typed(e: Event & { currentTarget: HTMLInputElement }) {
     const el = e.currentTarget;
-    const caret = cut(el.value.slice(0, el.selectionStart ?? el.value.length)).length;
-    const t = cut(el.value);
+    const plain = cut(el.value);
+    const t = grouped ? group(text, el.value, cut, near) : plain;
+    const caret = t === plain ? cut(el.value.slice(0, el.selectionStart ?? el.value.length)).length : t.length;
     value = t;
     text = same(t, value) ? t : value;
     if (el.value === text) return;

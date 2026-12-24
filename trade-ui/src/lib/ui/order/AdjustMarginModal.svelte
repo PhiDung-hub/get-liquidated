@@ -1,13 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { positionOf } from '$lib/account/inventory.svelte';
+  import { inventory, positionOf } from '$lib/account/inventory.svelte';
   import { assetData } from '$lib/account/assetData.svelte';
   import { asset, dexOf, maintenance, quoteOf } from '$lib/market/meta.svelte';
   import { market } from '$lib/market/market.svelte';
   import { socket } from '$lib/transport/ws.svelte';
   import { viewAddress } from '$lib/session/session.svelte';
   import { adjustMargin } from '$lib/orders/execute';
-  import { cutDecimals } from '$lib/signing/wire';
+  import { cutDecimals, grouping } from '$lib/signing/wire';
   import { fmtPx, fmtUsd } from '$lib/util/format';
   import { closer, enter } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
@@ -37,9 +37,24 @@
     return socket.subscribe({ type: 'activeAssetData', user, coin }, (d) => void (Array.isArray(d?.availableToTrade) && (own = d.availableToTrade.map(Number))));
   });
 
+  const group = grouping();
+  const cut = (t: string) => cutDecimals(t, 2);
+  function typed(e: Event & { currentTarget: HTMLInputElement }) {
+    const el = e.currentTarget;
+    const plain = cut(el.value), at = cut(el.value.slice(0, el.selectionStart ?? el.value.length)).length;
+    amount = group(text, el.value, cut);
+    all = false;
+    if (el.value === amount) return;
+    el.value = amount;
+    const caret = amount === plain ? at : amount.length;
+    el.setSelectionRange(caret, caret);
+  }
   const cents = (x: number) => Math.max(0, Math.floor(x * 100 + 1e-6) / 100);
   const side = $derived(p && p.szi > 0 ? 0 : 1);
-  const avail = $derived(coin === assetData.coin ? assetData.availableToTrade[side] : (own?.[side] ?? null));
+  // On a standard account a transfer must also leave its dex 10% of the value of its positions, which `withdrawable` counts and Available does not.
+  const room = $derived(['default', 'disabled'].includes(inventory.abstraction) ? (inventory.dexStates.find((s) => s.dex === dexOf(coin))?.withdrawable ?? Infinity) : Infinity);
+  const free = $derived(coin === assetData.coin ? assetData.availableToTrade[side] : (own?.[side] ?? null));
+  const avail = $derived(free === null ? null : Math.min(free, room));
   // HL's transfer requirement: the position keeps max(initial margin, 10% of its value).
   const keep = $derived(p ? Math.max(p.positionValue / p.leverage.value, 0.1 * p.positionValue) : 0);
   const max = $derived(tab === 'add' ? (avail === null ? null : cents(avail)) : cents((p?.marginUsed ?? 0) - keep));
@@ -92,7 +107,7 @@
   </div>
   {#if strict}<p class="dim" data-testid="margin-strict-note">{STRICT}</p>{/if}
   <label class="ui-field box">
-    <input inputmode="decimal" autocomplete="off" placeholder="Amount" aria-label="amount" data-testid="margin-amount" value={text} onfocus={() => all && ((amount = text), (all = false))} oninput={(e) => ((all = false), (e.currentTarget.value = amount = cutDecimals(e.currentTarget.value, 6)))} />
+    <input inputmode="decimal" autocomplete="off" placeholder="Amount" aria-label="amount" data-testid="margin-amount" value={text} onfocus={() => all && ((amount = text), (all = false))} oninput={typed} />
     <span class="dim">USDC</span>
     <button class="max" data-testid="margin-max" disabled={max === null} onclick={(e) => (e.currentTarget.blur(), (amount = max!.toFixed(2)), (all = true))}>Max</button>
   </label>
@@ -101,7 +116,7 @@
     <div><span>Liq. price</span><span data-testid="margin-liq">{px(p?.liqPx ?? null)} → {px(liq)}</span></div>
     <div><span title="How far the mark price is from the liquidation price">Liq. distance</span><span data-testid="margin-liq-dist">{dist(p?.liqPx ?? null)} → {dist(liq)}</span></div>
     <div>
-      <span title={tab === 'add' ? 'Available to trade on this side' : 'Margin less max(value ÷ leverage, 10% of value), which HL keeps in the position'}>
+      <span title={tab === 'add' ? 'What is free to move into this position' : 'Margin less max(value ÷ leverage, 10% of value), which HL keeps in the position'}>
         Max {tab === 'add' ? 'to add' : 'to remove'}
       </span>
       <span data-testid="margin-max-value">{max === null ? '—' : fmtUsd(max)}</span>

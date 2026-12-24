@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { settings, persist } from '$lib/settings/settings.svelte';
   import { ui } from '../state.svelte';
-  import { tabNavigation } from '../touch';
+  import { comma, tabNavigation, unwheel } from '../touch';
   import { css } from './theme.svelte';
   import { DEFS, bandStyle, defaults, fillStyle, inputsText, plotStyle, validInput, type Input, type PlotStyle, type Study } from '$lib/market/studies';
 
@@ -22,6 +22,8 @@
   const six = (c: string) => c.slice(0, 7).toLowerCase();
   const theme = { buy: css('--buy'), sell: css('--sell') };
 
+  // Each number box keeps what is typed, an unfinished "2." or a refused value too, until the fields are drawn again.
+  let typed = $state<Record<string, number | null>>({});
   function setInput(i: Input, raw: string) {
     const v = i.kind === 'enum' ? raw : raw.trim() === '' ? NaN : Number(raw);
     if (!validInput(i, v)) return void (errors[i.id] = i.kind === 'int' ? `A whole number from ${i.min} to ${i.max}` : `A number from ${i.min} to ${i.max}`);
@@ -44,24 +46,26 @@
     ui.overlay = null;
   }
   // A refused value never reaches s.inputs, so a tab switch, which redraws the fields from it, drops the refusal too.
-  const show = (t: typeof tab) => ((tab = t), (errors = {}));
+  const show = (t: typeof tab) => ((tab = t), (errors = {}), (typed = {}));
   function reset() {
     s.inputs = defaults(def);
     delete s.plots;
     delete s.bands;
     delete s.fill;
     errors = {};
+    typed = {};
   }
   function onKey(e: KeyboardEvent) {
+    comma(e);
     if (e.key === 'Escape') {
       e.stopPropagation();
       close(false);
-    } else if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && !Object.keys(errors).length) close(true);
+    } else if (e.key === 'Enter' && (e.target === box || (e.target as HTMLElement).tagName === 'INPUT') && !Object.keys(errors).length) close(true);
   }
 </script>
 
 <div class="scrim" role="presentation" onclick={() => close(false)}></div>
-<div class="dialog" role="dialog" aria-modal="true" aria-label="{def.type} settings" data-testid="study-dialog" data-id={id} tabindex="-1" bind:this={box} onkeydown={onKey}>
+<div class="dialog" role="dialog" aria-modal="true" aria-label="{def.type} settings" data-testid="study-dialog" data-id={id} tabindex="-1" bind:this={box} onkeydown={onKey} onbeforeinput={comma} onwheelcapture={(e) => unwheel(e, box)}>
   <header>
     <h2>{def.type}</h2>
     <button class="x" aria-label="Cancel" data-testid="study-x" onclick={() => close(false)}>✕</button>
@@ -80,7 +84,7 @@
               {#each i.options ?? [] as o (o)}<option value={o}>{o}</option>{/each}
             </select>
           {:else}
-            <input type="number" inputmode={i.kind === 'int' ? 'numeric' : 'decimal'} min={i.min} max={i.max} step={i.kind === 'int' ? 1 : 'any'} data-testid="study-input-{i.id}" aria-invalid={!!errors[i.id]} value={s.inputs[i.id]} oninput={(e) => setInput(i, e.currentTarget.value)} />
+            <input type="number" inputmode={i.kind === 'int' ? 'numeric' : 'decimal'} min={i.min} max={i.max} step={i.kind === 'int' ? 1 : 'any'} data-testid="study-input-{i.id}" aria-invalid={!!errors[i.id]} bind:value={() => (i.id in typed ? typed[i.id] : (s.inputs[i.id] as number)), (v) => ((typed[i.id] = v), setInput(i, String(v ?? '')))} />
           {/if}
         </label>
         {#if errors[i.id]}<p class="err" role="alert" data-testid="study-error-{i.id}">{errors[i.id]}</p>{/if}

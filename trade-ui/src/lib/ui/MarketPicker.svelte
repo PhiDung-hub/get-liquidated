@@ -98,7 +98,8 @@
     return pool
       .filter((a) => strictMarket(a) && (compare || !starredOnly || fav(a.name) > 0) && inTab(a) && !(compare && a.name === market.coin))
       .map((a) => ({ a, w: s ? words(a) : [] }))
-      .filter((r) => !s || r.w.some((w) => w.includes(s)))
+      // The rest of a perp's name as its row shows it, by prefix only: 'usdc' anywhere in it would match them all.
+      .filter((r) => !s || r.w.some((w) => w.includes(s)) || (!r.a.spot && `${symOf(r.a.name)}-${r.a.collateral}`.toLowerCase().startsWith(s)))
       .map(({ a, w }) => ({ a, fav: fav(a.name), vol: vol(a.name), value: sort ? metricValue(a, sort) : null, exact: s && (symOf(a.name).toLowerCase() === s || w.includes(s)) ? 1 : 0 }))
       .sort((x, y) => {
         if (!sort) return y.fav - x.fav || y.exact - x.exact || y.vol - x.vol;

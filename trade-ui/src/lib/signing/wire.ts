@@ -53,6 +53,29 @@ export function cutDecimals(text: string, decimals: number, signed = false): str
   return sign + (frac === undefined ? whole : `${whole}.${frac.slice(0, Math.max(0, decimals))}`);
 }
 
+/** The browser's language writes one and a half as 1,5. */
+export const commaPoint = () => (1.5).toLocaleString().includes(',');
+/**
+ * For a box of prices or USDC: a comma typed before three digits ("12,500") groups them, though each key alone read as a decimal point. A price box
+ * takes the reading nearer the market's (`near`): 950,125 is 950.125 at 1,250 and 950125 at 70,000. Without one, it groups where the box holds no
+ * three places. Remembers what was typed since the box last changed. A coin size keeps the point, as 1,125 may mean 1.125.
+ */
+export function grouping() {
+  let [raw, last] = ['', ''];
+  return (shown: string, now: string, cut: (t: string) => string, near = 0): string => {
+    if (shown !== last || !now || !shown) raw = now;
+    else if (now.startsWith(shown)) raw += now.slice(shown.length);
+    else {
+      // After a Backspace, what was typed of the text still there.
+      while (raw && (!shown.startsWith(now) || cut(raw) !== now)) raw = raw.slice(0, -1);
+      raw ||= now;
+    }
+    const whole = raw.replaceAll(',', '');
+    const grouped = /^-?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(raw) && !commaPoint() && (near > 0 ? Number(whole) < near * Math.sqrt(1000) : cut('1.111') !== '1.111');
+    return (last = cut(grouped ? whole : now));
+  };
+}
+
 /** Typed price text cut to the tick rule: 5 significant figures and at most maxDecimals places; integers always pass. */
 export function cutPx(text: string, t: Tick | undefined): string {
   const most = t ? maxDecimals(t) : 8;

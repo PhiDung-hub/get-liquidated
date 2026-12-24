@@ -13,7 +13,7 @@ import { toast } from '$lib/ui/toast.svelte';
 import { enter, ui } from '$lib/ui/state.svelte';
 import { ticket } from '$lib/orders/ticket.svelte';
 import { isTouch, isTyping, openDialog } from '$lib/ui/touch';
-import { MODIFIER_CODES, ACTIONS, SIDE, codeOf, dropShadowed, lookup, type ActionDef, type ActionId } from './keymap';
+import { MODIFIER_CODES, ACTIONS, SIDE, bindingsFor, codeOf, keyLabel, dropShadowed, lookup, type ActionDef, type ActionId } from './keymap';
 import { armed, touch, queues, clearQueued, type Barrier, type Queued } from './armed.svelte';
 import { HANDLERS, SIZED, scaleFromTicket } from './actions';
 import { settings } from '$lib/settings/settings.svelte';
@@ -112,7 +112,10 @@ function blocked(a: ActionDef): string | null {
   if (a.gate === 'A') return null;
   if (ui.overlay) return 'close the overlay first';
   if (menus.open) return 'close the menu first';
-  if (a.gate === 'X' && !armed.on) return `disarmed — press \` to arm (${a.label})`;
+  if (a.gate === 'X' && !armed.on) {
+    const keys = bindingsFor('arm').map(keyLabel).join(' / ');
+    return `disarmed — ${keys ? `press ${keys} to arm` : 'set an Arm key in Settings › Hotkeys'} (${a.label})`;
+  }
   if (a.gate === 'X' && Date.now() - market.switchedAt < SWITCH_GUARD_MS) return 'market just switched';
   if (a.gate === 'X' && Date.now() - bbo.seen > STALE_BBO_MS) return 'book is stale (>3s)';
   return null;

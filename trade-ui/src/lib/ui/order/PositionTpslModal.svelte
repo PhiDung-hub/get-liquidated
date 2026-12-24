@@ -204,7 +204,7 @@
       <div class="unit"><h4 class:buy={kind === 'TP'} class:sell={kind === 'SL'}>{kind === 'TP' ? 'Take Profit' : 'Stop Loss'}</h4>
         <Menu ariaLabel={`${kind} input mode`} testid={`position-${kind.toLowerCase()}-unit`} value={units[kind]} options={inputModes} onpick={(value) => changeUnit(kind, value as Unit)} />
       </div>
-      <Field label={units[kind] === 'price' ? 'Trigger price' : units[kind] === 'percent' ? 'Return on margin' : kind === 'TP' ? 'Profit' : 'Loss'} short={units[kind] === 'price' ? 'Price' : units[kind] === 'percent' ? 'ROE' : undefined} bind:value={() => kind === 'TP' ? tp : sl, (v) => { if (kind === 'TP') tp = v; else sl = v; }} cut={typed(units[kind])} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
+      <Field label={units[kind] === 'price' ? 'Trigger price' : units[kind] === 'percent' ? 'Return on margin' : kind === 'TP' ? 'Profit' : 'Loss'} short={units[kind] === 'price' ? 'Price' : units[kind] === 'percent' ? 'ROE' : undefined} bind:value={() => kind === 'TP' ? tp : sl, (v) => { if (kind === 'TP') tp = v; else sl = v; }} cut={typed(units[kind])} grouped={units[kind] !== 'percent'} near={units[kind] === 'price' ? mark : 0} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
         {#snippet suffix()}{units[kind] === 'percent' ? '%' : quote}{/snippet}
       </Field>
       {#if est}<div class="estimate" data-testid={`position-${kind.toLowerCase()}-estimate`}>

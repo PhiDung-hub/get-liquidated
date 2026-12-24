@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { cutDecimals } from '$lib/signing/wire';
 
   let { pct = $bindable(), onpct, id = 'panel' }: { pct: number; onpct: (v: number) => void; id?: string } = $props();
@@ -7,6 +7,14 @@
   const DOTS = [0, 25, 50, 75, 100];
   const KEYS: Record<string, number> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10, Home: -100, End: 100 };
   let track = $state<HTMLDivElement>();
+  let input: HTMLInputElement;
+  let shown = untrack(() => pct);
+  // Selected, so the next key replaces a percent the account changed instead of joining it.
+  $effect(() => {
+    if (pct === shown) return;
+    shown = pct;
+    if (document.activeElement === input) void tick().then(() => input.select());
+  });
   let press = $state.raw<PointerEvent | null>(null);
   let dragging = false;
   let rect: DOMRect;
@@ -15,7 +23,7 @@
   function set(v: number, exact = false) {
     const next = Math.min(100, Math.max(0, Math.round(v)));
     if (next === pct && !exact) return;
-    pct = next;
+    pct = shown = next;
     onpct(next);
   }
 
@@ -76,7 +84,8 @@
     if (n > 100) return void (el.value = String(pct));
     const point = t.includes('.');
     el.value = point ? t : t && String(n);
-    set(n);
+    // Applied again when it equals the percent shown, so the box counts as typed; an emptied box keeps a size of under 1%.
+    set(n, !!t);
     // A changed percent re-renders the box without the point.
     if (point) void tick().then(() => (el.value = t));
   }
@@ -107,7 +116,7 @@
     <span class="knob" style:left="{pct}%"></span>
   </div>
   <label class="ui-field pct">
-    <input data-testid="{id}-pct" inputmode="numeric" autocomplete="off" aria-label="Size percent box" value={pct} oninput={typed} onchange={(e) => (e.currentTarget.value = String(pct))} />
+    <input bind:this={input} data-testid="{id}-pct" inputmode="numeric" autocomplete="off" aria-label="Size percent box" value={pct} oninput={typed} onchange={(e) => (e.currentTarget.value = String(pct))} />
     <span>%</span>
   </label>
 </div>

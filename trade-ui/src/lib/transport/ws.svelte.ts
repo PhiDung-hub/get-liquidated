@@ -19,7 +19,7 @@ export class TransportError extends Error {
 export const DROPPED = 'connection dropped before Hyperliquid answered';
 /** For a fetch whose only signal is AbortSignal.timeout: Safari calls its end AbortError. */
 export const timedOut = (e: unknown) => ['TimeoutError', 'AbortError'].includes((e as Error)?.name);
-const noAnswer = (ms: number) => `no answer from Hyperliquid in ${ms / 1000} s`;
+export const noAnswer = (ms: number) => `no answer from Hyperliquid in ${ms / 1000} s`;
 
 const MAX_IN_FLIGHT = 90;
 const RECONNECT_MIN_MS = 2000;

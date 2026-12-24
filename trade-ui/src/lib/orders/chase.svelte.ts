@@ -2,6 +2,7 @@ import { batchModifyAction, cancelByCloidAction, orderWire } from '$lib/exchange
 import { ExchangeError, sendAction, statusError, unproven, type Signer, type Status } from '$lib/exchange/send';
 import { applyOrderUpdate, applyStatuses, entryOf, ledger, markOwnCancel, newCloid, unsettled, waitAck } from '$lib/exchange/ledger.svelte';
 import { signer, viewAddress } from '$lib/session/session.svelte';
+import { expired, expiry } from '$lib/transport/clock';
 import { orderInfo } from '$lib/transport/info';
 import { socket } from '$lib/transport/ws.svelte';
 import { asset, nameOf, quoteOf } from '$lib/market/meta.svelte';
@@ -36,7 +37,7 @@ export interface Chase {
 }
 type Book = { bid: number; ask: number };
 type OrderState = { status: string; sz: number; origSz: number; px: number; oid: number };
-/** `net` is the socket's reconnect count when the order was last read; `reading` while `op` is that read, which changes no order. */
+/** `net` is the socket's reconnect count when the order was last read; `reading` while `op` only reads the order. */
 type Runtime = { offs: (() => void)[]; op: Promise<unknown> | null; reading?: boolean; lastModify: number; last: Book; net: number; timer?: ReturnType<typeof setTimeout> };
 
 export const chases = $state({ list: [] as Chase[] });
@@ -253,18 +254,19 @@ async function modify(c: Chase, rt: Runtime, px: number) {
   if (why) return void stopChase(c.id, why);
   const wire = orderWire({ asset: asset(c.coin).index, isBuy: c.isBuy, px, sz, reduceOnly: c.reduceOnly, type: { tif: 'Alo' }, cloid: c.cloid });
   const done = grow(c.coin, c.isBuy, { cloid: c.cloid, oid: c.oids.at(-1), px: c.px, sz }, px, sz);
+  const until = expiry();
   try {
     const [st] = await sendAction(s, batchModifyAction([{ oid: c.cloid, order: wire }]));
     if (typeof st === 'object' && 'resting' in st) return void (done(st.resting.oid), reprove(), adopt(c, { px, origSz: sz, oid: st.resting.oid }), excess(c) && (rt.lastModify = 0));
     if (typeof st === 'object' && 'filled' in st) return void (done(st.filled.oid), reprove(), stopChase(c.id, 'filled'));
     const err = statusError(st);
     if (err) done(false);
-    await (err ? resync(c, rt, err) : unsure(c));
+    await (err ? resync(c, rt, err) : unsure(c, rt, until));
   } catch (e) {
     const refused = e instanceof ExchangeError && e.layer === 'status';
     if (refused) done(false);
     if (refused && (e as ExchangeError).possibleSigFault) return void stopChase(c.id, failure(e));
-    await (refused ? resync(c, rt, (e as Error).message) : unsure(c));
+    await (refused ? resync(c, rt, (e as Error).message) : unsure(c, rt, until));
   }
 }
 
@@ -280,10 +282,25 @@ async function resync(c: Chase, rt: Runtime, why: string) {
   if (c.state === 'chasing') await replace(c, rt, why, o.sz);
 }
 
-/** A modify that may have landed can rest under an oid orderStatus by cloid does not show, so never re-place beside it. */
-async function unsure(c: Chase) {
-  const o = await orderState(c.cloid);
-  if (o?.status === 'open') return adopt(c, o);
+/** A stop that cancels first: the cancel also ends a modify still on its way. */
+const cancelsFirst = (c: Chase) => c.abort || (c.state !== 'chasing' && (CANCELS.has(c.reason) || marketsOnStop(c, c.reason)));
+/** A modify that may have landed can rest under an oid orderStatus by cloid does not show, so never re-place beside it. While the old order is open the modify can still run: only a read begun after it expired is the last word. A cancel need not wait for these reads. */
+async function unsure(c: Chase, rt: Runtime, until: number | null) {
+  const [was, since] = [c.oids.at(-1), performance.now()];
+  const past = (ms: number) => performance.now() - since > ms;
+  rt.reading = true;
+  try {
+    for (;;) {
+      const final = cancelsFirst(c) || past(20_000) || (until === null ? past(7000) : expired(until, socket.state === 'open'));
+      const o = await orderState(c.cloid);
+      if (o?.status === 'filled') return void stopChase(c.id, 'filled');
+      if (o?.status === 'open' && (final || o.oid !== was)) return adopt(c, o);
+      if (final || (o && o.status !== 'open')) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  } finally {
+    rt.reading = false;
+  }
   c.uncertain = true;
   void stopChase(c.id, MODIFY_UNKNOWN);
 }
@@ -340,6 +357,9 @@ async function cancelOwn(c: Chase): Promise<boolean> {
   }
 }
 
+/** What a chase's orders had filled beyond what the feed shows by now. */
+const unseen = (c: Chase, olds: (OrderState | null)[]) => olds.reduce((t, o) => t + (o && o.status !== 'open' ? Math.max(0, o.origSz - o.sz - filledSizeOf({ coin: c.coin, oid: o.oid })) : 0), 0);
+
 /** Markets only what the exchange confirms is no longer resting, so a cancel that did not land never doubles the position. */
 async function marketRest(c: Chase) {
   if (c.uncertain) return void (await cancelOwn(c), toast.error(`${named(c)}: order state unconfirmed, market leg skipped`, sideOf(c.isBuy)));
@@ -353,10 +373,11 @@ async function marketRest(c: Chase) {
   // Off the chart coin the price read runs beside orderStatus; the size still comes only from orderStatus.
   const early = cleared && freshRef(c.coin, c.isBuy) === undefined ? aggressorRef(c.coin, c.isBuy) : null;
   early?.catch(() => {});
-  const o = cleared ? await chasedOrder(c) : null;
+  // Beside it the orders it replaced in the last 5 s or more: HL can report a fill that late.
+  const [o, ...olds] = cleared ? await Promise.all([chasedOrder(c), ...c.oids.slice(-12, -1).map(orderState)]) : [null];
   if (!o || o.status === 'open') return toast.error(`${named(c)}: cancel not confirmed, market leg skipped`, sideOf(c.isBuy));
   if (o.status !== 'filled' && !c.cleared) return toast.error(`${named(c)}: order was already cancelled, market leg skipped`, sideOf(c.isBuy));
-  const sz = o.status === 'filled' ? 0 : Math.min(remaining(c), o.sz);
+  const sz = o.status === 'filled' ? 0 : Math.min(lots(c, remaining(c) - unseen(c, [...olds, o])), o.sz);
   if (!(sz > 0)) return;
   const ref = await (early ?? aggressorRef(c.coin, c.isBuy));
   const d = marketDraft(c.coin, c.isBuy, sz, ref, { slippage: settings.market.slippage, reduceOnly: c.reduceOnly });

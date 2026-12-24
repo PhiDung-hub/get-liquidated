@@ -14,13 +14,14 @@
     },
     {
       cross: false, id: 'margin-isolated', label: 'Isolated',
-      text: 'Manage your risk on individual positions by restricting the amount of margin allocated to each. If the margin ratio of an isolated position reaches 100%, the position will be liquidated. Margin can be added or removed to individual positions in this mode.'
+      text: 'Manage your risk on individual positions by restricting the amount of margin allocated to each. If the margin ratio of an isolated position reaches 100%, the position will be liquidated.'
     }
   ];
 
   const coin = market.coin;
   const a = asset(coin);
   const locked = isolatedOnly(a);
+  const strict = a.marginMode === 'strictIsolated';
   let cross = $state(!locked);
   let busy = $state(false);
   // A mode switch resends the current leverage, so it waits for the real value instead of a default.
@@ -59,8 +60,8 @@
   <h3><Coin {coin} quote={dexOf(coin) ? quoteOf(coin) : 'USD'} /> Margin Mode</h3>
   {#each MODES as m (m.id)}
     <button class="card" aria-pressed={cross === m.cross} data-testid={m.id} disabled={m.cross && locked} onclick={(e) => pick(e, m.cross)}>
-      <span class="label"><span class="check" class:on={cross === m.cross}></span>{!m.cross && a.marginMode === 'strictIsolated' ? 'Isolated (locked)' : m.label}</span>
-      <span class="dim">{m.text}</span>
+      <span class="label"><span class="check" class:on={cross === m.cross}></span>{!m.cross && strict ? 'Isolated (locked)' : m.label}</span>
+      <span class="dim">{m.text}{m.cross ? '' : strict ? ' Margin can be added but not removed; it is released as the position closes.' : ' Margin can be added or removed to individual positions in this mode.'}</span>
     </button>
   {/each}
   {#if !cur}<p class="dim">Current leverage not loaded yet.</p>{:else if open}<p class="dim" data-testid="margin-open">Close your {coin} position to change its margin mode.</p>{/if}

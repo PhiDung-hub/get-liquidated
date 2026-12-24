@@ -1,17 +1,19 @@
 import { orderAction, orderWire, cancelAction, cancelByCloidAction, batchModifyAction, trailingStopAction, updateLeverageAction, updateIsolatedMarginAction, type Grouping, type Retracement, type Tif } from '$lib/exchange/actions';
-import { BATCH, UNCONFIRMED, batches, sendAction, sendCancels, ExchangeError, statusError, unproven, type Status } from '$lib/exchange/send';
+import { BATCH, UNCONFIRMED, batches, sendAction, sendCancels, ExchangeError, statusError, unproven, type Signer, type Status } from '$lib/exchange/send';
 import { applyStatuses, changed, entryOf, ledger, markError, markOwnCancel, markUnknown, newCloid, notFound, track, unsettled, waitAck, type Entry, type OrderKind } from '$lib/exchange/ledger.svelte';
 import { refreshAgentExpiry, session, signer, viewAddress } from '$lib/session/session.svelte';
 import { asset, dexOf, isSpot, kindOf, listed, meta, nameOf, quoteOf } from '$lib/market/meta.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
+import { LAST_ANSWER_MS } from '$lib/transport/clock';
 import { orderInfo } from '$lib/transport/info';
+import { noAnswer } from '$lib/transport/ws.svelte';
 import { inventory, positionOf } from '$lib/account/inventory.svelte';
 import { filledSizeOf, fillEvents, fills } from '$lib/account/fills.svelte';
 import { isTrailing, openCount, openOrders, unlisted, type OpenOrder } from '$lib/account/orders.svelte';
 import { grow, near, reprove, spotFree } from '$lib/account/spotPending';
 import { settings } from '$lib/settings/settings.svelte';
-import { MAX_OPEN, MAX_SCALE, MIN_NOTIONAL, tickSize } from '$lib/signing/wire';
+import { MAX_OPEN, MAX_SCALE, MIN_NOTIONAL, roundSz, tickSize } from '$lib/signing/wire';
 import { fmtIn, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
 import { arr, num, str } from '$lib/util/parse';
 import { ui } from '$lib/ui/state.svelte';
@@ -235,7 +237,9 @@ function got(o: Part): number {
 
 /** An order about to be cancelled: its open-order row, or what this tab sent while the feed does not list it. */
 function partOf({ oid, cloid }: { oid?: number; cloid?: string }): Part[] {
-  const row = openOrders.list.find((o) => o.oid === oid || (!!cloid && o.cloid === cloid));
+  // The feed can still list a moved order under its old oid.
+  const live = oid && liveOid(oid);
+  const row = openOrders.list.find((o) => liveOid(o.oid) === live || (!!cloid && o.cloid === cloid));
   const e = !row && cloid ? entryOf(cloid) : undefined;
   if (!e?.oid || e.reduceOnly || e.kind === 'scale') return row ? [row] : [];
   const exit = (kind: 'tp' | 'sl') => ledger.entries.find((x) => x.group === e.group && x.exit === kind)?.px;
@@ -344,12 +348,13 @@ export const BENIGN_CANCEL = /already canceled|never placed/i;
 const movedTo = new Map<number, number>();
 export function moved(was: number | undefined, now: number) {
   if (was === undefined || was === now) return;
-  // Dropping the new oid's own entry keeps the chain free of cycles.
-  movedTo.delete(now);
+  // The answer to an older move can come after the next move's, whose link stays; a link back to `was` would close a cycle.
+  movedTo.delete(was);
+  if (liveOid(now) === was) movedTo.delete(now);
   movedTo.set(was, now);
 }
-/** Moves HL has not answered yet, by the oid they replace. */
-export const moving = new Map<number, Promise<unknown>>();
+/** Moves HL has not answered yet, by the oid they replace; `quick` is over after 5 s at most, and `late` from then on. */
+export const moving = new Map<number, { done: Promise<void>; quick: Promise<void>; late: boolean }>();
 function liveOid(oid: number): number {
   while (movedTo.has(oid)) oid = movedTo.get(oid)!;
   return oid;
@@ -377,14 +382,17 @@ export async function cancelOrders(all: { coin: string; oid: number; cloid?: str
   if (missed) say(toast.error, missed);
   if (!list.length) return missed || say(toast.error, 'no orders to cancel'), { n: 0, error: missed };
   // An order still being moved has its new oid only once HL answers; the others do not wait for it.
-  const held = list.filter((o) => moving.has(o.oid));
-  const sent = [...list.filter((o) => !moving.has(o.oid)), ...held];
+  const underway = (o: { oid: number }) => moving.get(liveOid(o.oid))?.quick;
+  const tried = new Map<{ oid: number }, number>();
+  const oidNow = (o: { oid: number }) => (tried.set(o, liveOid(o.oid)), tried.get(o)!);
+  const held = list.filter(underway);
+  const sent = [...list.filter((o) => !underway(o)), ...held];
   const own = (part: typeof list, on: boolean) => markOwnCancel(part.flatMap((o) => o.cloid ?? []), on);
   const parts = everything ? [] : sent.map(partOf);
   own(sent, true);
   try {
-    const cancel = async (part: typeof list) => (part.length ? sendCancels(signer(), part, (some) => cancelAction(some.map((o) => ({ a: asset(o.coin).index, o: liveOid(o.oid) })))) : []);
-    const late = Promise.all(held.map((o) => moving.get(o.oid))).then(() => cancel(held));
+    const cancel = async (part: typeof list) => (part.length ? sendCancels(signer(), part, (some) => cancelAction(some.map((o) => ({ a: asset(o.coin).index, o: oidNow(o) })))) : []);
+    const late = Promise.all(held.map(underway)).then(() => cancel(held));
     const statuses = (await Promise.all([cancel(sent.slice(0, sent.length - held.length)), late])).flat().map(statusError);
     // Another device's chase or edit may have re-placed it a moment ago: the cloid still names the order when that oid is gone.
     const again = sent.map((_, i) => i).filter((i) => sent[i].cloid && BENIGN_CANCEL.test(statuses[i] ?? ''));
@@ -393,9 +401,18 @@ export async function cancelOrders(all: { coin: string; oid: number; cloid?: str
     second.forEach((s, k) => (statuses[again[k]] = statusError(s)));
     watchBare(parts.filter((_, i) => !statuses[i]).flat());
     own(sent.filter((_, i) => statuses[i] && !lost(statuses[i]) && !BENIGN_CANCEL.test(statuses[i])), false);
+    // Its move had run, unanswered until now or still: the order rests under an oid only that answer names. With a cloid, the refusal above says nothing rests.
+    const behind = sent.filter((o, i) => !o.cloid && BENIGN_CANCEL.test(statuses[i] ?? '') && (moving.has(tried.get(o)!) || liveOid(o.oid) !== tried.get(o)));
+    if (behind.length) toast.info(`${behind.length} order(s) still being moved: cancelled once Hyperliquid answers`);
+    const follow = async (o: (typeof sent)[number]) => {
+      await moving.get(tried.get(o)!)?.done;
+      if (liveOid(o.oid) !== tried.get(o)) await cancelOrders([o], false, everything);
+      else toast.error(`${nameOf(o.coin)} order not cancelled: its move was refused or never answered. Check Open orders and Positions`);
+    };
+    for (const o of behind) sweep.late++, void follow(o).finally(() => sweep.late--);
     const answers = statuses.filter(Boolean) as string[];
     const unsure = answers.filter(lost), errors = answers.filter((e) => !BENIGN_CANCEL.test(e) && !lost(e));
-    const gone = answers.length - errors.length - unsure.length, n = list.length - answers.length;
+    const gone = answers.length - errors.length - unsure.length - behind.length, n = list.length - answers.length;
     const bad = [errors.length ? `${errors.length} cancel(s) failed: ${errors[0]}` : '', unsure.length ? lostText(unsure) : ''].filter(Boolean).join(' · ');
     if (bad) say(toast.error, bad);
     if (gone) say(toast.error, `${gone} order(s) already cancelled or filled. Check Positions`);
@@ -483,10 +500,15 @@ export async function placeTrailing(coin: string, shown: number, sz: number, ret
   const had = new Set(openOrders.list.map((o) => o.oid));
   let st;
   try {
-    [st] = await sendAction(signer(), trailingStopAction(asset(coin).index, isBuy, sz, retracement, activationPx));
+    const sent = once(`trailing ${coin}`, async () => sendAction(signer(), trailingStopAction(asset(coin).index, isBuy, sz, retracement, activationPx), LAST_ANSWER_MS));
+    [st] = await soon(sent, (r) => {
+      const no = r.status === 'rejected' ? (unproven(r.reason) ? '' : failure(r.reason)) : r.value[0] === undefined ? null : statusError(r.value[0]);
+      if (no) toast.error(`${what} refused: ${readable(coin, no)}`, sideOf(isBuy));
+      else if (no === null) toast.info(`${what} placed after all`, sideOf(isBuy));
+    });
   } catch (e) {
     if (!unproven(e)) throw new Error(`${what} refused: ${readable(coin, failure(e))}`);
-    return toast.error(`${what} not confirmed (${failure(e)}): check Open orders before retrying`, sideOf(isBuy));
+    return toast.error(`${what} not confirmed (${failure(e)}): wait 10 s, then check Open orders before retrying`, sideOf(isBuy));
   }
   const err = st === undefined ? null : statusError(st);
   if (err) throw new Error(`${what} refused: ${readable(coin, err)}`);
@@ -584,15 +606,45 @@ export async function setLeverage(coin: string, isCross: boolean, leverage: numb
   }
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** When the trader is told that Hyperliquid has not answered. */
+const QUICK_MS = 5000;
+/** An action's answer. With none in 5 s it throws, and `late` gets the outcome once it comes. */
+function soon<T>(sent: Promise<T>, late: (r: PromiseSettledResult<T>) => void): Promise<T> {
+  let slow = false;
+  void Promise.allSettled([sent]).then(([r]) => slow && late(r));
+  return Promise.race([sent, sleep(QUICK_MS).then(() => { slow = true; throw new ExchangeError('transport', 'timeout', noAnswer(QUICK_MS)); })]);
+}
+
+const last = new Map<string, number>();
+/** One at a time per key, for an action that would run twice and that nothing on the account tells apart: after an unproven answer the next waits until this one can no longer run. */
+async function once<T>(what: string, send: () => Promise<T>): Promise<T> {
+  const key = `${session.master} ${what}`;
+  if ((last.get(key) ?? 0) > Date.now()) throw new Error('the one before may still land, wait 10 s');
+  last.set(key, Date.now() + LAST_ANSWER_MS);
+  try {
+    const r = await send();
+    last.delete(key);
+    return r;
+  } catch (e) {
+    if (!unproven(e)) last.delete(key);
+    throw e;
+  }
+}
+
 /** One updateIsolatedMargin; a dropped or errored post is not proof it was refused, so that toast says to check before retrying. */
 export async function adjustMargin(coin: string, isBuy: boolean, usd: number) {
   const ntli = Math.round(usd * 1e6);
   if (!ntli) throw new Error('margin amount rounds to $0');
   const what = `${coin} margin ${usd > 0 ? '+' : '−'}$${fmtNum(Math.abs(usd), 2)}`;
   try {
-    await sendAction(signer(), updateIsolatedMarginAction(asset(coin).index, isBuy, ntli));
+    const sent = once(`margin ${coin}`, async () => sendAction(signer(), updateIsolatedMarginAction(asset(coin).index, isBuy, ntli), LAST_ANSWER_MS));
+    await soon(sent, (r) => {
+      if (r.status === 'fulfilled') toast.info(`${what} went through after all`);
+      else if (!unproven(r.reason)) toast.error(`${what} failed: ${failure(r.reason)}`);
+    });
   } catch (e) {
-    toast.error(unproven(e) ? `${what} not confirmed (${failure(e)}): check Margin before retrying` : `${what} failed: ${failure(e)}`);
+    toast.error(unproven(e) ? `${what} not confirmed (${failure(e)}): wait 10 s, then check Margin before retrying` : `${what} failed: ${failure(e)}`);
     throw e;
   }
 }
@@ -654,35 +706,122 @@ export function moveRefusal(o: OpenOrder, px: number): string {
 
 /** HL runs a modify as a cancel, then a placement: refused with this, the original is gone. Any other refusal comes before the cancel. */
 const ORIGINAL_GONE = /^Error placing new order during modify:\s*/;
-/** One batchModify of a resting order to px (and sz); the outcome toasts. True when HL accepted it. */
+/** An order's size less what filled: its row can trail the fill feed, and a modify at the old size would trade the filled part again. */
+export const openSize = (o: OpenOrder) => (o.origSzKnown && !o.isTrigger ? Math.min(o.sz, roundSz(o.origSz - filledSizeOf(o), meta.byName.get(o.coin)?.szDecimals ?? 0)) : o.sz);
+
+/** One batchModify of a resting order to px (and sz); the outcome toasts, an answer after 5 s too. True when HL accepted it within those. */
 export async function moveOrder(o: OpenOrder, px: number, sz = o.sz, book?: { bid: number; ask: number }): Promise<boolean> {
   const d = movedDraft(o, px, sz, book);
-  const done = grow(o.coin, d.isBuy, { oid: o.oid, cloid: o.cloid, px: o.limitPx, sz: o.sz }, d.px, d.sz);
   const what = `${side(d.isBuy)} ${d.sz || 'position'} ${nameOf(o.coin)}`;
+  let slow = false;
+  const sent = sendMove(o, d, what, () => slow);
+  hold(o.oid, sent);
+  return soon(sent, (r) => r.status === 'fulfilled' && r.value && toast.info(`${what} moved after all`, sideOf(d.isBuy))).catch((e) => {
+    slow = true;
+    toast.error(`${what} move not confirmed: ${failure(e)}: check Open orders`, sideOf(d.isBuy));
+    return false;
+  });
+}
+
+/** Cancels of the order wait for its move, 5 s at most. */
+function hold(oid: number, sent: Promise<unknown>) {
+  // A second move of the same oid can be refused before the first is answered.
+  const done: Promise<void> = Promise.allSettled([sent, moving.get(oid)?.done]).then(() => void (moving.get(oid) === entry && moving.delete(oid)));
+  const entry = { done, quick: Promise.race([done, sleep(QUICK_MS)]).then(() => void (entry.late = true)), late: false };
+  moving.set(oid, entry);
+}
+const modifyTo = (o: OpenOrder, oid: number, d: Draft) => batchModifyAction([{ oid, order: orderWire({ ...d, asset: asset(o.coin).index, cloid: o.cloid }) }]);
+/** `parts`: the order as it was, for the TP/SL that went with it. */
+function tellGone(o: OpenOrder, sz: number, px: number, err: string, parts: Part[]) {
+  const { szDecimals } = asset(o.coin);
+  toast.sticky(`${side(o.side === 'B')} ${sz ? fmtSz(sz, szDecimals) : 'position'} ${nameOf(o.coin)} at ${fmtPx(px, szDecimals, isSpot(o.coin))} is cancelled: Hyperliquid refused the changed order (${readable(o.coin, err.replace(ORIGINAL_GONE, ''))})`);
+  watchBare(parts);
+}
+
+/** `sweep.late` keeps the signer until the answer, and until an order that filled on the way is cut. */
+async function sendMove(o: OpenOrder, d: Draft, what: string, slow: () => boolean): Promise<boolean> {
+  const done = grow(o.coin, d.isBuy, { oid: o.oid, cloid: o.cloid, px: o.limitPx, sz: o.sz }, d.px, d.sz);
   const parts = partOf(o);
+  const open = openSize(o), user = viewAddress()!;
+  sweep.late++;
   try {
-    const sent = sendAction(signer(), batchModifyAction([{ oid: o.oid, order: orderWire({ ...d, asset: asset(o.coin).index, cloid: o.cloid }) }]));
-    moving.set(o.oid, sent.catch(() => {}).finally(() => moving.delete(o.oid)));
-    const [st] = await sent;
+    const s = signer();
+    const [st] = await sendAction(s, modifyTo(o, o.oid, d), LAST_ANSWER_MS);
     const err = st === undefined ? 'no status' : statusError(st);
-    if (err && ORIGINAL_GONE.test(err)) {
-      const { szDecimals } = asset(o.coin);
-      done(false);
-      toast.sticky(`${side(d.isBuy)} ${o.sz ? fmtSz(o.sz, szDecimals) : 'position'} ${nameOf(o.coin)} at ${fmtPx(o.isTrigger ? o.triggerPx : o.limitPx, szDecimals, isSpot(o.coin))} is cancelled: Hyperliquid refused the changed order (${readable(o.coin, err.replace(ORIGINAL_GONE, ''))})`);
-      watchBare(parts);
-      return false;
-    }
+    if (err && ORIGINAL_GONE.test(err)) return done(false), tellGone(o, o.sz, o.isTrigger ? o.triggerPx : o.limitPx, err, parts), false;
     if (err) return st !== undefined && done(false), toast.error(`${what} not moved: ${readable(o.coin, err)}`, sideOf(d.isBuy)), false;
-    if (typeof st === 'object' && !('error' in st)) done('resting' in st ? st.resting.oid : st.filled.oid), reprove();
-    if (typeof st === 'object' && 'resting' in st) moved(o.oid, st.resting.oid);
+    if (typeof st !== 'object' || 'error' in st) return true;
+    const { oid } = 'resting' in st ? st.resting : st.filled;
+    done(oid);
+    reprove();
+    moved(o.oid, oid);
+    if (!o.isTrigger) sweep.late++, void cutMoved({ s, user, parts }, o, d, open, oid).catch(() => {}).finally(() => sweep.late--);
     return true;
   } catch (e) {
     const unsure = unproven(e);
-    if (!unsure) done(false);
-    else void orderInfo<any>({ type: 'orderStatus', user: viewAddress(), oid: o.oid }).then((r) => r?.status === 'order' && r.order.status === 'open' && near(Number(r.order.order.limitPx), o.limitPx) && near(Number(r.order.order.sz), o.sz) && done(false), () => {});
-    toast.error(`${what} ${unsure ? 'move not confirmed' : 'not moved'}: ${failure(e)}${unsure ? ': check Open orders' : ''}`, sideOf(d.isBuy));
+    if (unsure) void lostMove(user, o, open, done);
+    else done(false);
+    if (!unsure || !slow()) toast.error(`${what} ${unsure ? 'move not confirmed' : 'not moved'}: ${failure(e)}${unsure ? ': check Open orders' : ''}`, sideOf(d.isBuy));
     return false;
+  } finally {
+    sweep.late--;
   }
+}
+
+const statusOf = (user: string, oid: number) => orderInfo<any>({ type: 'orderStatus', user, oid }).then((r) => (r?.status === 'order' ? r.order : null), () => null);
+/** What an order had left when a move replaced it, or null after 10 s without an answer. HL moves no filled order, so 0 is none. */
+async function leftOf(user: string, oid: number): Promise<number | null> {
+  const until = Date.now() + 12_000;
+  for (const wait of [0, 500, 1500, 3000, 5000]) {
+    await sleep(wait);
+    if (Date.now() > until) break;
+    const r = await statusOf(user, oid);
+    if (r && r.status !== 'open') return Number(r.order.sz) || null;
+  }
+  return null;
+}
+const lotsOf = (coin: string, x: number) => roundSz(Math.max(0, Number(x.toFixed(8))), asset(coin).szDecimals);
+const filledOnTheWay = (o: OpenOrder, extra: number) => `${fmtSz(extra, asset(o.coin).szDecimals)} ${nameOf(o.coin)} of your ${o.side === 'B' ? 'buy' : 'sell'} filled before it moved`;
+
+/** A move whose answer was lost can still have run, and nothing names the order it made. */
+async function lostMove(user: string, o: OpenOrder, open: number, done: (oid: false) => void) {
+  const r = await statusOf(user, o.oid);
+  if (r?.status === 'open' && near(Number(r.order.limitPx), o.limitPx) && near(Number(r.order.sz), o.sz)) done(false);
+  const left = o.isTrigger ? null : await leftOf(user, o.oid);
+  const extra = left === null ? 0 : lotsOf(o.coin, open - left);
+  await moving.get(o.oid)?.done;
+  if (extra && !movedTo.has(o.oid)) toast.sticky(`${filledOnTheWay(o, extra)}: if it rests at the new price it is that much too big. Check Open orders`);
+}
+
+/** HL starts a moved order afresh at the size sent, so what of the old one filled on the way, or was not yet reported (HL can hold a fill back for some 5 s), would trade twice. `open`: its size as known when the move left. */
+async function cutMoved(by: { s: Signer; user: string; parts: Part[] }, o: OpenOrder, d: Draft, open: number, oid: number): Promise<void> {
+  const { szDecimals } = asset(o.coin);
+  const left = (await leftOf(by.user, o.oid)) ?? openSize(o);
+  const extra = lotsOf(o.coin, open - left);
+  if (!extra) return;
+  const now = lotsOf(o.coin, d.sz - filledSizeOf({ coin: o.coin, oid }));
+  const rest = lotsOf(o.coin, now - extra);
+  const told = filledOnTheWay(o, extra);
+  const over = (why: string) => void toast.sticky(`${told}: ${why}`);
+  if (!now) return over('the changed order then filled whole, that much more than you asked for. Check Positions');
+  if (replaced(oid)) return over('it was moved again meanwhile. Check its size in Open orders');
+  if (!rest || d.px * rest < MIN_NOTIONAL) {
+    if (by.parts.some((p) => p.tp || p.sl)) return over('it is that much too big, and cancelling it would cancel its TP/SL too. Check Open orders');
+    over(`the rest${rest ? `, under the ${minLabel(o.coin)} minimum,` : ''} is being cancelled`);
+    return void (await cancelOrders([{ ...o, oid }]));
+  }
+  const cut = { ...d, sz: rest };
+  const sent = sendAction(by.s, modifyTo(o, oid, cut), LAST_ANSWER_MS);
+  hold(oid, sent);
+  const st = await sent.then(([st]) => st, (e: Error) => ({ error: failure(e) }));
+  const err = st === undefined ? 'no status' : statusError(st);
+  if (err && ORIGINAL_GONE.test(err)) return tellGone(o, now, d.px, err, by.parts);
+  if (err && /cannot modify/i.test(err)) return over('it then filled, moved or was cancelled before the rest could be cut. Check Open orders and Positions');
+  if (typeof st !== 'object' || 'error' in st) return over(`the rest may not be cut (${err ?? 'no answer'}). Check Open orders and Positions`);
+  const next = 'resting' in st ? st.resting.oid : st.filled.oid;
+  moved(oid, next);
+  toast.info(`${told}: the rest is cut to ${fmtSz(rest, szDecimals)}`);
+  return cutMoved(by, { ...o, oid, sz: d.sz, origSz: d.sz, origSzKnown: true }, cut, now, next);
 }
 
 /** The reduce-only TPs or SLs of a long or short in `coin`, but for trailing stops. */
@@ -722,6 +861,7 @@ export function positionExitForDrag(coin: string, px: number) {
 export async function addPositionExit(coin: string, px: number, sz?: number): Promise<boolean> {
   const { p, long, tp, orders } = positionExitAt(coin, px);
   if (orders.length) throw new Error(`${coin} already has ${tp ? 'a TP' : 'an SL'}: drag that one`);
+  if (sz && ledger.entries.some((e) => e.kind === 'tpsl' && e.coin === coin && e.exit === (tp ? 'tp' : 'sl') && unsettled(e) && Date.now() - e.t < LAST_ANSWER_MS)) throw new Error(`the last ${coin} ${tp ? 'TP' : 'SL'} may still land: wait 10 s, then check Open orders`);
   const drafts = tpslDrafts(coin, long, sz ?? Math.abs(p.szi), tp ? px : null, tp ? null : px, settings.tpsl.slippage);
   // An unknown (dropped or 429'd post) is not an accepted exit. A sized exit stands alone; a whole-position one follows the position.
   return (await place('tpsl', coin, drafts, sz ? 'na' : 'positionTpsl')).every((e) => e.state === 'resting' || e.state === 'filled');

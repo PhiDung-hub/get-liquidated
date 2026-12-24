@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
   import { agentDays, session, connectWallet, disconnect, enableTrading, inFlight, viewAddress } from '$lib/session/session.svelte';
   import { toast } from './toast.svelte';
   import { ui } from './state.svelte';
@@ -6,6 +7,7 @@
   import AccountSwitch from './AccountSwitch.svelte';
   import Wallet, { who } from './Wallet.svelte';
 
+  const finger = new MediaQuery('(pointer: coarse)');
   const run = (f: () => Promise<void>) => (e: MouseEvent) => {
     (e.currentTarget as HTMLElement).blur();
     f().catch((err) => toast.error(err.message));
@@ -35,7 +37,7 @@
   {:else if session.master || (session.watch && !phone.current)}
     <button data-testid="devices" title="Trading keys approved for this account; link a phone (QR + PIN)" onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'link'))}>Devices</button>
   {/if}
-  {#if phone.current && (!session.master || session.linked)}
+  {#if session.linked ? phone.current : !session.master && (phone.current || finger.current)}
     <button data-testid="link-scan" aria-label="Scan link" title="Scan link: read the desktop's Link phone QR" onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'linkScan'))}>
       <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 12h10" fill="none" stroke="currentColor" stroke-width="2" /></svg>
     </button>

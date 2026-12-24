@@ -52,7 +52,29 @@ export const openDialog = () => document.querySelector('[role=dialog][aria-modal
 
 let pressed: EventTarget[] = [];
 /** Panel buttons blur themselves on click, so Tab from body starts where the last press was (its first part still on the page: a picked menu option is gone). */
-export const notePress = (e: PointerEvent) => (pressed = e.composedPath());
+export const notePress = (e: PointerEvent) => {
+  pressed = e.composedPath();
+  const r = e.target instanceof Element && e.target.closest('button')?.getBoundingClientRect();
+  // Within 1 px is on it: a button at a fractional position owns the whole pixel row it starts in.
+  beside = !!r && (e.clientX < r.left - 1 || e.clientX > r.right + 1 || e.clientY < r.top - 1 || e.clientY > r.bottom + 1);
+  keepTap(e);
+};
+let beside = false;
+/** Phones hand a button taps that landed a few px beside it: Safari its click, Chrome the press too. */
+export const pressedOn = (el: Element) => !beside && pressed.includes(el);
+
+let kept: Element | null = null;
+const keep = () => {};
+/** Safari on a phone hands a tap on anything without a click listener of its own, or on a disabled button, to a button up to 13 px away, such as another order's ✕. So what a finger touches gets one until the next press; a lasting one would shrink the reach of small buttons. */
+function keepTap(e: PointerEvent) {
+  kept?.removeEventListener('click', keep);
+  kept = null;
+  // Around Place Order the search has to see every neighbour, or it finds only that button.
+  if (e.pointerType === 'mouse' || !(e.target instanceof Element) || e.target.querySelector('[data-testid=panel-submit]')) return;
+  const off = e.target.closest(':disabled');
+  kept = off ? off.parentElement : e.target.closest('button, a, input, select, textarea, label') ? null : e.target;
+  kept?.addEventListener('click', keep);
+}
 
 /** Tab stays inside an open dialog (its fields, then its buttons) and, in the order panel, moves between its typed fields only. */
 export function tabStops(e: KeyboardEvent) {

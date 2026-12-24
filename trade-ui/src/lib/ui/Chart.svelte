@@ -52,6 +52,7 @@
   const SCALES = [['invert', 'inv', 'Invert scale', 'chartInvert'], ['percent', 'pct', 'Percent scale', 'chartPercent'], ['log', 'log', 'Log scale', 'chartLog']] as const;
   const MODES = { log: PriceScaleMode.Logarithmic, percent: PriceScaleMode.Percentage };
   let scaleMenu = $state(false);
+  $effect(() => { if (ui.overlay) scaleMenu = false; });
   const regularOr = (m: keyof typeof MODES) => { if (scale.mode !== MODES[m]) command(m); };
   const RETRY_MS = [2000, 5000, 15000, 30000];
   const keys = (id: ActionId) => bindingsFor(id).map(keyLabel).join(' / ') || 'no key';
@@ -595,13 +596,15 @@
   let away = $state(false);
   $effect(() => {
     const press = (e: PointerEvent) => {
-      resetShown = !!el?.contains(e.target as Node);
-      if (resetShown) pressedAt = chart?.timeScale().getVisibleLogicalRange() ?? null;
+      if (!el?.contains(e.target as Node)) return void (resetShown = false);
+      pressedAt = chart?.timeScale().getVisibleLogicalRange() ?? null;
+      // iOS drops a tap during which a button appears, so a finger brings up the ⟲ by moving the view.
+      if (e.pointerType === 'mouse') resetShown = true;
     };
     // A tap leaves the view where it is, so only a press that moved it ends the hold.
     const release = () => {
       const now = chart?.timeScale().getVisibleLogicalRange();
-      if (pressedAt && now && (Math.abs(now.from - pressedAt.from) > 0.5 || Math.abs(now.to - pressedAt.to) > 0.5)) held = false;
+      if (pressedAt && now && (Math.abs(now.from - pressedAt.from) > 0.5 || Math.abs(now.to - pressedAt.to) > 0.5)) [held, resetShown] = [false, true];
       pressedAt = null;
     };
     const gone = new AbortController();
@@ -1231,7 +1234,12 @@
   });
 </script>
 
-<svelte:window onkeydown={(e) => { if (focused && !ui.overlay && e.key === 'Escape') focused = false; }} onpointerdown={(e) => railMore && !(e.target as Element).closest?.('.more') && (railMore = false)} />
+<svelte:window onkeydown={(e) => { if (focused && !ui.overlay && e.key === 'Escape') focused = false; }} onpointerdown={(e) => {
+  const on = e.target as Element;
+  if (railMore && !on.closest?.('.more')) railMore = false;
+  // Safari gives a clicked button no focus, so the menu gets no focusout there.
+  if (scaleMenu && !on.closest?.('.scale-menu, [data-testid=scale-menu]')) scaleMenu = false;
+}} />
 
 {#snippet railButton(it: RailItem)}
   <button class:on={it.on} class:off={it.off} aria-disabled={it.off} data-testid={it.id} title={it.title} aria-label={it.label} onclick={(e) => (e.currentTarget.blur(), (railMore = false), it.act())}>{@render icon(it.d)}</button>

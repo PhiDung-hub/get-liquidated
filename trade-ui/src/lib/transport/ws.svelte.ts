@@ -16,6 +16,8 @@ export class TransportError extends Error {
 
 /** The socket went away under a post: nothing says whether Hyperliquid ran it. */
 export const DROPPED = 'connection dropped before Hyperliquid answered';
+/** For a fetch whose only signal is AbortSignal.timeout: Safari calls its end AbortError. */
+export const timedOut = (e: unknown) => ['TimeoutError', 'AbortError'].includes((e as Error)?.name);
 const noAnswer = (ms: number) => `no answer from Hyperliquid in ${ms / 1000} s`;
 
 const MAX_IN_FLIGHT = 90;
@@ -275,7 +277,7 @@ export class Socket {
       if (res.ok) return JSON.parse(text);
     } catch (e) {
       console.warn(`${path} failed`, e);
-      if ((e as Error).name === 'TimeoutError') throw new TransportError('timeout', noAnswer(timeoutMs));
+      if (timedOut(e)) throw new TransportError('timeout', noAnswer(timeoutMs));
       throw new TransportError('closed', e instanceof SyntaxError ? 'Hyperliquid sent an unreadable answer' : 'could not reach Hyperliquid');
     }
     // A 429 or 5xx on /exchange doesn't prove the action was refused, so it stays unknown and reconciles; any other 4xx is refused before it runs.

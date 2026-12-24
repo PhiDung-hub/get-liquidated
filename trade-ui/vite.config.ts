@@ -30,7 +30,7 @@ export default defineConfig(({ mode }) => ({
     assetsInlineLimit: (file: string) => (file.endsWith('.woff2') ? false : undefined),
     modulePreload: { resolveDependencies: (_, files) => files.slice().sort() },
     // Libraries in their own chunks, so a release does not make returning visitors download them again.
-    rollupOptions: { output: { manualChunks: (id) => /node_modules\/@?(lightweight-charts|noble|svelte|sveltejs)\//.exec(id)?.[1] } }
+    rollupOptions: { output: { manualChunks: (id) => /node_modules\/@?(lightweight-charts|noble|svelte|sveltejs|jsqr)\//.exec(id)?.[1] } }
   },
   test: { include: ['tests/**/*.test.ts'], exclude: mode === 'testnet' ? [] : ['tests/testnet/**'], testTimeout: 30_000 }
 }));

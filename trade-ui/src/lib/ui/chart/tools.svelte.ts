@@ -6,6 +6,8 @@ import { MS, barStart, type Bar, type Interval } from '$lib/market/candles';
 import { settings } from '$lib/settings/settings.svelte';
 import { codeOf } from '$lib/hotkeys/keymap';
 import { annotationChat, type Selection } from '$lib/agent/agent.svelte';
+import { menus } from '$lib/ui/order/Menu.svelte';
+import { ui } from '$lib/ui/state.svelte';
 import { isTouch, isTyping } from '$lib/ui/touch';
 import { fmtPx } from '$lib/util/format';
 import { logicalToTime, timeToLogical } from './geometry';
@@ -56,7 +58,7 @@ export function pickSelected(): Selection | null {
 
 /** Fixed editing keys, taken before the hotkey dispatcher (which ignores Ctrl) while there is something to delete, undo or redo. */
 function onKey(e: KeyboardEvent) {
-  if (isTouch() || e.repeat || e.altKey || isTyping(e.target)) return;
+  if (isTouch() || ui.overlay || menus.open || e.repeat || e.altKey || isTyping(e.target)) return;
   const mod = e.ctrlKey || e.metaKey;
   const done = mod && codeOf(e) === 'KeyZ' ? (e.shiftKey ? redoDrawing() : undoDrawing()) : !mod && (e.code === 'Delete' || e.code === 'Backspace') && deleteSelected();
   if (!done) return;

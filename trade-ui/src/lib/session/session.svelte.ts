@@ -3,7 +3,7 @@ import { clickedWallet, discoverWallets, selectedWallet, parseAccounts, remember
 import { ENDPOINTS, net, type Network } from '$lib/transport/network';
 import { inventory } from '$lib/account/inventory.svelte';
 import { info } from '$lib/transport/info';
-import { TransportError } from '$lib/transport/ws.svelte';
+import { timedOut, TransportError } from '$lib/transport/ws.svelte';
 import { load, save } from '$lib/util/storage';
 import { addressOf, hexToKey, keyToHex, newKey, parseWalletSignature, signDigest } from '$lib/signing/keys';
 import { approveAgentTypedData, type ApproveAgentAction } from '$lib/signing/userSigned';
@@ -495,7 +495,7 @@ async function agentsOn(n: Network, user: string): Promise<{ address: string }[]
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ type: 'extraAgents', user }), signal: AbortSignal.timeout(5000)
   }).catch((e) => {
-    throw new Error(e?.name === 'TimeoutError' ? 'Hyperliquid did not answer in time — tap Link to try again' : `Could not reach Hyperliquid (${e.message}) — tap Link to try again`);
+    throw new Error(timedOut(e) ? 'Hyperliquid did not answer in time — tap Link to try again' : `Could not reach Hyperliquid (${e.message}) — tap Link to try again`);
   });
   if (!res.ok) throw new Error(res.status === 429 ? 'Hyperliquid is rate limiting — wait a moment, then tap Link again' : `Hyperliquid answered ${res.status} — tap Link to try again`);
   const agents = await res.json().catch(() => null);

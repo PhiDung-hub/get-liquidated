@@ -119,7 +119,7 @@ function report(coin: string, entries: Entry[], group: string, head: string) {
     // A failed bracket exit is named, so a missing stop-loss is never hidden behind the entry's side.
     // Definite failures first, so an unknown leg's text cannot push one out of the shown reasons.
     for (const [e, p] of bad.toSorted(([a], [b]) => +(a.state === 'unknown') - +(b.state === 'unknown'))) {
-      const k = e.trigger && e.reduceOnly && entries.length > 1 ? `exit @ ${e.px}: ${p}` : p;
+      const k = e.exit && entries.length > 1 ? `${e.exit.toUpperCase()} ${e.triggerPx}: ${p}` : p;
       why.set(k, (why.get(k) ?? 0) + 1);
     }
     const reasons = [...why].slice(0, 2).map(([p, n]) => (n > 1 && why.size > 1 ? `${p} (×${n})` : p)).join(' · ') + (why.size > 2 ? ` · +${why.size - 2} more` : '');
@@ -172,7 +172,7 @@ export async function place(kind: OrderKind, coin: string, drafts: Draft[], grou
   const a = asset(coin);
   const group = newCloid();
   const specs = drafts.map((d) => ({ ...d, asset: a.index, cloid: newCloid() }));
-  track(specs.map((x) => ({ cloid: x.cloid, coin, asset: a.index, isBuy: x.isBuy, sz: x.sz, px: x.px, reduceOnly: x.reduceOnly, trigger: !isLimit(x), ioc: isLimit(x) && x.type.tif === 'Ioc', exit: x.reduceOnly && 'trigger' in x.type ? x.type.trigger.tpsl : undefined, kind, group })));
+  track(specs.map((x) => ({ cloid: x.cloid, coin, asset: a.index, isBuy: x.isBuy, sz: x.sz, px: x.px, reduceOnly: x.reduceOnly, trigger: !isLimit(x), ioc: isLimit(x) && x.type.tif === 'Ioc', exit: x.reduceOnly && 'trigger' in x.type ? x.type.trigger.tpsl : undefined, triggerPx: 'trigger' in x.type ? x.type.trigger.triggerPx : undefined, kind, group })));
   const lead = drafts[0];
   // A bracket's reduce-only legs are its exits; its entry may itself be a trigger.
   const counted = grouping === 'na' ? drafts : drafts.filter((d) => !d.reduceOnly);

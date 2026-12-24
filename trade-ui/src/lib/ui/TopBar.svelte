@@ -282,7 +282,9 @@
   .slot { position: relative; display: flex; }
   .slot:hover, .slot:focus-within { z-index: 1; }
   .unchip { display: none; position: absolute; top: -4px; right: -2px; width: 16px; height: 16px; padding: 0; line-height: 14px; text-align: center; font-size: max(8px, calc(var(--fs) * 0.75)); background: var(--panel); color: var(--dim); border: 1px solid var(--line); border-radius: var(--radius); }
-  .slot:hover .unchip, .slot:focus-within .unchip { display: block; }
+  .slot:focus-within .unchip { display: block; }
+  /* iOS spends the first tap on anything a hover brings up. */
+  @media (hover: hover) { .slot:hover .unchip { display: block; } }
   .unchip:hover { color: var(--sell); }
   .quick { background: none; color: var(--faint); padding: 4px; font-size: max(8px, calc(var(--fs) * 0.833)); margin-left: 6px; }
   .quick:hover { color: var(--warn); }

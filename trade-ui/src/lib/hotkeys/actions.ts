@@ -16,6 +16,7 @@ import { ticket, nudgeSize } from '$lib/orders/ticket.svelte';
 import { ui, openSettings } from '$lib/ui/state.svelte';
 import { inZen, setZen, toggleZenPart } from '$lib/ui/zen';
 import { chartCmd } from '$lib/ui/Chart.svelte';
+import { menus } from '$lib/ui/order/Menu.svelte';
 import { placeTicket, ticketOpen } from '$lib/ui/order/OrderPanel.svelte';
 import { cycleAccount } from '$lib/ui/AccountSwitch.svelte';
 import { escapeChart } from '$lib/ui/chart/tools.svelte';
@@ -143,8 +144,11 @@ export const HANDLERS: Record<ActionId, (held?: number) => unknown> = {
   },
   escape: () => {
     const el = document.activeElement as HTMLElement | null;
-    if (!ui.overlay && (!el || el === document.body) && !escapeChart() && inZen()) setZen(false);
-    ui.overlay = null;
+    if (menus.close) menus.close();
+    else {
+      if (!ui.overlay && (!el || el === document.body) && !escapeChart() && inZen()) setZen(false);
+      ui.overlay = null;
+    }
     el?.blur();
   },
   cancelMarket: () => {

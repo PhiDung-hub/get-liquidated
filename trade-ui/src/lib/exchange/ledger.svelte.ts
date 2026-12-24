@@ -15,7 +15,7 @@ export interface Entry {
   stale?: boolean;
   /** This tab sent a cancel for it, so a zero-fill 'canceled' is the user's own and no failure. */
   ownCancel?: boolean;
-  reduceOnly?: boolean; trigger?: boolean; ioc?: boolean; exit?: 'tp' | 'sl'; state: LedgerState; oid?: number; avgPx?: number; filledSz?: number; error?: string; t: number; movedAt?: number; proof?: number;
+  reduceOnly?: boolean; trigger?: boolean; ioc?: boolean; exit?: 'tp' | 'sl'; triggerPx?: number; state: LedgerState; oid?: number; avgPx?: number; filledSz?: number; error?: string; t: number; movedAt?: number; proof?: number;
 }
 
 export interface Move { coin: string; isBuy: boolean; cloid?: string; was?: number; oid?: number; px: number; sz: number; more: number; t: number; proof?: number }

@@ -5,6 +5,7 @@ import { takeFragment } from '$lib/session/link';
 import { market } from '$lib/market/market.svelte';
 import { extremesOn, settings } from '$lib/settings/settings.svelte';
 import { studyLabel } from '$lib/market/studies';
+import { timedOut } from '$lib/transport/ws.svelte';
 import { ACTIONS, bindingsFor, keyLabel } from '$lib/hotkeys/keymap';
 import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
@@ -104,7 +105,7 @@ async function call<T>(path: string, init?: RequestInit, bearer = token(), ms = 
   if (agent.address) headers.set('x-agent-address', agent.address);
   if (bearer) headers.set('authorization', `Bearer ${bearer}`);
   const r = await fetch(`${AGENT}/api/agent/${path}`, { ...init, headers, signal: AbortSignal.timeout(ms) }).catch((e: Error) => {
-    throw new AgentError(0, e.name === 'TimeoutError' ? `the agent did not answer in ${ms / 1000} s` : e.message);
+    throw new AgentError(0, timedOut(e) ? `the agent did not answer in ${ms / 1000} s` : e.message);
   });
   const body = await r.json().catch(() => null);
   if (!r.ok) throw new AgentError(r.status, body?.error ?? `agent answered ${r.status}`);

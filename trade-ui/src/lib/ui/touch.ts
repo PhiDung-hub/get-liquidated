@@ -56,10 +56,12 @@ let pressed: EventTarget[] = [];
 /** Panel buttons blur themselves on click, so Tab from body starts where the last press was (its first part still on the page: a picked menu option is gone). */
 export const notePress = (e: PointerEvent) => {
   const near = !!last && e.timeStamp - last.timeStamp < 350 && Math.hypot(e.clientX - last.clientX, e.clientY - last.clientY) < (e.pointerType === 'mouse' ? 10 : 40);
-  second = near && (second || !pressed.some((t) => t instanceof Element && t.matches('[data-testid=panel-submit]')));
+  const button = e.target instanceof Element && e.target.closest('button');
+  if (!near) since = e.timeStamp;
+  second = near && e.timeStamp - since < 500 && (second || !button || !pressed.includes(button));
   last = e;
   pressed = e.composedPath();
-  const r = e.target instanceof Element && e.target.closest('button')?.getBoundingClientRect();
+  const r = button && button.getBoundingClientRect();
   // Within 1 px is on it: a button at a fractional position owns the whole pixel row it starts in.
   beside = !!r && (e.clientX < r.left - 1 || e.clientX > r.right + 1 || e.clientY < r.top - 1 || e.clientY > r.bottom + 1);
   fresh = true;
@@ -71,6 +73,8 @@ let fresh = false;
 let last: PointerEvent | undefined;
 /** The latest press came right after one that hit something else at this spot, such as a list option or a dialog that then closed. */
 let second = false;
+/** When the run of quick presses at one spot began: past a double or triple click, tapping on means the button. */
+let since = 0;
 const used = () => void setTimeout(() => (fresh = false));
 /** Phones hand a button taps that landed a few px beside it: Safari its click, Chrome the press too. A click no press was seen for counts. */
 export const pressedOn = (el: Element) => !fresh || (!beside && !second && pressed.includes(el));

@@ -156,7 +156,7 @@
       </div>
     {/if}
     <AiThread />
-    {#if companion.updateError}<p class="err" data-testid="ai-update-error" title={companion.updateError}>Update failed. <button data-testid="ai-update-fallback" onclick={tap(copySetup)}>{copied === 'ok' ? 'Copied · run it in a terminal' : 'Copy the command instead'}</button></p>{/if}
+    {#if companion.updateError && update === 'update'}<p class="err" data-testid="ai-update-error" title={companion.updateError}>Update failed. <button data-testid="ai-update-fallback" onclick={tap(copySetup)}>{copied === 'ok' ? 'Copied · run it in a terminal' : 'Copy the command instead'}</button></p>{/if}
     {#if agent.answerer?.error}<p class="err" data-testid="ai-answerer-error">{agent.answerer.error}</p>{/if}
     {#if agent.error}<p class="err" data-testid="ai-error">{agent.error}</p>{/if}
     {#if agent.error && (agent.status === 'offline' || companion.retryPair)}<button class="open" data-testid="ai-retry" onclick={tap(retryNow)}>Retry</button>{/if}

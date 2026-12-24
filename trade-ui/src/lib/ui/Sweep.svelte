@@ -6,6 +6,7 @@
   import { fmtSz, fmtUsdShort } from '$lib/util/format';
   import Coin from './Coin.svelte';
   import { dialogKeys } from './state.svelte';
+  import { pressedOn } from './touch';
 
   const flatten = $derived(sweep.kind === 'flatten');
   const resting = $derived(liveOrders());
@@ -56,7 +57,7 @@
   <p class="dim">{#if sweep.stopped}<span class="stopped">Stopped {sweep.stopped} running chase(s). </span>{/if}<span class="hint">Enter confirms, Esc cancels{scope ? '' : ', Space or a click ticks a row'}.</span></p>
   <div class="actions">
     <button data-testid="sweep-cancel" disabled={sweep.busy} onclick={tap(closeSweep)}>Cancel</button>
-    <button class="go" data-testid="sweep-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={sweep.busy ? 'Submission in progress.' : 'Select at least one market to confirm.'} disabled={sweep.busy || (!scope && !sweep.ticked.length)} onclick={tap(runSweep)}>
+    <button class="go" data-testid="sweep-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={sweep.busy ? 'Submission in progress.' : 'Select at least one market to confirm.'} disabled={sweep.busy || (!scope && !sweep.ticked.length)} onclick={(e) => (e.currentTarget.blur(), (!e.detail || pressedOn(e.currentTarget)) && runSweep())}>
       {sweep.busy ? '…' : done ? 'Done' : scope ? `Cancel ${scoped} order${scoped === 1 ? '' : 's'}` : `${flatten ? 'Flatten' : 'Cancel orders on'} ${sweep.ticked.length} of ${sweep.coins.length}`}
     </button>
   </div>

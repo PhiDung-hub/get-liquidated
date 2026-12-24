@@ -22,7 +22,7 @@
           { id: 'claude-remove', label: 'Had the old hosted getliq? Remove it before adding', text: `claude mcp remove ${name}` }
         ]
       : client === 'codex'
-        ? [{ id: 'codex', label: 'Add to ~/.codex/config.toml', text: `[mcp_servers.${name}]\ncommand = "${command}"\nargs = ${JSON.stringify(args)}\nstartup_timeout_sec = 60\nrequired = true` }]
+        ? [{ id: 'codex', label: 'Add to ~/.codex/config.toml', text: `[mcp_servers.${name}]\ncommand = "${command}"\nargs = ${JSON.stringify(args)}\nstartup_timeout_sec = 60` }]
         : [{ id: 'other', label: 'Add a stdio server', text: `name: ${name}\ncommand: ${command}\nargs: ${JSON.stringify(args)}` }]
   );
   const prompt = $derived(setupPrompt(client, name));

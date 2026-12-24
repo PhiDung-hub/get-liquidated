@@ -41,11 +41,12 @@ export function roundPx(px: number, t: Tick, isBuy: boolean): number {
  * Typed text kept to a number Hyperliquid can take, as it is typed: digits and one "." (a "," from a comma keypad reads as
  * "."), at most `decimals` places, and a leading "-" only when `signed`. Nothing else reaches the box.
  * The point stays even with no places allowed: dropped, the next digit would join the whole part (2.5 → 25).
- * Pasted text keeps its magnitude: "64,123.5" is grouped, not 64.1, and "1e5" is 100000, not 15.
+ * Pasted text keeps its magnitude: "64,123.5" and "64.123,5" are grouped, not 64.1, and "1e5" is 100000, not 15.
  */
 export function cutDecimals(text: string, decimals: number, signed = false): string {
   let t = text.normalize('NFKC').replace('−', '-').trim();
   if (/^-?(\d+\.?\d*|\.\d+)e[-+]?\d+$/i.test(t) && Math.abs(Number(t)) < 1e21) t = Number(t).toFixed(12);
+  if (/^\D*[1-9]\d{0,2}(\.\d{3})+,\d+\D*$/.test(t)) t = t.replaceAll('.', '');
   t = /^\D*[1-9]\d{0,2}(,\d{3})+(\.\d*)?\D*$/.test(t) ? t.replaceAll(',', '') : t.replace(',', '.');
   const sign = signed && t.startsWith('-') ? '-' : '';
   const [whole, frac] = t.replace(/[^\d.]/g, '').split('.');

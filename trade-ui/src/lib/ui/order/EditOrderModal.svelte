@@ -18,7 +18,7 @@
   import { asset, nameOf, symOf } from '$lib/market/meta.svelte';
   import { bbo, watchBbo } from '$lib/market/book.svelte';
   import { market } from '$lib/market/market.svelte';
-  import { minLabel, moveOrder, quoteIn, spotGrowth, underMin } from '$lib/orders/execute';
+  import { minLabel, moveOrder, pastExit, quoteIn, spotGrowth, underMin } from '$lib/orders/execute';
   import { MIN_NOTIONAL, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
   import { fmtIn, fmtPx, fmtSz } from '$lib/util/format';
   import { toast } from '$lib/ui/toast.svelte';
@@ -47,7 +47,7 @@
   const px = $derived(Number(pxText) > 0 ? roundPx(Number(pxText), t, isBuy) : NaN);
   const sz = $derived(roundSz(Number(sizeText) || 0, d));
   const held = $derived(Math.abs(positionOf(coin)?.szi ?? 0));
-  const short = $derived(order ? spotGrowth(order, px, sz) : '');
+  const no = $derived(order ? pastExit(order, px) || spotGrowth(order, px, sz) : '');
   // The order row can trail the fill feed by a couple of seconds.
   const left = $derived(!order ? 0 : order.origSzKnown ? Math.min(order.sz, roundSz(order.origSz - filledSizeOf(order), d)) : order.sz);
   const error = $derived(
@@ -61,7 +61,7 @@
     : !isBuy && px <= top.bid ? `A sell at or below the bid (${fmtPx(top.bid, d, t.spot)}) would fill.`
     : order.reduceOnly && sz > held + 1e-12 ? `Reduce-only: more than the ${fmtSz(held, d)} position.`
     : !order.reduceOnly && sz * px < MIN_NOTIONAL ? `Below HL's ${minLabel(coin)} minimum: ${underMin(coin, sz * px)}.`
-    : short ? short
+    : no ? no
     : px === order.limitPx && sz === order.sz ? 'No change.'
     : ''
   );

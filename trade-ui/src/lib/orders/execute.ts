@@ -584,6 +584,14 @@ export function spotGrowth(o: Pick<OpenOrder, 'coin' | 'side' | 'limitPx' | 'sz'
   }
 }
 
+/** Why px is no entry for an order that carries a TP or SL, or ''. Hyperliquid keeps them when the order moves, so past one the fill would close at once. */
+export function pastExit(o: OpenOrder, px: number): string {
+  const dir = o.side === 'B' ? 1 : -1;
+  const sl = !!o.sl && dir * (px - o.sl) <= 0;
+  const exit = sl ? o.sl : o.tp && dir * (o.tp - px) <= 0 ? o.tp : undefined;
+  return exit && px !== o.limitPx ? `past its ${sl ? 'SL' : 'TP'} ${fmtPx(exit, asset(o.coin).szDecimals)}: cancel the order and place it again` : '';
+}
+
 /** A dragged or edited order at px and sz: same side, TIF and reduce-only; a trigger keeps its kind and a limit trigger its limit's offset. A limit that would cross the book (the chart coin's, unless one is given), or a trigger on the wrong side of mark, is refused. */
 function movedDraft(o: OpenOrder, px: number, sz: number, book?: { bid: number; ask: number }): Draft {
   if (isTrailing(o)) throw new Error('a trailing stop cannot be moved: cancel it and place another');
@@ -601,8 +609,8 @@ function movedDraft(o: OpenOrder, px: number, sz: number, book?: { bid: number; 
   if (isBuy ? px >= b.ask : px <= b.bid) throw new Error(`a ${isBuy ? 'buy at or above the ask' : 'sell at or below the bid'} would fill: not moved`);
   const d = limitDraft(o.coin, isBuy, px, sz, o.tif as Tif, o.reduceOnly);
   validate(o.coin, [d]);
-  const short = spotGrowth(o, d.px, d.sz);
-  if (short) throw new Error(short);
+  const no = pastExit(o, d.px) || spotGrowth(o, d.px, d.sz);
+  if (no) throw new Error(no);
   return d;
 }
 

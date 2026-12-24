@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
+  import { pressedOn } from '../touch';
 
   /** An order dialog's card: scrim, ✕, `children`, then Cancel and Confirm. `blocked` says why Confirm is refused; `locked` keeps the card open while its send is out. */
   let { id, sell, busy, locked = busy, blocked, close, confirm, children, ...rest }: {
@@ -14,7 +15,7 @@
   {@render children()}
   <div class="actions">
     <button data-testid="{id}-cancel" disabled={locked} onclick={close}>Cancel</button>
-    <button class="go" class:sell data-testid="{id}-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={blocked} disabled={!!blocked} onclick={(e) => (e.currentTarget.blur(), confirm())}>{busy ? 'Sending…' : 'Confirm'}</button>
+    <button class="go" class:sell data-testid="{id}-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={blocked} disabled={!!blocked} onclick={(e) => (e.currentTarget.blur(), (!e.detail || pressedOn(e.currentTarget)) && confirm())}>{busy ? 'Sending…' : 'Confirm'}</button>
   </div>
 </div>
 

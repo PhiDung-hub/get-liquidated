@@ -316,6 +316,14 @@
       placing.error = (err as Error).message;
     }
   };
+
+  /** A click in the ticket takes a refusal off the fields it covers; one on the refusal itself a moment later, or a double click would go through it. */
+  function uncover(e: MouseEvent) {
+    const at = e.target as Element;
+    if (at.closest?.('.err')) setTimeout(() => (placing.error = ''), 350);
+    else if (at.closest?.('.form')) placing.error = '';
+  }
+
   function best(isBuy: boolean) {
     if (own.coin !== coin) throw new Error(`no ${nameOf(coin)} book yet`);
     return bestPx(isBuy);
@@ -457,7 +465,7 @@
   </div>
 {/snippet}
 
-<svelte:window onpointerdown={(e) => { if (tifHelpOpen && !(e.target as Element).closest?.('.help')) tifHelpOpen = false; }} />
+<svelte:window onpointerdown={(e) => { if (tifHelpOpen && !(e.target as Element).closest?.('.help')) tifHelpOpen = false; }} onclickcapture={uncover} />
 <svelte:document onvisibilitychange={onVisibility} />
 
 <div class="panel" data-testid="panel">
@@ -646,7 +654,7 @@
   .submit.readonly { background: var(--surface); color: var(--dim); }
   .submit.ready { background: var(--buy); color: var(--bg); }
   .submit.ready.sell { background: var(--sell-action); }
-  /* Out of the flow, so a refusal never moves the button. */
+  /* Out of the flow, so a refusal never moves the button. The next click in the ticket takes it off the fields it covers. */
   .err { position: absolute; right: 0; bottom: 100%; left: 0; color: var(--sell); background: var(--panel); }
   /* With room below the button it covers no field. */
   @media (min-width: 901px) and (min-height: 861px) { .err { top: calc(100% - 4px); bottom: auto; } }

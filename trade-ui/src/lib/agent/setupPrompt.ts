@@ -13,7 +13,7 @@ export function setupPrompt(client: Client, name = 'getliq') {
     client === 'claude'
       ? `Run: claude mcp get ${name}. If it exists with an http URL (the old hosted server), run claude mcp remove ${name}. Then run: claude mcp add --scope user ${name} -- ${launch}`
       : client === 'codex'
-        ? `Edit ~/.codex/config.toml. Replace the launch settings in [mcp_servers.${name}], including any old URL or repository-path launcher, with:\n   [mcp_servers.${name}]\n   command = "${command}"\n   args = ${JSON.stringify(args)}\n   startup_timeout_sec = 60\n   required = true\n   Leave the rest of the file unchanged.`
+        ? `Edit ~/.codex/config.toml. Replace the launch settings in [mcp_servers.${name}], including any old URL or repository-path launcher, with:\n   [mcp_servers.${name}]\n   command = "${command}"\n   args = ${JSON.stringify(args)}\n   startup_timeout_sec = 60\n   Leave the rest of the file unchanged.`
         : `Replace any existing MCP server named ${name} with a stdio server: command ${command}, args ${JSON.stringify(args)}. Keep other servers.`;
   return `Connect ${CLIENTS[client]} to the getliq trading mentor. It runs on this computer: a small MCP server over stdio that keeps its data in ~/.getliq/getliq.db and talks to the browser only on 127.0.0.1:28657. Nothing is stored in the cloud.
 

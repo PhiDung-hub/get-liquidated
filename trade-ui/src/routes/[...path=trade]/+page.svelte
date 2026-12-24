@@ -263,8 +263,8 @@
   function fitSummary(el: HTMLElement) {
     void [settings.display.fs, settings.display.theme, tall];
     const over = (e: Element) => e.scrollWidth > e.clientWidth;
-    // A nowrap .wide row can spill into the block's padding without widening the scroller.
-    const fits = (px = 0) => (px ? el.style.setProperty('--fs', `${px}px`) : el.style.removeProperty('--fs'), !over(el) && ![...el.querySelectorAll('.wide')].some(over));
+    // A table or a nowrap .wide row can spill into the block's padding without widening the scroller.
+    const fits = (px = 0) => (px ? el.style.setProperty('--fs', `${px}px`) : el.style.removeProperty('--fs'), !over(el) && ![...el.querySelectorAll('.wide')].some(over) && ![...el.querySelectorAll('table')].some((t) => t.offsetWidth > t.parentElement!.clientWidth));
     const run = () => {
       if (fits()) return;
       let lo = 8, hi = parseFloat(getComputedStyle(el).getPropertyValue('--fs'));

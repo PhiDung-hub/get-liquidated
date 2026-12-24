@@ -302,6 +302,7 @@
   input { min-width: 0; width: 100%; box-sizing: border-box; }
   .remember { display: flex; align-items: center; gap: 6px; }
   .remember input { width: auto; }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .remember { min-height: 36px; } }
   button { justify-self: start; padding: 4px 8px; }
   strong { color: var(--bright); }
   .paid, strong.paid { color: var(--buy-text); }

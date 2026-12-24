@@ -3,6 +3,7 @@
   import { inventory, summary, usdValue } from '$lib/account/inventory.svelte';
   import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
   import { agentDays, session, viewAddress } from '$lib/session/session.svelte';
+  import { meta } from '$lib/market/meta.svelte';
   import { fees } from '$lib/account/fees.svelte';
   import { fmtNum, fmtUsd } from '$lib/util/format';
   import Coin from './Coin.svelte';
@@ -54,7 +55,7 @@
     return Number.isFinite(ratio) ? ratio >= 1 ? 'sell' : ratio >= 0.8 ? 'warn' : ratio > 0 ? 'accent' : '' : '';
   }
   const keyDays = $derived(agentDays());
-  const balances = $derived(inventory.balances.filter((b) => Math.abs(usdValue(b)) >= 0.1));
+  const balances = $derived(inventory.balances.filter((b) => { const v = Math.abs(usdValue(b)); return v >= 0.1 || (Number.isNaN(v) && meta.spotState !== 'loading'); }));
 
   const opening = (o: OpenOrder) => !o.reduceOnly && !o.isTrigger;
   const notional = (list: OpenOrder[]) => list.reduce((s, o) => s + o.limitPx * o.sz, 0);
@@ -186,7 +187,6 @@
     .detail-groups { margin-top: 12px; }
     .group { gap: 0; }
     .group > :not(h4) { padding: 5px 8px; border-bottom: .5px solid var(--line); }
-    summary { padding-block: 9px; }
     th, td { padding-block: 5px; border-bottom: .5px solid var(--line); }
     th:first-child, td:first-child { padding-left: 8px; }
     th:last-child, td:last-child { padding-right: 8px; }

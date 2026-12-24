@@ -362,7 +362,8 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const orders = lineLabels.list.filter((t) => t.o).map((t) => ({ t, y: series.priceToCoordinate(t.price) ?? NaN, named: t.named, buy: Number(t.buy) })).filter((o) => o.y === o.y).sort((a, b) => a.buy - b.buy || a.y - b.y);
     orders.forEach((b, i) => {
       const a = orders[i - 1];
-      if (a?.buy === b.buy && b.y - a.y < h * (a.named && b.named ? 2.5 : 2.25)) close.add(a.t).add(b.t);
+      if (a?.buy !== b.buy || b.y - a.y >= h * (a.named && b.named ? 2.5 : 2.25)) return;
+      close.add(a.t).add(b.t);
     });
     const dragged = held?.key === 'position' ? 'exit' : held?.key;
     for (const t of lineLabels.list) t.named = !!t.px && (t.key === dragged || close.has(t) || (digits !== undefined && Number(t.price.toFixed(digits)) !== t.price));
@@ -380,6 +381,12 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const turns = [down, !down].map((buy) => stack([...groups.filter((g) => g.buy === buy), ...groups.filter((g) => g.buy !== buy)], position, others, text, h, home, room, ceiling(), paneH, down));
     turns[Number(turns[1].cost < turns[0].cost)].ys.forEach((y, g) => (g.y = y));
     regroup(groups);
+    // On a phone a label on a group's line clips its close PnL to the room beside the group's tag, which it would else cover; with under 9 heights left its other parts would run over the axis.
+    for (const t of single.filter((t) => t.o)) {
+      const g = phone.current && t.est ? lineLabels.groups.find((g) => g.y >= 0 && Math.abs(g.y - t.y) < h) : undefined;
+      const beside = g ? pane - GAP - home - g.w - GAP : 0;
+      t.cap = beside >= 9 * h ? beside : 0;
+    }
     const docked = place([...single.filter((t) => t.kind === 'position'), ...lineLabels.groups], [...text], h, home, (x, t) => x + t.w <= room).filter((b) => b.t);
     // Liquidation and trigger labels take their slots before resting limits; a crowded line may step past room (the newest bars), never onto the price axis. One that fits nowhere ends at that axis, so its ✕ stays clear of the position's label, which is drawn over it.
     const rest = single.filter((t) => !quiet(t) && t.kind !== 'position');
@@ -436,8 +443,10 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     if (!lineLabels.list.length || !width) return;
     const moved = inputs() !== seen;
     still = moved ? 0 : still + 1;
-    if (moved || banded || lineLabels.open || performance.now() < due) follow();
-    if (still < 3 || performance.now() < due) raf = requestAnimationFrame(loop);
+    // Once more after `due`, or a frozen page leaves a settled label's ✕ hidden.
+    const pending = due > 0;
+    if (moved || banded || lineLabels.open || pending) (due = 0), follow();
+    if (still < 3 || due) raf = requestAnimationFrame(loop);
   };
   const wake = () => {
     still = 0;
@@ -612,8 +621,8 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     // Esc (once no overlay takes it) or a press outside the group's label and list closes the list.
     $effect(() => {
       const at = lineLabels.open;
-      if (!at) return;
       untrack(() => (follow(), kick()));
+      if (!at) return;
       const close = () => (lineLabels.open = '');
       const key = (k: KeyboardEvent) => k.code === 'Escape' && !ui.overlay && (k.preventDefault(), k.stopPropagation(), close());
       const press = (e: PointerEvent) => (e.target as Element).closest?.(`[data-testid=line-group][data-key="${at}"], [data-testid=group-list][data-key="${at}"], [data-testid=group-scrim]`) || close();

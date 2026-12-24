@@ -20,7 +20,7 @@
   import { extremesOn, settings, persist } from '$lib/settings/settings.svelte';
   import { fmtCompact, fmtIn, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
   import { toast } from './toast.svelte';
-  import { phone as narrow } from './touch';
+  import { phone as narrow, pressedOn } from './touch';
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
   import { modal, openSettings, ui } from './state.svelte';
   import { chartFont } from './display.svelte';
@@ -555,6 +555,12 @@
       : k.def.plots.flatMap((p, n) => (p.kind === 'arrows' || p.kind === 'points' || !plotStyle(k.study, n).on ? [] : [{ name: plotName(k.study, n), at: (i: number) => k.out.values[n]?.[i] }]))
   ));
 
+  /** In the phone's scrolled page the strip over the toolbar stays in view. */
+  const inView = (strip: HTMLElement) => {
+    const page = fullscreen ? null : strip.closest('.phone');
+    if (page) strip.style.top = `${Math.max(0, page.getBoundingClientRect().top - strip.getBoundingClientRect().top)}px`;
+  };
+
   /** The bar under the crosshair, or the latest bar when the pointer is off the chart or past the last bar; a study plotted ahead (Ichimoku's leading spans) shows its point under the crosshair. */
   function showLegend() {
     const i = hoverTime === null ? bars.length - 1 : bars.findLastIndex((b) => b.time <= hoverTime!);
@@ -872,8 +878,18 @@
     }, true);
     // Before the tools' own listener, which can put the tool away.
     el.addEventListener('pointerdown', (e) => void ([toolPress, closePressed] = [!!drawings.tool, !!(e.target as Element).closest('.close')]), true);
+    const autoscale = () => (c.priceScale('right').setAutoScale(true), readRanges());
+    const widen = (top: boolean) => {
+      const axis = c.priceScale('right');
+      const r = storedRange(axis);
+      const step = r ? (r.to - r.from) * 0.015 : 0;
+      const up = top !== axis.options().invertScale;
+      if (!r || (!up && r.from <= step)) return;
+      setRange(axis, up ? { from: r.from, to: r.to + step } : { from: r.from - step, to: r.to });
+      readRanges();
+    };
     const tools = chartTools(c, candles, el, () => bars, barTimes, () => MS[settings.chart.interval], () => legendH + 4);
-    const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4, () => (narrow.current && !legendOpen ? 28 : legendH + 4));
+    const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4, () => (narrow.current && !legendOpen ? 28 : legendH + 4), { auto: autoscale, widen });
     const offCompare = compareLines(c, candles, () => bars, () => canCompare, el, readRanges);
     const offAi = aiMarks(candles, el, () => market.coin, () => leftWidth(c), (t) => c.timeScale().logicalToCoordinate(timeToLogical(barTimes(), t, MS[settings.chart.interval]) as Logical), () => c.timeScale().options().barSpacing / 2, () => legendH + 4);
     const offDemo = demoLevels(candles, () => market.coin, readRanges);
@@ -910,7 +926,8 @@
       if (claim(e)) return void ((document.activeElement as HTMLElement | null)?.blur(), e.preventDefault(), e.stopPropagation());
       if (!on.closest('.tag')) pressPlot(e);
     }, true);
-    const autoscale = () => (c.priceScale('right').setAutoScale(true), readRanges());
+    // Not in the capture phase, where the candle card and an armed tool stop a press of their own.
+    el.addEventListener('pointerdown', (e) => void (e.pointerType === 'touch' && e.isPrimary && (e.target as Element).closest('.tag') && lines.grab(e, true)));
     el.addEventListener('dblclick', (e) => {
       if ((e.target as Element).closest('.annotation-chat, .copilot')) return;
       if (onAxis(e)) autoscale();
@@ -1276,6 +1293,9 @@
     <span>{scope} filled <b data-testid="group-total-filled">{fmtSz(filled, meta.byName.get(market.coin)?.szDecimals)} {nameOf(market.coin)}</b></span>
   </div>
 {/snippet}
+{#snippet change(l: { name?: string; px?: string; sz?: number; est?: string; pnl?: number }, why: string, state = '')}
+  <span class="change"><b>{l.name} {l.px}</b>{' '}{#if state}<i>{state}</i>{' '}{/if}{#if why}<span data-testid="strip-why">{why.replace(': not moved', '')}</span>{:else}<span class="dim">{fmtSz(l.sz ?? 0, meta.byName.get(market.coin)?.szDecimals)}</span>{' '}{#if l.est}<span class:buy={l.pnl! > 0} class:sell={l.pnl! < 0}>{l.est}</span>{/if}{/if}</span>
+{/snippet}
 {#snippet icon(d: string)}<svg viewBox="0 0 18 18" width="15" height="15" aria-hidden="true"><path {d} fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg>{/snippet}
 {#snippet studyRow(r: (typeof rows)[number])}
   {@const flowKey = r.def.flow}
@@ -1310,7 +1330,7 @@
     </span>
   </div>
 {/snippet}
-<div class="wrap" bind:this={wrapper} class:fullscreen class:compact data-testid="chart" data-timezone={timezone} data-legend-time={legend?.bar.time ?? ''} data-crosshair={crosshair} data-scale-mode={applied.mode} data-invert={applied.invert} data-series={count} data-bars={barCount} data-price-range={priceRange} data-time-range={timeRange} data-panes={paneCount} data-cvd-bars={cvdBars} data-oid-bars={oidBars} data-flow-since={flow.now.start} data-flow-hist={flow.hist.status} data-hist-bars={flow.hist.bars.length} data-cvd-first={merged.cvd[0]?.time ?? ''} data-flow-gaps={merged.gaps.length} data-measure={measure.shown} data-studies={studiesView} data-drawings={JSON.stringify(drawings.list)} data-drawings-on={settings.chart.indicators.drawings.on} data-tool={drawings.tool ?? ''} data-selected={drawings.sel ?? ''} data-ask={annotationChat.pending?.type ?? ''} data-demo-levels={coach.lines} data-ai-marks={JSON.stringify(aiView.marks.map(({ type, label, a, b }) => ({ type, label, a, b })))}>
+<div class="wrap" bind:this={wrapper} class:fullscreen class:compact class:moving={lineLabels.moving} data-testid="chart" data-timezone={timezone} data-legend-time={legend?.bar.time ?? ''} data-crosshair={crosshair} data-scale-mode={applied.mode} data-invert={applied.invert} data-series={count} data-bars={barCount} data-price-range={priceRange} data-time-range={timeRange} data-panes={paneCount} data-cvd-bars={cvdBars} data-oid-bars={oidBars} data-flow-since={flow.now.start} data-flow-hist={flow.hist.status} data-hist-bars={flow.hist.bars.length} data-cvd-first={merged.cvd[0]?.time ?? ''} data-flow-gaps={merged.gaps.length} data-measure={measure.shown} data-studies={studiesView} data-drawings={JSON.stringify(drawings.list)} data-drawings-on={settings.chart.indicators.drawings.on} data-tool={drawings.tool ?? ''} data-selected={drawings.sel ?? ''} data-ask={annotationChat.pending?.type ?? ''} data-demo-levels={coach.lines} data-ai-marks={JSON.stringify(aiView.marks.map(({ type, label, a, b }) => ({ type, label, a, b })))}>
   <div class="intervals" {@attach fitPinnedIntervals}>
     {#if fullscreen}<button class="chart-coin" data-testid="chart-coin" aria-label="Markets" onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'picker'))}><Coin coin={market.coin} quote="" /></button>{/if}
     {#each pinnedIntervals as i, index (i)}
@@ -1336,7 +1356,7 @@
     {#if railFit > 0 && railFit < railItems.length}{@render moreTools()}{/if}
   </div>{/if}
   <div class="chart" bind:this={el} bind:clientWidth={chartWidth} bind:clientHeight={chartHeight} style:--cw={dock.w ? `${dock.w}px` : null} style:--ch={dock.h ? `${dock.h}px` : null} onwheelcapture={() => (resetShown = true)}>
-    <div class="chart-refresh" class:shown={resetShown || away} style:top="{priceH - 28}px" style:left="{axisL + (chartWidth - axisL - axisW) / 2}px"><button data-testid="chart-reset" title="Reset chart: auto-scale, default zoom, one-third blank space ({keys('chartReset')})" aria-label="Reset chart" onclick={(e) => (e.currentTarget.blur(), command('reset'))}>⟲</button></div>
+    <div class="chart-refresh" class:shown={(resetShown || away) && lineLabels.strip?.at !== 'drag'} style:top="{priceH - 28}px" style:left="{axisL + (chartWidth - axisL - axisW) / 2}px"><button data-testid="chart-reset" title="Reset chart: auto-scale, default zoom, one-third blank space ({keys('chartReset')})" aria-label="Reset chart" onclick={(e) => (e.currentTarget.blur(), command('reset'))}>⟲</button></div>
     {#if retrying}<div class="retrying" data-testid="chart-retrying">retrying…</div>
     {:else if empty || !barCount}<div class="retrying" data-testid="chart-status">{empty ? `No candles for ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)} yet` : `Loading ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)}…`}</div>{/if}
     {#if fillHover.at}
@@ -1421,7 +1441,7 @@
     {#each lineLabels.list.filter((t) => !t.group) as t (t.key)}
       {@const quiet = t.kind === 'mfe' || t.kind === 'mae'}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="tag" class:buy={t.buy} class:fill={t.tag} class:under={t.under} class:drag={t.drag} class:quiet class:over={t.over} class:still={!t.tag && !t.drag && !t.x} class:shown={t.kind === 'position' && revealed > 0} onclick={t.kind === 'position' ? showClose : undefined} hidden={t.y < 0} title={t.hint} data-help={t.kind === 'liq' && t.hint ? '' : undefined} data-testid={quiet ? 'extreme-tag' : 'line-tag'} data-kind={t.kind} data-key={t.key} data-tag={t.o?.oid} style:left="{t.left}px" style:transform="translate3d(0,{t.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width={lineLabels.max <= 0 ? null : `${t.cap || lineLabels.max}px`} style:visibility={quiet && (t.over || t.under) && t.y - lineLabels.size / 2 < legendH + 4 && narrow.current && legendOpen ? 'hidden' : null} bind:offsetWidth={t.w}>
+      <div class="tag" class:buy={t.buy} class:fill={t.tag} class:under={t.under} class:drag={t.drag} class:hold={t.hold} class:quiet class:over={t.over} class:still={!t.tag && !t.drag && !t.x} class:shown={t.kind === 'position' && revealed > 0} onclick={t.kind === 'position' ? showClose : undefined} hidden={t.y < 0} title={t.hint} data-help={t.kind === 'liq' && t.hint ? '' : undefined} data-testid={quiet ? 'extreme-tag' : 'line-tag'} data-kind={t.kind} data-key={t.key} data-tag={t.o?.oid} style:left="{t.left}px" style:transform="translate3d(0,{t.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width={lineLabels.max <= 0 ? null : `${t.cap || lineLabels.max}px`} style:visibility={quiet && (t.over || t.under) && t.y - lineLabels.size / 2 < legendH + 4 && narrow.current && legendOpen ? 'hidden' : null} bind:offsetWidth={t.w}>
         {#if t.drag && !t.tag}<span class="grip" data-testid="line-grip" title={t.o ? 'Drag to move this order' : 'Drag to place or move a TP or SL'}>⋮</span>{' '}{/if}
         {#each t.parts as part, i}
           {@const est = !!t.est && part === t.est}
@@ -1454,6 +1474,19 @@
   {#if ui.chartFull && (ui.overlay === 'picker' || ui.overlay === 'compare')}<MarketPicker compare={ui.overlay === 'compare'} />{/if}
   {#if ui.chartFull}<Toasts />{/if}
   {#if studyId !== null && settings.chart.studies.some((s) => s.id === studyId)}<StudySettings id={studyId} />{/if}
+  {#if lineLabels.strip}
+    {@const s = lineLabels.strip}
+    {#if s.at === 'drag'}<div class="strip top" data-testid="chart-strip" {@attach inView}>{@render change(s.l, s.why)}</div>
+    {:else if s.at === 'tip'}<div class="strip" data-testid="chart-strip">{s.text}</div>
+    {:else}
+      {@const press = (e: MouseEvent & { currentTarget: HTMLElement }, send: boolean) => (e.currentTarget.blur(), (!e.detail || pressedOn(e.currentTarget)) && s.act(send))}
+      <div class="strip" data-testid="chart-strip">
+        {@render change(s.l, s.why, s.state)}
+        <button data-testid="strip-discard" disabled={s.sent} onclick={(e) => press(e, false)}>Discard</button>
+        <button class="confirm" data-testid="strip-send" disabled={s.sent || !!s.why} onclick={(e) => press(e, true)}>{s.verb}</button>
+      </div>
+    {/if}
+  {/if}
   <div class="chart-footer" class:ranged={inlineRanges} data-testid="chart-footer">
     <div class="ranges">
       {#if railFit === 0}{@render moreTools()}{/if}
@@ -1614,6 +1647,21 @@
   .tag.fill { color: var(--text); background: var(--panel); border-radius: var(--radius); }
   .tag.fill > .clip { align-self: center; }
   .tag.drag { cursor: ns-resize; }
+  .tag.hold { touch-action: none; }
+  .tag { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  .moving .tag:not([data-kind='exit']) { opacity: 0.4; pointer-events: none; }
+  .moving .tag[data-kind='exit'] { z-index: 6; }
+  /* A finger's height to drag it by again. */
+  .moving .tag[data-kind='exit']::before { content: ''; position: absolute; inset: calc(50% - 22px) 0; }
+  .moving .chart-footer { pointer-events: none; }
+  .strip { position: absolute; grid-area: 3 / 1 / 4 / -1; inset: auto 0 0; z-index: 3; display: flex; align-items: center; gap: 4px; min-height: max(44px, 100%); padding: 0 4px 0 8px; background: var(--panel); border: solid var(--line); border-width: 1px 0; font: 13px/1.2 var(--mono); }
+  .strip.top { grid-row: 1 / 2; inset: 0 0 auto; z-index: 31; }
+  .wrap.fullscreen:has(.strip) { --toast-bottom: 52px; }
+  .change { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
+  .change > b { color: var(--accent); font-size: 15px; white-space: nowrap; }
+  .change > i { color: var(--bright); font-style: normal; font-weight: 600; white-space: nowrap; }
+  .strip button { flex: none; align-self: stretch; min-width: 60px; margin-block: -1px; padding: 0 6px; background: none; color: var(--dim); animation: arm 400ms; }
+  .strip .confirm { min-width: 72px; border: 4px solid transparent; border-radius: 8px; background: var(--accent) padding-box; color: var(--bg); }
   .tag.ai { --side: var(--bright); z-index: 2; max-width: 50%; padding: 0; --ink: var(--bright); color: var(--ink); border-radius: var(--radius); pointer-events: auto; cursor: pointer; font: 600 var(--fs)/1.4 var(--mono); }
   .tag.ai:focus-visible, .bias:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
   .tag.ai:hover, .bias:hover { filter: brightness(1.2); }
@@ -1632,7 +1680,7 @@
   .tag > .grip { padding-right: 0; }
   .tag > .grip + * { padding-left: 0.3em; }
   .tag.open { z-index: 5; }
-  .tag > .rows { position: fixed; inset: auto; margin: 0; color: inherit; font-size: var(--fs); display: grid; grid-template-columns: repeat(var(--cols, 5), auto) 22px; grid-template-rows: auto; align-items: stretch; justify-content: stretch; padding: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; background: var(--panel); border: 1px solid var(--line); }
+  .tag > .rows { position: fixed; inset: auto; margin: 0; color: inherit; font-size: var(--fs); display: grid; grid-template-columns: repeat(var(--cols, 5), auto) 22px; grid-template-rows: auto; align-items: stretch; justify-content: stretch; padding: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; background: var(--panel); border: 1px solid var(--line); user-select: text; -webkit-user-select: text; }
   .tag > .rows.up { transform: translateY(-100%); }
   .tag > .rows .row > span, .tag > .rows .group-heading > span { padding-inline: 0.7em; }
   .rows, .sheet-rows { scrollbar-width: thin; scrollbar-color: var(--dim) var(--panel); }

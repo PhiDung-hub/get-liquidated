@@ -639,6 +639,10 @@ export async function moveOrder(o: OpenOrder, px: number, sz = o.sz, book?: { bi
   }
 }
 
+/** The reduce-only TPs or SLs of a long or short in `coin`, but for trailing stops. */
+export const exitsOf = (coin: string, long: boolean, tp: boolean) =>
+  openOrders.list.filter((o) => o.coin === coin && o.isTrigger && !isTrailing(o) && o.reduceOnly && o.side === (long ? 'A' : 'B') && o.orderType.startsWith('Take') === tp);
+
 function positionExitAt(coin: string, px: number) {
   assertPositionsLoaded();
   assertOrdersLoaded();
@@ -648,8 +652,7 @@ function positionExitAt(coin: string, px: number) {
   if (Math.abs(px - mark) < tickSize(mark, asset(coin))) throw new Error('TP/SL at mark: not placed');
   const long = p.szi > 0;
   const tp = long ? px > mark : px < mark;
-  const orders = openOrders.list.filter((o) => o.coin === coin && o.isTrigger && !isTrailing(o) && o.reduceOnly && o.side === (long ? 'A' : 'B') && o.orderType.startsWith('Take') === tp);
-  return { p, long, tp, orders };
+  return { p, long, tp, orders: exitsOf(coin, long, tp) };
 }
 
 /** What stays behind when an exit closes the position: a trigger on its side that is not reduce-only. */

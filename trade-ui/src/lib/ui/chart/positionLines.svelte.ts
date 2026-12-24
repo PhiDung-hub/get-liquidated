@@ -4,10 +4,11 @@ import { SvelteSet } from 'svelte/reactivity';
 import { liqDist, positionOf, type Position } from '$lib/account/inventory.svelte';
 import { filledSizeOf } from '$lib/account/fills.svelte';
 import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
+import { bbo } from '$lib/market/book.svelte';
 import { market } from '$lib/market/market.svelte';
 import { meta, quoteOf } from '$lib/market/meta.svelte';
 import { cancelOpenOrder, chaseOwning } from '$lib/orders/chase.svelte';
-import { addPositionExit, closePosition, moveOrder, moveRefusal, plainTrigger, positionExitForDrag } from '$lib/orders/execute';
+import { addPositionExit, closePosition, exitsOf, moveOrder, moveRefusal, plainTrigger, positionExitForDrag } from '$lib/orders/execute';
 import { closing } from '$lib/orders/ticket.svelte';
 import { editable, editOrder } from '$lib/ui/order/EditOrderModal.svelte';
 import { session, viewAddress } from '$lib/session/session.svelte';
@@ -17,34 +18,46 @@ import { priceDecimals, roundSz, tickSize } from '$lib/signing/wire';
 import { net } from '$lib/transport/network';
 import { socket } from '$lib/transport/ws.svelte';
 import { toast } from '$lib/ui/toast.svelte';
-import { phone } from '$lib/ui/touch';
+import { phone, watchBack } from '$lib/ui/touch';
 import { fmtIn, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, pxDecimals } from '$lib/util/format';
+import { load, save } from '$lib/util/storage';
 import { extremes, type Pt } from './extremes.svelte';
 import { narrow } from './measure.svelte';
 import { css, onTheme } from './theme.svelte';
 
 type Kind = 'position' | 'liq' | 'order' | 'exit' | 'mfe' | 'mae';
-interface Line { key: string; kind: Kind; price: number; parts: string[]; buy: boolean; o?: OpenOrder; sz?: number; tag?: boolean; est?: string; pnl?: number; gain?: number; why?: string; hint?: string; px?: string }
+interface Line { key: string; kind: Kind; price: number; parts: string[]; buy: boolean; name?: string; o?: OpenOrder; sz?: number; tag?: boolean; est?: string; pnl?: number; gain?: number; why?: string; hint?: string; px?: string }
 interface Tag { key: string; price: number; under: boolean; y: number; left: number; w: number; over?: boolean }
-interface Label extends Line, Tag { x: boolean; drag: boolean; busy: boolean; group: string; cap: number; over: boolean; named: boolean }
+interface Label extends Line, Tag { x: boolean; drag: boolean; hold: boolean; busy: boolean; group: string; cap: number; over: boolean; named: boolean }
 interface Row { key: string; o: OpenOrder; cells: string[]; filled: number; projected: number; pnl?: number; phase: 'close' | 'flip' | 'add' | 'open'; x: boolean; busy: boolean; under: boolean }
 interface Group extends Tag { buy: boolean; label: string; text: string; members: string[]; rows: Row[]; up: boolean; room: number; vx: number; vy: number; span: number }
 export interface Box { top: number; bot: number; left: number; w: number; t?: Tag; hit?: boolean }
-interface Held { coin: string; key: string; from: number; px: number; ghost: IPriceLine; sent: boolean; why: string; end: () => void; positionContext?: string; exit?: ReturnType<typeof positionExitForDrag> }
+interface Held { coin: string; key: string; from: number; px: number; ghost: IPriceLine; sent: boolean; why: string; end: () => void; positionContext?: string; exit?: ReturnType<typeof positionExitForDrag>; finger?: Finger }
+/** A drag by finger: the account and, for its label or a TP or SL, the position it was made for, its label as last shown, whether its price ever moved, and, once it waits for the strip, the kind of exit a position's label sets and that kind's orders as they were; done once Hyperliquid accepted it. */
+interface Finger { account: string; position?: string; line?: Line; moved: boolean; wait: boolean; sz?: number; tp?: boolean; exits?: string; done: boolean }
+type Strip = { at: 'drag' | 'wait'; l: Line; why: string; state: string; sent: boolean; verb: string; act: (send: boolean) => void } | { at: 'tip'; text: string };
 const PAD = 8;
 const GAP = 4;
 export const SETTLE = 400;
 const GRAB = 4;
 const DEAD = 4;
 const HOLD = 3000;
+const LIFT = 300;
+const SWIPE = 10;
+const EDGE = 32;
+const LOW = 100;
+const STALE = 3000;
+const USED = 'trade-ui:finger-drag';
 const chased = (o?: OpenOrder) => !!o?.cloid && !!chaseOwning(o.coin, o.side === 'B', o.cloid);
+/** An order's size less what filled: its row can trail the fill feed, and a modify at the old size would trade the filled part again. */
+const openSize = (o: OpenOrder) => (o.origSzKnown && !o.isTrigger ? Math.min(o.sz, roundSz(o.origSz - filledSizeOf(o), meta.byName.get(o.coin)?.szDecimals ?? 0)) : o.sz);
 const quiet = (l: Line) => l.kind === 'mfe' || l.kind === 'mae';
 export const signed = (v: number) => ((r) => `${r >= 0 ? '+' : ''}${fmtUsdShort(r)}`)(Math.round(v * 100) / 100 || 0);
 // lightweight-charts floors a price to the axis precision, so an averaged entry or a liquidation price is rounded first.
 const round = (px: number, dec = 0) => Number(px.toFixed(pxDecimals(px, dec)));
 
-/** Each line's label, centred on its line in the price pane (see follow): y and left in chart pixels, y -1 off the price pane; x when it has a ✕, busy while that ✕'s cancel is in flight or confirmed, under while a later label, the legend or the open group list overlaps it; cap the width an MFE or MAE label clips at off home (0: max), over while one is drawn over the legend's text; named while an order's label also shows its price, because the scale rounds it or a like order's line is under a label's height away. priced on the % scale, which shows no prices, so the orders' labels do. */
-export const lineLabels = $state({ list: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false });
+/** Each line's label, centred on its line in the price pane (see follow): y and left in chart pixels, y -1 off the price pane; x when it has a ✕, busy while that ✕'s cancel is in flight or confirmed, under while a later label, the legend or the open group list overlaps it; cap the width an MFE or MAE label clips at off home (0: max), over while one is drawn over the legend's text; named while an order's label also shows its price, because the scale rounds it or a like order's line is under a label's height away. priced on the % scale, which shows no prices, so the orders' labels do. moving from a finger's lift until SETTLE after its change ends, when only its own label takes touches; strip what the chart's strip says of it, or a hint. */
+export const lineLabels = $state({ list: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false, moving: false, strip: null as Strip | null });
 export const toggleGroup = (key: string) => (lineLabels.open = lineLabels.open === key ? '' : key);
 // Oids in flight or confirmed cancelled; an oid is never reused, so a confirmed one stays disabled until its order leaves the feed.
 export const cancelling = new SvelteSet<number>();
@@ -81,13 +94,12 @@ function orderLine(o: OpenOrder, p: Position | undefined, dec: number | undefine
   // The label's colour tells the side and the price scale the price.
   const parts = [words(kind, lineLabels.priced && px), est, fmtSz(sz, dec)].filter(Boolean);
   const hint = words(o.side === 'B' ? 'Buy' : 'Sell', kind, px) + (move && p ? `. Estimated close PnL before fees ${estimate}. Price move from entry (${fmtPx(p.entryPx, dec)}) ${move}.` : '');
-  return { key: `o${o.oid}`, kind: 'order', price, parts, buy: o.side === 'B', o, sz, tag: !o.isTrigger, est, pnl, hint, px };
+  return { key: `o${o.oid}`, kind: 'order', price, parts, buy: o.side === 'B', name: kind || (o.side === 'B' ? 'Buy' : 'Sell'), o, sz, tag: !o.isTrigger, est, pnl, hint, px };
 }
 
 /** The TP or SL a position-label drag would place or move to px. */
-function exitLine(p: Position, px: number, dec: number | undefined, existing?: OpenOrder): Line {
+function exitLine(p: Position, px: number, dec: number | undefined, existing?: OpenOrder, tp = p.szi > 0 === px > (market.ctx?.markPx ?? p.entryPx)): Line {
   const long = p.szi > 0;
-  const tp = long === px > (market.ctx?.markPx ?? p.entryPx);
   const o = { coin: p.coin, side: long ? 'A' : 'B', isTrigger: true, orderType: tp ? 'Take Profit Market' : 'Stop Market', reduceOnly: true, sz: 0, limitPx: px, triggerPx: px, tif: null } as OpenOrder;
   return { ...orderLine(existing ?? o, p, dec, px), key: 'exit', kind: 'exit', o: undefined };
 }
@@ -110,17 +122,21 @@ function extremeLines(p: Position, dec: number | undefined): Line[] {
   return [line('mfe', mfe), line('mae', mae)];
 }
 
-/** The coin's lines, resting limits' tags first (they sit under every other label); a held drag shows its order's label at the held price, or for the position the exit it would place, with why that would be refused in place of its PnL. */
+/** The coin's lines, resting limits' tags first (they sit under every other label); a held drag shows its order's label at the held price, or for the position the exit it would place, with why that would be refused in place of its PnL. By finger the order's own label stays and the moving one says only what and where, as the strip has the rest. */
 function linesFor(coin: string, held?: Held | null): Line[] {
   const dec = meta.byName.get(coin)?.szDecimals;
   const found = positionOf(coin);
   const p = found?.szi ? found : undefined;
-  const at = (o: OpenOrder) => (held?.key === `o${o.oid}` ? held.px : undefined);
+  const mouse = held?.finger ? undefined : held;
+  const at = (o: OpenOrder) => (mouse?.key === `o${o.oid}` ? mouse.px : undefined);
   const dragged = held?.key === 'position' ? 'exit' : held?.key;
-  const refused = (l: Line): Line => (!held?.why || l.key !== dragged ? l : { ...l, parts: [...l.parts.slice(0, -1).filter((x) => x !== l.est), held.why, l.parts.at(-1)!], est: '', pnl: undefined, hint: undefined, why: held.why });
+  const refused = (l: Line): Line => (!mouse?.why || l.key !== dragged ? l : { ...l, parts: [...l.parts.slice(0, -1).filter((x) => x !== l.est), mouse.why, l.parts.at(-1)!], est: '', pnl: undefined, hint: undefined, why: mouse.why });
   const all = openOrders.list.filter((o) => o.coin === coin && !isTrailing(o)).map((o) => refused(orderLine(o, p, dec, at(o)))).sort((a, b) => b.price - a.price);
   const [tags, orders] = [all.filter((l) => l.tag), all.filter((l) => !l.tag)];
-  if (!p) return [...tags, ...orders];
+  const moved = held?.finger && openOrders.list.find((o) => `o${o.oid}` === held.key);
+  const drawn = moved ? [orderLine({ ...moved, sz: openSize(moved) || moved.sz }, p, dec, held!.px)] : p && held?.key === 'position' ? [refused(exitLine(p, held.px, dec, held.exit?.order, held.finger?.tp))] : [];
+  const exit = mouse ? drawn : drawn.map((l): Line => ({ ...l, key: 'exit', kind: 'exit', o: undefined, tag: false, parts: [`${l.name} ${l.px}`] }));
+  if (!p) return [...tags, ...orders, ...exit];
   const pos: Line = { key: 'position', kind: 'position', price: round(p.entryPx, dec), parts: [`PnL ${fmtUsdShort(p.uPnl)}`, fmtSz(p.szi, dec)], hint: `Funding since open: ${fmtUsd(-p.fundingSinceOpen)} (positive received, negative paid)`, buy: p.szi > 0, pnl: p.uPnl, gain: market.ctx?.markPx ? (market.ctx.markPx - p.entryPx) * Math.sign(p.szi) : p.uPnl };
   const liq: Line[] = [];
   if (p.liqPx && p.liqPx > 0) {
@@ -132,7 +148,6 @@ function linesFor(coin: string, held?: Held | null): Line[] {
     const hint = amount ? `Estimated PnL from entry if the full position fills at the liquidation price: ${fmtIn(pnl, quote)}.\n\nHyperliquid charges no separate liquidation fee. The mark triggers liquidation. Orders execute against available liquidity, so fill prices can differ from the mark and the displayed book quotes. A backstop liquidation forfeits the maintenance margin.` : undefined;
     liq.push({ key: 'liq', kind: 'liq', price: round(p.liqPx, dec), parts: amount ? [price, amount, `· ${distance}`] : [`${price} · ${distance}`], buy: false, est: amount, pnl, hint });
   }
-  const exit = held?.key === 'position' ? [refused(exitLine(p, held.px, dec, held.exit?.order))] : [];
   return [...tags, pos, ...liq, ...orders, ...exit, ...extremeLines(p, dec)];
 }
 
@@ -255,8 +270,8 @@ function stack(groups: Group[], position: Box[], others: Box[], text: Box[], h: 
   return { ys, cost };
 }
 
-/** Draws the chart coin's position, liquidation and resting-order lines on `series` and keeps each one's label on its line, packed from the left so candles stay clear, left of x `newest()` (the newest bars) when that leaves over half the pane; kick() makes them follow a price scale change. Mirrors them into el's data-lines, and the position's MFE and MAE lines into data-extremes. */
-export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number, ceiling: () => number) {
+/** Draws the chart coin's position, liquidation and resting-order lines on `series` and keeps each one's label on its line, packed from the left so candles stay clear, left of x `newest()` (the newest bars) when that leaves over half the pane; kick() makes them follow a price scale change. Mirrors them into el's data-lines, and the position's MFE and MAE lines into data-extremes. `scale` turns the price scale's auto-scale back on, or widens it a little at its top or bottom. */
+export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number, ceiling: () => number, scale: { auto: () => void; widen: (top: boolean) => void }) {
   const orderBadge = (side: string, panel: string) => {
     const channels = [1, 3, 5].map((i) => {
       const background = parseInt(panel.slice(i, i + 2), 16);
@@ -277,7 +292,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const gain = l.gain ?? 0;
     const base = l.kind === 'position' ? gain > 0 ? color.buy : gain < 0 ? color.sell : color.neutral : l.buy ? color.buy : color.sell;
     const order = l.kind === 'order';
-    const alpha = order ? '30' : l.kind === 'position' ? '99' : quiet(l) ? '80' : '';
+    const alpha = order || (held?.finger && l.kind === 'position') ? '30' : l.kind === 'position' ? '99' : quiet(l) ? '80' : '';
     return {
       color: base + alpha,
       axisLabelVisible: !quiet(l) && (!groupedOrder || end),
@@ -355,7 +370,10 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     groups.sort((a, b) => Number(b.buy) - Number(a.buy) || (a.buy ? b.price - a.price : a.price - b.price));
     const member = new Map(groups.flatMap((g) => g.members.map((k) => [k, g.key] as const)));
     for (const t of lineLabels.list) t.group = member.get(t.key) ?? '';
-    const single = lineLabels.list.filter((t) => !t.group);
+    // The one under a finger is drawn over the others, which stay where they are.
+    const lifted = held?.finger && lineLabels.list.find((t) => t.kind === 'exit');
+    if (lifted) Object.assign(lifted, { left: home, y: Math.max(h / 2, Math.min(series.priceToCoordinate(lifted.price) ?? 0, paneH - h / 2)) });
+    const single = lineLabels.list.filter((t) => !t.group && t !== lifted);
     const digits = axisDigits();
     const close = new Set<Label>();
     // The price scale's tags show only a side's colour, and overlapping ones are pushed up to two labels off their lines; sorted, so only neighbours are compared.
@@ -365,7 +383,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       if (a?.buy !== b.buy || b.y - a.y >= h * (a.named && b.named ? 2.5 : 2.25)) return;
       close.add(a.t).add(b.t);
     });
-    const dragged = held?.key === 'position' ? 'exit' : held?.key;
+    const dragged = held?.finger ? undefined : held?.key === 'position' ? 'exit' : held?.key;
     for (const t of lineLabels.list) t.named = !!t.px && (t.key === dragged || close.has(t) || (digits !== undefined && Number(t.price.toFixed(digits)) !== t.price));
     const boxes = (on: (t: Label) => boolean): Box[] => single.filter((t) => t.y >= 0 && on(t)).map((t) => ({ top: t.y - h / 2, bot: t.y + h / 2, left: home, w: t.w }));
     const [position, others] = [boxes((t) => t.kind === 'position'), boxes((t) => t.kind !== 'position' && !quiet(t))];
@@ -458,20 +476,21 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   };
   const pointer = ['pointermove', 'pointerleave', 'wheel'];
   for (const type of pointer) el.addEventListener(type, wake, { passive: true });
-  const resized = new ResizeObserver(() => ((width = el.clientWidth), (tableW = table?.clientWidth ?? width), kick()));
+  const resized = new ResizeObserver(() => ((width = el.clientWidth), (tableW = table?.clientWidth ?? width), kick(), check()));
   resized.observe(el);
   if (table) resized.observe(table);
   series.subscribeDataChanged(kick);
 
   const trade = () => !!session.agent && session.holdsSigner;
-  // Phones and touch screens keep the ✕ only, so a scroll or a tap never moves an order.
+  // By mouse; on phones and touch screens a finger has its own way (see grab).
   const movable = () => trade() && !narrow.current;
+  const moves = (l: Line) => trade() && (l.kind === 'position' || (l.kind === 'order' && !chased(l.o)));
   const relabel = () => {
     const w = new Map(untrack(() => lineLabels.list.map((t) => [t.key, t])));
     const want = settings.chart.indicators.positions.on ? linesFor(market.coin, held) : [];
     const busy = (l: Line) => (l.kind === 'position' && closing.n > 0) || (!!l.o && (cancelling.has(l.o.oid) || (!!held?.sent && (held.key === l.key || held.exit?.order?.oid === l.o.oid))));
-    const drag = (l: Line) => movable() && (l.kind === 'position' || (l.kind === 'order' && !chased(l.o)));
-    lineLabels.list = want.map((l) => ({ ...l, x: (!!l.o || l.kind === 'position') && trade(), drag: drag(l), busy: busy(l), under: false, y: -1, left: PAD, w: w.get(l.key)?.w ?? 0, group: w.get(l.key)?.group ?? '', cap: 0, over: false, named: w.get(l.key)?.named ?? false }));
+    lineLabels.list = want.map((l) => ({ ...l, x: (!!l.o || l.kind === 'position') && trade(), drag: movable() && moves(l), hold: moves(l) || l.kind === 'exit', busy: busy(l), under: false, y: -1, left: PAD, w: w.get(l.key)?.w ?? 0, group: w.get(l.key)?.group ?? '', cap: 0, over: false, named: w.get(l.key)?.named ?? false }));
+    if (held?.finger) lineLabels.strip = stripOf(held, held.finger, want.find((l) => l.kind === 'exit'));
     untrack(follow);
     untrack(kick);
   };
@@ -480,9 +499,16 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   const show = () => ((el.dataset.drag = held ? JSON.stringify({ key: held.key, px: held.px, sent: held.sent, why: held.why }) : ''), relabel());
   const release = () => {
     if (!held) return;
-    held.end();
-    series.removePriceLine(held.ghost);
+    const { finger, ghost, end } = held;
+    end();
+    series.removePriceLine(ghost);
     held = null;
+    if (finger) {
+      lineLabels.strip = null;
+      setTimeout(() => (lineLabels.moving = !!held?.finger), SETTLE);
+      autoscale();
+      restyle();
+    }
     show();
   };
   const tickOf = () => meta.byName.get(market.coin) ?? { szDecimals: 0, spot: false };
@@ -500,7 +526,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   };
   // The plot shows ns-resize where a press grabs an order's line, and all over it while a drag is held.
   // 'top': on 'normal' a study line crossing the order line (a later series) wins the hover, though the press still grabs the order; the tools' primitive, attached first, still wins ties as its press does.
-  const cursor: ISeriesPrimitive<Time> = { hitTest: (_x, y) => ((held ? !held.sent : near(y)) ? { externalId: 'order-line', zOrder: 'top', cursorStyle: 'ns-resize' } : null) };
+  const cursor: ISeriesPrimitive<Time> = { hitTest: (_x, y) => ((held ? !held.sent && !held.finger : near(y)) ? { externalId: 'order-line', zOrder: 'top', cursorStyle: 'ns-resize' } : null) };
   series.attachPrimitive(cursor);
   const positionContext = (coin: string) => {
     const p = positionOf(coin);
@@ -510,11 +536,122 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     if (h.positionContext !== positionContext(h.coin)) throw new Error('Position or account changed: drag again');
     return positionExitForDrag(h.coin, h.px);
   };
+  const unmoved = (h: Held) => Math.abs(h.px - h.from) < tickSize(h.from, tickOf()) / 2;
+  const orderOf = (h: Held) => openOrders.list.find((o) => `o${o.oid}` === h.key);
+  /** Why the held price would be refused, or ''; for a position it also finds the exit to place or move. */
+  const refusal = (h: Held): string => {
+    const o = orderOf(h);
+    if (h.positionContext === undefined) return o ? moveRefusal(o, h.px) : '';
+    h.exit = undefined;
+    try { h.exit = planExit(h); }
+    catch (err) { return (err as Error).message; }
+    return '';
+  };
+
+  const account = () => `${net.current}:${viewAddress()}`;
+  const exitsAs = (h: Held, tp: boolean) => JSON.stringify(exitsOf(h.coin, (positionOf(h.coin)?.szi ?? 0) > 0, tp));
+  const stripOf = (h: Held, f: Finger, l = f.line): Strip | null => {
+    f.line = l;
+    if (!l) return null;
+    const exit = l.name === 'TP' || l.name === 'SL' ? ` ${l.name}` : '';
+    return { at: f.wait ? 'wait' : 'drag', l, why: h.why, state: f.done ? 'Sent' : h.sent ? 'Sending…' : 'Not sent', sent: h.sent, verb: (f.exits === '[]' ? 'Set' : 'Move') + exit, act };
+  };
+  /** Why a finger's change is over: '' if only the market changed, undefined while it can still be sent. */
+  const lost = (h: Held, f: Finger): string | undefined => {
+    if (h.coin !== market.coin) return '';
+    if (document.hidden) return 'the app was left';
+    if (!width) return 'the chart was left';
+    if (f.account !== account()) return 'account changed';
+    if (!trade()) return 'trading ended in this tab';
+    if (!settings.chart.indicators.positions.on) return 'the order lines were turned off';
+    if (f.position !== undefined && f.position !== positionContext(h.coin)) return 'position changed';
+    const o = orderOf(h);
+    if (h.positionContext === undefined && (!o || chased(o) || (!o.isTrigger && !(openSize(o) > 0)))) return 'the order was filled, cancelled or moved';
+    if (f.exits !== undefined && f.exits !== exitsAs(h, f.tp!)) return `${f.tp ? 'TP' : 'SL'} orders changed`;
+  };
+  /** While it waits, the connection, the book and the kind of exit it was let go as count too. */
+  const doubt = (h: Held, f: Finger): string => {
+    if (f.wait && socket.state !== 'open') return 'reconnecting to Hyperliquid';
+    if (f.wait && Date.now() - bbo.seen > STALE) return 'book is stale (>3s)';
+    const why = refusal(h);
+    if (f.tp === undefined || !h.exit || h.exit.tp === f.tp) return why;
+    h.exit = undefined;
+    return `the mark passed it: ${f.tp ? 'a TP here is now an SL' : 'an SL here is now a TP'}`;
+  };
+  const lose = (why: string) => {
+    const l = held?.finger?.line;
+    if (l && why) toast.error(`${l.name} ${l.px} not sent: ${why}`);
+    release();
+  };
+  /** A finger's change against the feeds as they are now: dropped by name once what it was made for has changed, held back while it would be refused. */
+  const check = () => {
+    const h = held, f = h?.finger;
+    if (!h || !f || h.sent) return;
+    const over = lost(h, f);
+    const why = over === undefined ? doubt(h, f) : '';
+    untrack(() => {
+      if (over !== undefined) return lose(over);
+      const o = orderOf(h), sz = o && openSize(o);
+      if (why === h.why && sz === f.sz) return;
+      [h.why, f.sz] = [why, sz];
+      if (f.line) h.ghost.applyOptions({ color: ghostColor(f.line, why) });
+      show();
+    });
+  };
+  /** The strip's buttons. */
+  const act = (send: boolean) => {
+    const h = held;
+    if (!h?.finger?.wait || h.sent) return;
+    if (!send) return release();
+    check();
+    if (held === h && !h.why) drop();
+  };
+  let hint: ReturnType<typeof setTimeout> | undefined;
+  const tip = (text: string) => {
+    lineLabels.strip = { at: 'tip', text };
+    clearTimeout(hint);
+    hint = setTimeout(() => lineLabels.strip?.at === 'tip' && (lineLabels.strip = null), 3000);
+  };
+
+  // A finger holds the scale still. One it widened stays so until the change ends, or its line would leave the pane.
+  let scaled: '' | 'auto' | 'wide' = '';
+  const freeze = () => {
+    if (!series.priceScale().options().autoScale) return;
+    series.priceScale().setAutoScale(false);
+    scaled = 'auto';
+  };
+  const autoscale = () => {
+    if (scaled) scale.auto();
+    scaled = '';
+  };
+  /** The finger let go: an order or exit back at its own price, or a position whose label never moved, is as before; any other change waits. */
+  const rest = () => {
+    const h = held!, f = h.finger!;
+    h.end();
+    if (h.positionContext === undefined ? unmoved(h) : !f.moved || h.exit?.order?.triggerPx === h.px) return release();
+    f.wait = true;
+    if (h.positionContext !== undefined) f.exits = exitsAs(h, (f.tp = f.line?.name === 'TP'));
+    if (scaled === 'auto') autoscale();
+    h.ghost.applyOptions({ lineStyle: LineStyle.Dashed });
+    show();
+  };
+  // The element a lifted touch began on. Its moves and its end are kept from the browser, which would swallow the next tap after a quick release, and click what is then under the finger; heard there too, as the touches of an element that left the page no longer reach the chart.
+  let taken: EventTarget | null = null;
+  const keep = (e: Event) => {
+    if (e.target !== taken) return;
+    if (e.cancelable) e.preventDefault();
+    if (e.type !== 'touchmove') taken = null;
+  };
+  const noMenu = (e: Event) => taken && e.preventDefault();
+  const TOUCH = ['touchmove', 'touchend', 'touchcancel'];
+  for (const type of TOUCH) el.addEventListener(type, keep, { passive: false });
+  el.addEventListener('contextmenu', noMenu);
+
   const drop = () => {
     const h = held!;
     const t = lineLabels.list.find((l) => l.key === h.key);
-    if (!t || h.why || Math.abs(h.px - h.from) < tickSize(h.from, tickOf()) / 2) return release();
-    if (yOf(h.px) < 0) return toast.error('released off the chart: order not moved'), release();
+    if (!t || (!h.finger && (h.why || unmoved(h)))) return release();
+    if (!h.finger && yOf(h.px) < 0) return toast.error('released off the chart: order not moved'), release();
     if (socket.state !== 'open') return toast.error('reconnecting to Hyperliquid: order not moved'), release();
     let o = t.o;
     if (h.positionContext !== undefined) {
@@ -529,8 +666,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
         return release();
       }
     }
-    // The row can trail the fill feed, and a modify at its old size would trade the filled part again.
-    if (o?.origSzKnown && !o.isTrigger) o = { ...o, sz: Math.min(o.sz, roundSz(o.origSz - filledSizeOf(o), tickOf().szDecimals)) };
+    if (o) o = { ...o, sz: openSize(o) };
     if (o && !o.isTrigger && !(o.sz > 0)) return toast.error('order already filled: not moved'), release();
     h.sent = true;
     show();
@@ -539,6 +675,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       .catch((err) => (toast.error(err?.message || 'failed'), false))
       .then((ok) => {
         if (ok && plain) toast.info(plain);
+        if (ok && h.finger) (h.finger.done = true), save(USED, true), held === h && show();
         return ok ? setTimeout(() => held === h && release(), HOLD) : held === h && release();
       });
   };
@@ -548,48 +685,126 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const closes = (positionOf(o.coin)?.szi ?? 0) * (o.side === 'A' ? 1 : -1) > 0;
     if (o.isTrigger && o.reduceOnly && !isTrailing(o) && closes) ui.overlay = { kind: 'positionTpsl', coin: o.coin, focus: o.orderType.startsWith('Take') ? 'TP' : 'SL' };
   };
-  /** Claims a left press on a draggable label (not its ✕) or within GRAB px of a draggable order's line; it drags once the pointer travels DEAD px, mostly vertically. */
-  const grab = (e: MouseEvent): boolean => {
-    const t = e.button === 0 && !e.shiftKey && !held ? labelAt(e) : undefined;
-    if (!t?.drag) return false;
+  /** Claims a left press on a draggable label (not its ✕) or within GRAB px of a draggable order's line; it drags once the pointer travels DEAD px, mostly vertically. A finger drags a label it held LIFT ms, or one that waits at once, and its change then waits for the strip's button. */
+  const grab = (e: MouseEvent, finger = false): boolean => {
+    if (finger) taken = null;
+    const again = finger && held?.finger?.wait ? held : null;
+    const t = e.button === 0 && !e.shiftKey && (!held || again) ? labelAt(e) : undefined;
+    const low = series.getPane().getHeight() < LOW;
+    if (!t || !(again ? !low && !again.sent && t.kind === 'exit' : finger ? moves(t) : t.drag)) return false;
     const coin = market.coin;
     const context = t.kind === 'position' ? positionContext(coin) : undefined;
     // The line moves by the pointer's travel, so a grab off-centre neither jumps it nor moves it on a release back at the press.
-    const y0 = (series.priceToCoordinate(t.price) ?? t.y) - e.clientY;
+    const paneY = (y: number) => (finger ? Math.max(0, Math.min(y, series.getPane().getHeight())) : y);
+    const offset = (m: MouseEvent) => paneY(series.priceToCoordinate(t.price) ?? t.y) - m.clientY;
+    let y0 = offset(e);
+    let last = e;
+    const lift = (by?: Finger) => {
+      const ghost = series.createPriceLine({ price: t.price, title: '', color: ghostColor(t), lineWidth: by ? 2 : 1, lineStyle: by ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: true });
+      held = { coin, key: t.key, from: t.price, px: t.price, ghost, sent: false, why: '', end, positionContext: context, finger: by };
+      return true;
+    };
     // A click with a jitter, or a sideways pan started on a line, moves nothing.
     const start = (m: MouseEvent) => {
+      if (finger) return hold();
       const [dx, dy] = [Math.abs(m.clientX - e.clientX), Math.abs(m.clientY - e.clientY)];
       if (Math.max(dx, dy) < DEAD) return false;
       if (dx > dy || coin !== market.coin) return cancel(), false;
-      const ghost = series.createPriceLine({ price: t.price, title: '', color: ghostColor(t), lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true });
-      held = { coin, key: t.key, from: t.price, px: t.price, ghost, sent: false, why: '', end, positionContext: context };
+      return lift();
+    };
+    const own = () => {
+      taken = e.target;
+      for (const type of TOUCH) taken!.addEventListener(type, keep, { passive: false });
+    };
+    let barred = false;
+    /** The hold is over: the label is lifted, unless it left meanwhile or the pane is too low to aim in. */
+    const hold = () => {
+      if (barred) return false;
+      clearTimeout(timer);
+      own();
+      if (low) tip('Open full screen to move orders');
+      barred = low || !!held || coin !== market.coin || !lineLabels.list.some((l) => l.key === t.key && !l.group);
+      if (barred) return false;
+      navigator.vibrate?.(10);
+      y0 = offset(last);
+      lift({ account: account(), position: context ?? (t.name === 'TP' || t.name === 'SL' ? positionContext(coin) : undefined), moved: false, wait: false, done: false });
+      lineLabels.moving = true;
+      freeze();
+      restyle();
+      show();
       return true;
     };
+    // By event time, as a busy page can run the timer before the moves and the release that came first.
+    const early = (m: MouseEvent) => finger && !again && m.timeStamp - e.timeStamp < LIFT;
+    /** It was a tap or a swipe after all. A tap goes back to the browser; a swipe stays with its label, as lifted touches do. */
+    const undo = () => {
+      cancel();
+      taken = null;
+      lineLabels.moving = false;
+    };
+    const other = (m: MouseEvent) => (m as PointerEvent).pointerId !== (e as PointerEvent).pointerId;
+    const swiped = (m: MouseEvent) => early(m) && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) >= SWIPE;
     const move = (m: MouseEvent) => {
-      const px = held || start(m) ? snap(y0 + m.clientY) : null;
+      if (finger ? other(m) || (held && !held.finger) : held?.finger) return;
+      // A busy page gets its moves merged into one, stamped as the last.
+      if (swiped(m) || (finger && (m as PointerEvent).getCoalescedEvents?.().some(swiped))) return undo(), own();
+      if (early(m)) return void (last = m);
+      if (again && last === e && Math.abs(m.clientY - e.clientY) < DEAD) return;
+      const px = held || start(m) ? snap(paneY(y0 + m.clientY)) : null;
+      last = m;
       if (!held || px === null) return;
       held.px = px;
-      held.why = t.o ? moveRefusal(t.o, px) : '';
-      if (held.positionContext !== undefined) {
-        try { held.exit = planExit(held); }
-        catch (err) { held.exit = undefined; held.why = (err as Error).message; }
-      }
+      if (held.finger) held.finger.moved ||= !unmoved(held);
+      held.why = refusal(held);
       held.ghost.applyOptions({ price: px, color: ghostColor(t, held.why) });
       show();
+    };
+    // Within EDGE of the pane's top or bottom, once moved that way, the scale widens there a little each frame, but on a 120 Hz screen every other, and the line stays under the finger.
+    const top = finger ? el.getBoundingClientRect().top : 0;
+    let next = 0;
+    const creep = (now: number) => {
+      if (signal.aborted) return;
+      requestAnimationFrame(creep);
+      if (now < next) return;
+      next = now + 12;
+      const [y, by] = [last.clientY - top, last.clientY - e.clientY];
+      const up = y < EDGE && by <= -SWIPE;
+      if (!held?.finger || !(up || (y > series.getPane().getHeight() - EDGE && by >= SWIPE))) return;
+      if (scaled) scaled = 'wide';
+      scale.widen(up);
+      move(last);
     };
     const cancel = () => (end(), release());
     const key = (k: KeyboardEvent) => k.code === 'Escape' && (k.preventDefault(), k.stopPropagation(), cancel());
     // A click on a resting limit's tag, with no drag, opens it for editing, unless the tag is still settling, like its ✕.
     const onTag = !!(e.target as Element).closest('.tag') && performance.now() - (clear.get(t.key)?.at ?? -SETTLE) >= SETTLE;
-    const up = (m: MouseEvent) => (m.button ? cancel() : (end(), held ? drop() : onTag && t.o && edit(t.o)));
+    const up = (m: MouseEvent) => (held?.finger ? end() : m.button ? cancel() : (end(), held ? drop() : onTag && t.o && edit(t.o)));
+    const letGo = (m: MouseEvent) => {
+      if (other(m)) return;
+      if (!early(m)) return void (end(), (held?.finger || hold()) && rest());
+      undo();
+      if (!load(USED, false) && !(e.target as Element).closest('button')) tip(low ? 'Open full screen to move orders' : t.o ? 'Hold, then drag to move this order' : 'Hold, then drag up or down to set TP or SL');
+    };
     const over = new AbortController();
     const { signal } = over;
-    const end = () => over.abort();
-    window.addEventListener('mousemove', move, { signal });
-    window.addEventListener('mouseup', up, { signal });
+    const timer = finger && !again ? setTimeout(hold, e.timeStamp + LIFT - performance.now()) : 0;
+    const end = () => (clearTimeout(timer), over.abort());
+    window.addEventListener(finger ? 'pointermove' : 'mousemove', move as EventListener, { signal });
+    window.addEventListener(finger ? 'pointerup' : 'mouseup', (finger ? letGo : up) as EventListener, { signal });
     window.addEventListener('keydown', key, { capture: true, signal });
     // A release outside the window is never seen, so a later click there must not send.
     window.addEventListener('blur', cancel, { signal });
+    if (!finger) return true;
+    // A second finger, a touch the browser took and a turn of the phone all drop it.
+    for (const type of ['pointerdown', 'pointercancel']) window.addEventListener(type, cancel, { capture: true, signal });
+    matchMedia('(orientation: portrait)').addEventListener('change', cancel, { signal });
+    requestAnimationFrame(creep);
+    if (!again) return true;
+    own();
+    Object.assign(again, { end, finger: { ...again.finger, wait: false, tp: undefined, exits: undefined } });
+    again.ghost.applyOptions({ lineStyle: LineStyle.Solid });
+    freeze();
+    show();
     return true;
   };
 
@@ -617,10 +832,32 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       const now = h && want.find((l) => l.key === h.key);
       const exit = h?.exit;
       const exitShown = h?.sent && exit && want.some(({ o }) => o?.isTrigger && o.reduceOnly && !isTrailing(o) && o.side === exit.side && o.triggerPx === h.px && o.orderType.startsWith('Take') === exit.tp);
-      if (h && (!movable() || h.coin !== market.coin || !now || (h.positionContext !== undefined && h.positionContext !== positionContext(h.coin)) || (h.sent && (exit ? exitShown : now.price === h.px)))) {
+      if (h && (h.sent || !h.finger) && (!(h.finger ? trade() : movable()) || h.coin !== market.coin || !now || (h.positionContext !== undefined && h.positionContext !== positionContext(h.coin)) || (h.sent && (exit ? exitShown : now.price === h.px)))) {
         if (!h.sent) toast.error('order changed: drag cancelled, nothing sent');
         untrack(release);
       }
+    });
+    // A finger's change is checked on every update it depends on and as the book goes stale; Esc, Back and leaving the app drop it.
+    const phase = $derived(lineLabels.strip?.at ?? 'tip');
+    const live = $derived(phase !== 'tip');
+    $effect(() => {
+      if (phase === 'tip') return;
+      check();
+      const timer = setTimeout(check, bbo.seen + STALE + 1 - Date.now());
+      return () => clearTimeout(timer);
+    });
+    $effect(() => {
+      if (!live) return;
+      const back = () => void (held?.sent || release());
+      const key = (k: KeyboardEvent) => k.code === 'Escape' && !ui.overlay && (k.preventDefault(), k.stopPropagation(), back());
+      const unwatch = watchBack(back);
+      window.addEventListener('keydown', key, true);
+      document.addEventListener('visibilitychange', check);
+      return () => {
+        unwatch();
+        window.removeEventListener('keydown', key, true);
+        document.removeEventListener('visibilitychange', check);
+      };
     });
     // Esc (once no overlay takes it) or a press outside the group's label and list closes the list.
     $effect(() => {
@@ -643,7 +880,12 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     kick,
     grab,
     off: () => {
+      if (held?.finger && !held.sent) lose('the chart was left');
       release();
+      clearTimeout(hint);
+      Object.assign(lineLabels, { moving: false, strip: null });
+      for (const type of TOUCH) el.removeEventListener(type, keep);
+      el.removeEventListener('contextmenu', noMenu);
       series.detachPrimitive(cursor);
       off();
       cancelAnimationFrame(raf);

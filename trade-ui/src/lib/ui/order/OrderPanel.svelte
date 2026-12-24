@@ -24,7 +24,7 @@
   import { bbo, watchBbo } from '$lib/market/book.svelte';
   import { assetData } from '$lib/account/assetData.svelte';
   import { balanceOf, freeOf, inventory, modeOf, positionOf } from '$lib/account/inventory.svelte';
-  import { session, connectWallet, enableTrading, viewAddress } from '$lib/session/session.svelte';
+  import { RELINK, session, connectWallet, enableTrading, viewAddress } from '$lib/session/session.svelte';
   import { persist, settings, type Sizing } from '$lib/settings/settings.svelte';
   import { convertSize, estFill, marketBuyPx, midPx, maxSize, refPx, resolveSize, ticketSizing } from '$lib/orders/size';
   import type { Draft } from '$lib/orders/market';
@@ -59,7 +59,7 @@
   const tifHelpId = $props.id();
   let tifHelpOpen = $state(false);
   const selectedTif = $derived(TIFS.find((option) => option.value === (isTrigger(ticket.kind) ? 'Gtc' : ticket.tif)) ?? TIFS[0]);
-  const LABEL = { connect: 'Connect', enable: 'Enable Trading', readonly: 'Read-only', ready: 'Place Order' } as const;
+  const LABEL = { connect: 'Connect', enable: 'Enable Trading', relink: 'Link again', readonly: 'Read-only', ready: 'Place Order' } as const;
 
   const coin = $derived(market.coin);
   const szDecimals = $derived(meta.byName.get(coin)?.szDecimals);
@@ -78,7 +78,7 @@
   const showTif = $derived(priced || kind === 'scale');
   $effect(() => { if (!showTif) tifHelpOpen = false; });
   const showTpsl = $derived(!spot && (kind === 'market' || kind === 'limit'));
-  const mode = $derived(!session.master ? 'connect' : session.readOnlyReason ? 'readonly' : !session.agent ? 'enable' : 'ready');
+  const mode = $derived(!session.master ? 'connect' : session.readOnlyReason ? 'readonly' : !session.agent ? (session.linked ? 'relink' : 'enable') : 'ready');
 
   const tryOr = <T,>(f: () => T, fallback: T): T => {
     try {
@@ -389,6 +389,7 @@
   async function submit(viaKey: boolean) {
     if (placing.busy && !viaKey) return void toast.error('an order from the ticket is still in flight');
     const m = mode;
+    if (m === 'relink' && !viaKey) return void (ui.overlay = 'linkScan');
     const fail = (err: unknown) => {
       placing.error = (err as Error).message || 'order failed';
       toast.error(placing.error);
@@ -405,17 +406,18 @@
       } else {
         // A typed order is checked before the wallet prompt, so a bad one is refused before anything is signed.
         if (sz > 0 || typedSize() || viaKey) await build();
-        if (viaKey) throw new Error(m === 'readonly' ? session.readOnlyReason : m === 'connect' ? 'Connect a wallet first' : 'Enable trading first');
-        if (m === 'connect') prompt = true;
-        else await enableTrading();
+        if (viaKey) throw new Error(m === 'readonly' ? session.readOnlyReason : m === 'connect' ? 'Connect a wallet first' : m === 'relink' ? RELINK : 'Enable trading first');
+        prompt = true;
       }
     } catch (err) {
       fail(err);
     } finally {
       placing.busy = --sending > 0;
     }
-    // connectWallet refuses while the ticket is busy, so its prompt opens once the check is done.
-    if (prompt) await connectWallet().catch(fail);
+    // The wallet's prompt can stay open for long, so the ticket is not busy meanwhile; connectWallet would refuse.
+    if (!prompt) return;
+    const asked = session.master;
+    await (m === 'connect' ? connectWallet() : enableTrading()).then(() => (placing.error = ''), (e) => (session.master === asked ? fail(e) : toast.error(e.message)));
   }
   $effect(() => {
     active = submit;
@@ -635,7 +637,7 @@
     position: relative; height: var(--ctl); border: 1px solid transparent; border-radius: var(--radius); font-size: var(--fs);
     transition: background-color 0.2s ease-in-out, color 0.2s ease-in-out;
   }
-  .submit.connect, .submit.enable { background: var(--accent); color: var(--bg); }
+  .submit.connect, .submit.enable, .submit.relink { background: var(--accent); color: var(--bg); }
   .submit.readonly { background: var(--surface); color: var(--dim); }
   .submit.ready { background: var(--buy); color: var(--bg); }
   .submit.ready.sell { background: var(--sell-action); }

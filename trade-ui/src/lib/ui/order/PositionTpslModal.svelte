@@ -99,6 +99,7 @@
   const p = $derived(positionOf(coin));
   const mark = $derived.by(() => { try { return markOf(coin); } catch { return NaN; } });
   const authorized = $derived(!!session.agent && session.holdsSigner && session.master === owner);
+  const unauthorized = $derived(session.readOnlyReason ? `${session.readOnlyReason}.` : session.linked ? 'This phone needs a new link to confirm.' : 'Enable trading to confirm.');
   const changed = () => !p || p.szi !== size || p.entryPx !== entry || viewAddress() !== owner || net.current !== network;
 
   function preview() {
@@ -214,12 +215,12 @@
   {#if previewed.changes.length}<div class="changes">
     {#each previewed.changes as change}<div title={change.order ? `Modify order ${change.order.oid}` : 'Add trigger market'}><span>{change.kind} · {change.order ? 'Modify' : 'Market'} {long ? 'sell' : 'buy'}{change.sz ? ` ${fmtSz(change.sz, d)}` : ''}</span><span>{fmtPx(change.px, d)}</span></div>{/each}
   </div>{/if}
-  {#if !authorized}<p class="dim">Enable trading to confirm. Preview is available read-only.</p>{/if}
+  {#if !authorized}<p class="dim">{unauthorized} Preview is available read-only.</p>{/if}
   {#if !attempted && previewed.error}<p class="err" data-testid="position-tpsl-error">{previewed.error}</p>{/if}
   {#if result}<p role="status" data-testid="position-tpsl-result">{result}</p>{/if}
   <div class="actions">
     <button disabled={busy} onclick={close}>{attempted ? 'Close' : 'Cancel'}</button>
-    <button class="go" data-testid="position-tpsl-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={busy ? 'Submission in progress.' : attempted ? 'Already submitted. Review Open orders before reopening.' : !authorized ? 'Enable trading to confirm.' : previewed.error || 'Enter a take-profit or stop-loss price to confirm.'} disabled={busy || attempted || !authorized || !!previewed.error || !previewed.changes.length} onclick={confirm}>{busy ? 'Sending…' : 'Confirm TP/SL'}</button>
+    <button class="go" data-testid="position-tpsl-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={busy ? 'Submission in progress.' : attempted ? 'Already submitted. Review Open orders before reopening.' : !authorized ? unauthorized : previewed.error || 'Enter a take-profit or stop-loss price to confirm.'} disabled={busy || attempted || !authorized || !!previewed.error || !previewed.changes.length} onclick={confirm}>{busy ? 'Sending…' : 'Confirm TP/SL'}</button>
   </div>
 </div>
 

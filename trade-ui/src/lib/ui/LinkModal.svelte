@@ -42,7 +42,7 @@
   {#if session.master && !session.linked}
     <h4>Link a new phone (replaces the current one)</h4>
     {#if qr}
-      <p data-testid="link-signin">Open {location.origin} on your phone and sign in first, then scan.</p>
+      <p data-testid="link-signin">Open {location.origin} on your phone, then scan.</p>
       <div class="qr" data-testid="link-qr" data-link={qr.url}>{@html qr.svg}</div>
       <p class="dim">Then type the PIN on the phone. The QR hides in 60 s and the link expires 10 minutes after it was made.</p>
       <button class="confirm" onclick={(e) => (e.currentTarget.blur(), (qr = null))}>Hide</button>

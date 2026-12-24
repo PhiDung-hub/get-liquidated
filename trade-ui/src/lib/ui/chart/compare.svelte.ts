@@ -7,9 +7,10 @@ import { socket } from '$lib/transport/ws.svelte';
 import { MAX_COMPARE, persist, settings } from '$lib/settings/settings.svelte';
 import { fmtNum, fmtPct, pxDecimals } from '$lib/util/format';
 import { toast } from '../toast.svelte';
-import { css } from './theme.svelte';
+import { css, onTheme } from './theme.svelte';
 
-const COLORS = ['#cfd2d7', '#83b236', '#cb64db', '#a88758', '#7d8a9c'];
+/** The first compared market takes the theme's text colour. */
+const COLORS = [undefined, '#83b236', '#cb64db', '#a88758', '#7d8a9c'];
 export interface CompareRow { coin: string; color: string; value: string; pct: string }
 /** The compared markets drawn now, in their saved order. */
 export const compareView = $state({ rows: [] as CompareRow[] });
@@ -53,6 +54,8 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
   const unloaded = new Set<string>();
   let ctx = '';
   let hover: number | null = null;
+  let first = css('--text');
+  const colorOf = (i: number) => COLORS[i] ?? first;
   let seen: Bar[] = [];
   let times = new Set<number>();
   let queued = false;
@@ -116,11 +119,11 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     const pct = lines.size > 1;
     compareView.rows = compared().flatMap((coin, i) => {
       const l = lines.get(coin);
-      if (!l) return unloaded.has(coin) ? [{ coin, color: COLORS[i], value: '—', pct: '' }] : [];
+      if (!l) return unloaded.has(coin) ? [{ coin, color: colorOf(i), value: '—', pct: '' }] : [];
       const at = hover === null ? l.pts.at(-1) : l.pts.findLast((b) => b.time <= hover!);
       const base = l.pts.find((b) => b.time >= from * 1000);
       const d = at && base ? at.close - base.close : 0, points = fmtNum(d, l.dec);
-      return [{ coin, color: COLORS[i], value: at ? fmtNum(at.close, l.dec) : '', pct: pct && at && base && l.have <= first + MS[l.interval] ? `${/[1-9]/.test(points) ? (d > 0 ? '+' : '') + points : fmtNum(0, l.dec)} (${fmtPct(at.close / base.close - 1)})` : '' }];
+      return [{ coin, color: colorOf(i), value: at ? fmtNum(at.close, l.dec) : '', pct: pct && at && base && l.have <= first + MS[l.interval] ? `${/[1-9]/.test(points) ? (d > 0 ? '+' : '') + points : fmtNum(0, l.dec)} (${fmtPct(at.close / base.close - 1)})` : '' }];
     });
   }
   /** Mirrors the lines into el's data-compare and re-places the labels, once a frame. */
@@ -143,7 +146,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     chart.applyOptions({ leftPriceScale: { visible: [...lines.values()].some((l) => l.pts.length > 0), mode: lines.size > 1 ? PriceScaleMode.Percentage : PriceScaleMode.Normal } });
     // Only on a change: with the pointer on the chart, moving the bars of a line restyled since the last paint throws "Value is null".
     lines.forEach((l) => {
-      const color = COLORS[compared().indexOf(l.coin)] ?? COLORS[0];
+      const color = colorOf(compared().indexOf(l.coin));
       if (l.s.options().color !== color) l.s.applyOptions({ color });
     });
     report();
@@ -168,7 +171,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
 
   function add(coin: string, interval: Interval) {
     if (meta.byName.get(coin)?.isDelisted) return fail(coin, 'delisted');
-    const s = chart.addSeries(LineSeries, { priceScaleId: 'left', color: COLORS[0], lineWidth: 2, priceLineVisible: false, baseLineVisible: false, crosshairMarkerVisible: false });
+    const s = chart.addSeries(LineSeries, { priceScaleId: 'left', color: first, lineWidth: 2, priceLineVisible: false, baseLineVisible: false, crosshairMarkerVisible: false });
     const key = `${coin}|${interval}`;
     const now = Date.now();
     const from = snapshotFrom(interval, now);
@@ -233,6 +236,10 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
   chart.timeScale().subscribeVisibleTimeRangeChange(onRange);
 
   const off = $effect.root(() => {
+    onTheme(() => {
+      first = css('--text');
+      layout();
+    });
     $effect(() => {
       const coin = market.coin;
       const interval = settings.chart.interval;

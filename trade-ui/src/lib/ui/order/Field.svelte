@@ -57,16 +57,17 @@
 
 <style>
   .field { display: flex; align-items: center; gap: 4px; height: var(--ctl); padding: 0 8px; color: var(--dim); }
-  .label { text-align: left; white-space: nowrap; }
+  .label { flex-shrink: 1000; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  .label.tight { position: relative; color: transparent; }
+  .label.tight::after { content: attr(data-short); position: absolute; top: 50%; left: 0; transform: translateY(-50%); max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
   input, .value { flex: 1; min-width: 0; text-align: right; color: var(--bright); font-variant-numeric: tabular-nums; }
-  input { height: 100%; padding: 0; background: none; border: 0; border-radius: 0; outline: none; caret-color: var(--bright); }
+  input { flex: 1 1 calc(var(--typed) * 1ch + 1ch); height: 100%; padding: 0; background: none; border: 0; border-radius: 0; outline: none; caret-color: var(--bright); }
+  /* A digit's width for every character is a little too much for a figure with a point, and took the label's room. */
+  @supports (field-sizing: content) { input:where(:not(:placeholder-shown)) { flex-basis: auto; field-sizing: content; } }
   .suffix { display: inline-flex; align-items: center; align-self: stretch; color: var(--bright); white-space: nowrap; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .field { padding: 0 6px; }
-    .label { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .label.tight { position: relative; color: transparent; }
-    .label.tight::after { content: attr(data-short); position: absolute; top: 50%; left: 0; transform: translateY(-50%); max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
     input, .value { min-width: 3ch; }
-    input { flex: 1 1 calc(var(--chars) * 1ch + 1ch); }
+    input { flex: 1 1 calc(var(--chars) * 1ch + 1ch); field-sizing: fixed; }
   }
 </style>

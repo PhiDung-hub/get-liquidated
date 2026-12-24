@@ -160,13 +160,19 @@ async function firstPx(c: Chase, rt: Runtime): Promise<number> {
   return px;
 }
 
-/** Refused as post-only because the price moved on the way, nothing rests: it is placed once more, at the new best. */
+/** Refused as post-only because the price moved on the way, nothing rests: it is placed again at the new best, a few times at most as x and Alt+B/S wait for it. */
+const crossed = (why: string) => /^placement error: .*immediately matched/i.test(why);
+const PLACEMENTS = 4;
+
 async function firstPlacement(c: Chase, rt: Runtime): Promise<string> {
-  const px = await firstPx(c, rt);
-  const why = await placeResting(c, px, c.sz);
-  if (!/^placement error: .*immediately matched/i.test(why)) return why;
-  const next = await firstPx(c, rt);
-  return next === px ? why : placeResting(c, next, c.sz);
+  let was = 0, why = '';
+  for (let n = 0; n < PLACEMENTS; n++) {
+    const px = await firstPx(c, rt);
+    if (px === was) break;
+    why = await placeResting(c, (was = px), c.sz);
+    if (!crossed(why)) break;
+  }
+  return why;
 }
 
 function watch(c: Chase, rt: Runtime) {
@@ -282,7 +288,7 @@ async function unsure(c: Chase) {
   void stopChase(c.id, MODIFY_UNKNOWN);
 }
 
-async function replace(c: Chase, rt: Runtime, why: string, unfilled: number) {
+async function replace(c: Chase, rt: Runtime, why: string, unfilled: number, n = 1): Promise<void> {
   if (!(rt.last.bid > 0 && rt.last.ask > 0)) return void stopChase(c.id, `no book to re-place after: ${why}`);
   const px = best(c, rt.last);
   if (beyondCap(c, px)) return void stopChase(c.id, 'cap');
@@ -291,6 +297,7 @@ async function replace(c: Chase, rt: Runtime, why: string, unfilled: number) {
   const blockedWhy = blocked(c, px, sz);
   if (blockedWhy) return void stopChase(c.id, blockedWhy);
   const reason = await placeResting(c, px, sz).catch((e: Error) => e.message);
+  if (n < PLACEMENTS && crossed(reason) && best(c, rt.last) !== px) return replace(c, rt, why, unfilled, n + 1);
   if (reason) void stopChase(c.id, reason === 'filled' || reason === PLACEMENT_UNKNOWN ? reason : `re-place failed after ${why}: ${reason}`);
 }
 

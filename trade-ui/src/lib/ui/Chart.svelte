@@ -1381,10 +1381,10 @@
         {/if}
         {#each legendOpen ? compareView.rows : [] as r (r.coin)}
           <div class="ind" data-testid="legend-compare" data-coin={r.coin}>
-            <span style:color={r.color}>{nameOf(r.coin)}</span>
-            <b class="val" data-testid="compare-value">{r.value}</b>
-            {#if r.pct}<b class="val" style:color={r.color} data-testid="compare-pct">{r.pct}</b>{/if}
+            <span class="plot" style:--plot={r.color}>{nameOf(r.coin)}</span>
             <button class="rm" data-testid="compare-remove" title="Stop comparing {nameOf(r.coin)}" aria-label="Stop comparing {nameOf(r.coin)}" onclick={(e) => (e.currentTarget.blur(), toggleCompare(r.coin))}>×</button>
+            <b class="val" data-testid="compare-value">{r.value}</b>
+            {#if r.pct}<b class="val plot" style:--plot={r.color} data-testid="compare-pct">{r.pct}</b>{/if}
           </div>
         {/each}
       </div>
@@ -1565,7 +1565,7 @@
   .ind .name { color: var(--text); font-weight: 500; }
   .vals { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; }
   /* A plot's colour is picked for its line; as text it is moved toward the text colour to stay readable in every theme. */
-  .ind .vals .val { color: color-mix(in oklab, var(--plot) 60%, var(--text)); }
+  .ind .vals .val, .ind .plot { color: color-mix(in oklab, var(--plot) 60%, var(--text)); }
   .study > .name { min-width: 0; white-space: normal; }
   .study { position: relative; pointer-events: auto; }
   .study .inputs { min-width: 0; min-height: 0; padding: 0; background: none; border: 0; color: var(--dim); font: inherit; }

@@ -38,7 +38,7 @@ function add(choice: Choice) {
   choices = [...choices.filter((c) => c !== old), choice];
   if (old?.id === wallets.selected) {
     wallets.selected = choice.id;
-    save(key, choice.id);
+    if (load(key, null) === old.id) rememberWallet();
     bind();
   } else if (choice.id === wallets.selected) bind();
 }
@@ -65,22 +65,28 @@ export function discoverWallets(onAccounts: (accounts: unknown) => void) {
     const [id, name] = provider.isRabby ? ['io.rabby', 'Rabby'] : provider.isPhantom ? ['app.phantom', 'Phantom'] : provider.isMetaMask ? ['io.metamask', 'MetaMask'] : ['legacy.browser', 'Browser wallet'];
     add({ id, name, provider, announced: false });
   }
-  if (!wallets.selected && choices.length) {
-    const preferred = choices.find((c) => c.provider === window.ethereum && c.announced)
-      ?? choices.find((c) => c.id === 'io.rabby')
-      ?? choices.find((c) => c.id === 'io.metamask')
-      ?? choices.find((c) => c.announced)
-      ?? choices[0];
-    selectWallet(preferred.id);
-  }
-  else bind();
+  if (wallets.selected) bind();
+  else preferWallet();
 }
 
-function selectWallet(id: string) {
-  if (!choices.some((c) => c.id === id)) throw new Error('Wallet is unavailable — enable its extension and reload');
-  wallets.selected = id;
-  save(key, id);
+function preferWallet() {
+  const preferred = choices.find((c) => c.provider === window.ethereum && c.announced)
+    ?? choices.find((c) => c.id === 'io.rabby')
+    ?? choices.find((c) => c.id === 'io.metamask')
+    ?? choices.find((c) => c.announced)
+    ?? choices[0];
+  if (!preferred) return;
+  wallets.selected = preferred.id;
   bind();
+}
+
+/** Called once the selected wallet has given an account. */
+export const rememberWallet = () => save(key, wallets.selected);
+
+/** Only for a click that opens the wallet's own prompt: a remembered wallet that is gone gives way to one that is here. */
+export function clickedWallet() {
+  if (!choices.some((c) => c.id === wallets.selected)) preferWallet();
+  return selectedWallet();
 }
 
 export function selectedWallet() {

@@ -168,12 +168,14 @@
     resetSettings();
     msg = 'defaults restored';
   }
+  /** The wheel over a focused number box would change the value instead of scrolling. */
+  const unwheel = (e: Event) => { if (e.target === document.activeElement && e.target instanceof HTMLInputElement && e.target.type === 'number') e.target.blur(); };
   onDestroy(() => (clearTimeout(resetTimer), stopCapture(), persist()));
 </script>
 
 <div class="scrim" role="presentation" onclick={() => (ui.overlay = null)}></div>
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<div class="settings" role="dialog" tabindex="-1" aria-label="Settings" data-testid="settings" onclick={(e) => e.detail && e.target instanceof HTMLButtonElement && e.target.blur()}>
+<div class="settings" role="dialog" tabindex="-1" aria-label="Settings" data-testid="settings" onclick={(e) => e.detail && e.target instanceof HTMLButtonElement && e.target.blur()} onwheelcapture={unwheel}>
   <header>
     <h3>Settings</h3>
     {#if ui.settingsTab !== 'data'}<button class:sure={resetting} data-testid="settings-reset" onclick={reset}>{resetting ? 'Reset all?' : 'Reset all'}</button>{/if}

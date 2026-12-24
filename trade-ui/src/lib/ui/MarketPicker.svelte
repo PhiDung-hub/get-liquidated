@@ -27,12 +27,14 @@
   let pickerTop = $state<string>();
   let input: HTMLInputElement;
   let rows: HTMLDivElement;
+  /** Also on a click in the list, or the next letters typed would be page hotkeys. Pressed by keyboard, a sort header or a ★ keeps focus for the next press. */
+  const focusSearch = () => { if (!isTouch()) input.focus(); };
   onMount(() => {
     if (!compare && !document.querySelector('[data-testid="chart"].fullscreen')) {
       const bounds = document.querySelector('[data-testid="market-summary"]')?.getBoundingClientRect();
       if (bounds?.height) pickerTop = `${bounds.bottom + 8}px`;
     }
-    if (!isTouch()) input.focus();
+    focusSearch();
     void loadNotes();
     return watchPickerPrices();
   });
@@ -47,11 +49,6 @@
   function pickTab(t: Tab) {
     tab = t;
     sub = t === 'tradfi' ? 'stocks' : '';
-    if (!isTouch()) input.focus();
-  }
-  function pickSub(s: string) {
-    sub = s;
-    if (!isTouch()) input.focus();
   }
 
   const metrics = [['change', '24h change'], ['volume', 'Volume'], ['oi', 'Open interest']] as const;
@@ -128,7 +125,7 @@
   const hi = $derived(Math.max(0, list.findIndex((a) => a.name === highlightedCoin)));
 
   function choose(coin: string) {
-    if (compare) return void (toggleCompare(coin), !isTouch() && input.focus());
+    if (compare) return toggleCompare(coin);
     selectCoin(coin);
     ui.overlay = null;
   }
@@ -152,7 +149,8 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={() => (ui.overlay = null)}></div>
-<div class="picker" role="dialog" aria-label={compare ? `Compare with ${nameOf(market.coin)}` : 'Markets'} data-mode={compare ? 'compare' : 'select'} style:--picker-top={pickerTop}>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<div class="picker" role="dialog" tabindex="-1" onclickcapture={(e) => { if (e.detail || !(e.target as Element).closest('thead, .star-filter, .star')) focusSearch(); }} aria-label={compare ? `Compare with ${nameOf(market.coin)}` : 'Markets'} data-mode={compare ? 'compare' : 'select'} style:--picker-top={pickerTop}>
   {#if compare}
     <div class="cmp" data-testid="compare-list">
       <span class="dim">Compare {nameOf(market.coin)} with ({compared().length}/{MAX_COMPARE})</span>
@@ -176,7 +174,7 @@
   {#if subs.length}
     <nav class="tabs subs" aria-label="{tab === 'hip3' ? 'Dexes' : tab === 'spot' ? 'Quotes' : 'Categories'}">
       {#each subs as [id, label] (id)}
-        <button class="ui-tab" class:on={sub === id} aria-pressed={sub === id} data-testid="picker-sub-{id || 'all'}" onclick={() => pickSub(id)}>{label}</button>
+        <button class="ui-tab" class:on={sub === id} aria-pressed={sub === id} data-testid="picker-sub-{id || 'all'}" onclick={() => (sub = id)}>{label}</button>
       {/each}
     </nav>
   {/if}

@@ -1,5 +1,5 @@
 import { createSubscriber } from 'svelte/reactivity';
-import { discoverWallets, selectedWallet, parseAccounts, walletChoices, wallets } from './wallet.svelte';
+import { clickedWallet, discoverWallets, selectedWallet, parseAccounts, rememberWallet, walletChoices, wallets, type WalletProvider } from './wallet.svelte';
 import { ENDPOINTS, net, type Network } from '$lib/transport/network';
 import { inventory } from '$lib/account/inventory.svelte';
 import { info } from '$lib/transport/info';
@@ -27,6 +27,7 @@ export type ExtraAgent = { name: string; address: string; validUntil: number | n
 export const AGENT_NAME = 'trade-ui';
 export const PHONE_AGENT_NAME = 'trade-ui-phone';
 const AGENT_TTL_MS = 90 * 86_400_000;
+export const RELINK = "this phone's key is no longer approved — make a new link on the desktop";
 
 export const session = $state({
   master: null as string | null,
@@ -163,6 +164,14 @@ const syncSigner = () => (session.master && (visible || inFlight() || cutting())
 
 const walletAccounts = async (provider = wallet()) => parseAccounts(await provider.request({ method: 'eth_accounts' }));
 export const wallet = selectedWallet;
+/** Opens the wallet's prompt: eth_accounts is empty both while it is locked and when this site has no permission there. */
+async function askAccount(provider: WalletProvider) {
+  const [account] = parseAccounts(await provider.request({ method: 'eth_requestAccounts' }).catch((e) => {
+    throw e?.code === 4001 ? new Error('Cancelled in your wallet') : e?.code === -32002 ? new Error('Open your wallet and finish the pending request') : e;
+  }));
+  if (!account) throw new Error('Unlock your wallet and try again');
+  return account;
+}
 let walletPending = $state(false);
 /** These sheets show one account's positions or leverage and confirm on Enter, so a wallet switch waits until they close. */
 const sheetOpen = () => ui.overlay === 'sweep' || ui.overlay === 'leverage' || ui.overlay === 'margin' || modal()?.kind === 'leverage';
@@ -185,7 +194,9 @@ export async function initSession() {
   const active = startAccount(savedAccounts);
   if (active) return useMaster(active);
   const [account] = await walletAccounts().catch(() => []);
-  if (account && (!accounts.list.length || listed(account))) return useMaster(addAccount(account));
+  if (!account || (accounts.list.length && !listed(account))) return;
+  rememberWallet();
+  return useMaster(addAccount(account));
 }
 
 let deferred: { accounts: string[]; drop: () => void } | null = null;
@@ -248,11 +259,11 @@ export function stopWatching() {
 
 export async function connectWallet() {
   if (walletBlocked()) throw new Error('Wait for pending wallet requests, orders and chases before connecting');
-  const provider = wallet();
+  const provider = clickedWallet();
   walletPending = true;
   try {
-    const [a] = parseAccounts(await provider.request({ method: 'eth_requestAccounts' }));
-    if (!a) throw new Error('Unlock your wallet and try again');
+    const a = await askAccount(provider);
+    rememberWallet();
     if (inFlight()) throw new Error('Wait for pending orders before switching account');
     session.linked = false;
     save(linkedKey(net.current), null);
@@ -264,7 +275,7 @@ export async function connectWallet() {
 /** Asks the wallet to pick accounts where it can (MetaMask's account chooser), then lists and switches to its current one once idle. */
 export async function addWalletAccount(refusal: () => string) {
   if (walletBlocked()) throw new Error('Wait for pending wallet requests, orders and chases before adding an account');
-  const provider = wallet();
+  const provider = clickedWallet();
   walletPending = true;
   try {
     const before = session.master;
@@ -273,8 +284,8 @@ export async function addWalletAccount(refusal: () => string) {
       .catch((e) => {
         if (e?.code === 4001) throw new Error('Cancelled in your wallet');
       });
-    const [account] = parseAccounts(await provider.request({ method: 'eth_requestAccounts' }));
-    if (!account) throw new Error('Unlock your wallet and try again');
+    const account = await askAccount(provider);
+    rememberWallet();
     if (account === before) return void toast.error(`Your wallet is still on ${fmtAddr(before)} — switch it to the new account, then Add account`);
     if (account === session.master) return;
     if (listed(account)) throw new Error(`Your wallet is on ${fmtAddr(account)}, already in the list — switch it to the new account, or pick ${fmtAddr(account)} from the list`);
@@ -334,7 +345,7 @@ export async function refreshAgentExpiry() {
   save(storeKey(master), null);
   agentKey = null;
   session.agent = null;
-  throw new Error(session.linked ? "this phone's key is no longer approved — make a new link on the desktop" : 'Stored agent is no longer approved on the exchange — enable trading again');
+  throw new Error(session.linked ? RELINK : 'Stored agent is no longer approved on the exchange — enable trading again');
 }
 
 /** Nobody asked for this check, so a connection that is not back yet says nothing: the key is kept. */
@@ -380,13 +391,22 @@ async function walletApprove(master: string, agentAddress: string, agentName: st
   const unchanged = () => {
     if (gen !== generation || net.current !== network || session.master !== master || session.linked) throw new Error('Account or network changed — try again');
   };
-  if (walletPending) throw new Error('Wait for the pending wallet request');
-  const provider = wallet();
+  if (walletPending) throw new Error('Open your wallet and finish the pending request');
+  const provider = clickedWallet();
+  const parked = deferred;
   walletPending = true;
   try {
-    const account = (await walletAccounts(provider))[0];
-    if (!account) throw new Error('Unlock your wallet and try again');
-    if (account !== master) throw new Error(`Your wallet is on ${fmtAddr(account)} — switch it to ${fmtAddr(master)} and try again`);
+    const account = (await walletAccounts(provider))[0] ?? (await askAccount(provider));
+    unchanged();
+    if (account !== master) {
+      // This prompt may have moved the wallet: the approval was for this account, so the page stays on it.
+      if (deferred !== parked) {
+        deferred?.drop();
+        deferred = null;
+      }
+      throw new Error(`Your wallet is on ${fmtAddr(account)} — switch it to ${fmtAddr(master)} and try again`);
+    }
+    rememberWallet();
     const chainId = (await provider.request({ method: 'eth_chainId' })) as string;
     unchanged();
     const action: ApproveAgentAction = {
@@ -429,7 +449,7 @@ export async function enableTrading() {
 
 export function signer(): Signer {
   if (!session.holdsSigner) throw new Error(session.readOnlyReason || 'Connect a wallet first');
-  if (!agentKey || !session.agent) throw new Error('Enable trading first (approve the trade-ui agent)');
+  if (!agentKey || !session.agent) throw new Error(session.linked ? RELINK : 'Enable trading first (approve the trade-ui agent)');
   const agent = session.agent.address;
   return { key: agentKey, isMainnet: net.isMainnet, nextNonce: () => nextNonce(agent) };
 }

@@ -64,9 +64,9 @@
   async function toggleFav(t: string) {
     settings.chart.favStudies = fav(t) ? settings.chart.favStudies.filter((x) => x !== t) : [...settings.chart.favStudies, t];
     persist();
-    // The re-sort moves the row and blurs its star, which would leave ↑/↓ dead; the star, not the search, takes focus back so a phone keeps its keyboard down.
+    // The re-sort moves the row and blurs its star, which would leave ↑/↓ dead; unless a mouse click gave the search focus, the star takes it back, so a phone keeps its keyboard down.
     await tick();
-    list.querySelector<HTMLElement>(`[data-type="${t}"] [data-testid="ind-fav"]`)?.focus();
+    if (document.activeElement !== input) list.querySelector<HTMLElement>(`[data-type="${t}"] [data-testid="ind-fav"]`)?.focus();
   }
   function layer(key: (typeof LAYERS)[number][0]) {
     settings.chart.indicators[key].on = !settings.chart.indicators[key].on;
@@ -87,7 +87,7 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={() => (ui.overlay = null)}></div>
-<div class="dialog" role="dialog" aria-modal="true" aria-label="Indicators" data-testid="ind-dialog" tabindex="-1" onkeydown={onKey}>
+<div class="dialog" role="dialog" aria-modal="true" aria-label="Indicators" data-testid="ind-dialog" tabindex="-1" onkeydown={onKey} onclickcapture={(e) => { if (e.detail && !isTouch()) input.focus(); }}>
   <header>
     <h2>Indicators</h2>
     <span class="count" data-testid="ind-count">{settings.chart.studies.length}/{MAX_STUDIES}</span>

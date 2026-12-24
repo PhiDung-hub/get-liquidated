@@ -7,7 +7,7 @@
 
   export function walletStatus(): Status | null {
     if (!session.master) return session.watch ? { id: 'readonly', text: 'read-only' } : null;
-    if (session.linked) return { id: 'linked', text: 'linked phone' };
+    if (session.linked) return session.agent ? { id: 'linked', text: 'linked phone' } : { id: 'enable', text: 'needs a new link' };
     if (!session.holdsSigner) return { id: 'readonly', text: 'read-only' };
     return session.agent ? { id: 'trading', text: 'trading' } : { id: 'enable', text: 'needs Enable trading' };
   }

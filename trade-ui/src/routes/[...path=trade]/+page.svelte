@@ -129,34 +129,38 @@
     undo = setTimeout(() => ((undo = undefined), keepUrl()), 300);
   }
 
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  const retries = new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>();
+  function retryList(name: string, tries: number, load: () => unknown) {
+    clearTimeout(retries.get(name)?.timer);
+    const run = () => (retries.delete(name), load());
+    retries.set(name, { timer: setTimeout(run, Math.min(60_000, 5_000 * 2 ** tries)), run });
+  }
+  // After an outage the timers can be a minute away, and a market not listed yet can be neither closed nor cancelled.
+  $effect(() => {
+    if (socket.state === 'open') untrack(() => [...retries.values()].forEach((r) => (clearTimeout(r.timer), r.run())));
+  });
   const listMarkets = (tries = 0): Promise<unknown> =>
     loadMeta()
       .then(() => report(restoreCoin('perp')))
       .catch((e) => {
         if (!tries && !rateLimited(e)) toast.error(`market list failed: ${e.message} (retrying)`);
         else console.warn(`market list retry ${tries} failed`, e);
-        clearTimeout(retry);
-        retry = setTimeout(() => listMarkets(tries + 1), Math.min(60_000, 5_000 * 2 ** tries));
+        retryList('perp', tries, () => listMarkets(tries + 1));
       });
-  let spotRetry: ReturnType<typeof setTimeout> | undefined;
   const listSpot = (force = false, tries = 0): Promise<unknown> =>
     loadSpot(force)
       .catch((e) => {
         if (!tries && !rateLimited(e)) toast.error(`${meta.spotState === 'off' ? 'Spot markets off' : 'Spot list not updated'}: ${e.message}`);
         else console.warn(`spot list retry ${tries} failed`, e);
-        clearTimeout(spotRetry);
-        spotRetry = setTimeout(() => listSpot(force, tries + 1), Math.min(60_000, 5_000 * 2 ** tries));
+        retryList('spot', tries, () => listSpot(force, tries + 1));
       })
       .finally(() => report(restoreCoin('spot')));
-  let hip3Retry: ReturnType<typeof setTimeout> | undefined;
   const listHip3 = (tries = 0): Promise<unknown> =>
     loadHip3()
       .catch((e) => {
         if (!tries && !rateLimited(e)) toast.error(`${meta.hip3 === 'off' ? 'HIP-3 markets off' : 'HIP-3 list not updated'}: ${e.message}`);
         else console.warn(`HIP-3 list retry ${tries} failed`, e);
-        clearTimeout(hip3Retry);
-        hip3Retry = setTimeout(() => listHip3(tries + 1), Math.min(60_000, 5_000 * 2 ** tries));
+        retryList('hip3', tries, () => listHip3(tries + 1));
       })
       .finally(() => report(restoreCoin('hip3')));
 
@@ -244,9 +248,7 @@
       document.removeEventListener('visibilitychange', wake);
       removeEventListener('online', wake);
       clearTimeout(warm);
-      clearTimeout(retry);
-      clearTimeout(spotRetry);
-      clearTimeout(hip3Retry);
+      retries.forEach((r) => clearTimeout(r.timer));
       clearTimeout(undo);
       removeEventListener('beforeunload', guard);
       document.removeEventListener('gesturestart', noPinch);

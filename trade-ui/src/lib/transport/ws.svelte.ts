@@ -1,3 +1,4 @@
+import { heard } from './clock';
 import { ENDPOINTS, net } from './network';
 
 export type Sub = { type: string } & Record<string, unknown>;
@@ -190,7 +191,7 @@ export class Socket {
   }
 
   /** Ms left of the 429 hold. */
-  holdLeft = () => Math.max(0, this.holdUntil - Date.now());
+  holdLeft = () => Math.max(0, this.holdUntil - performance.now());
 
   /**
    * HL weighs REST and socket posts against one per-IP budget, so any 429 (a read's or an action's) starts one hold, doubling from 2 s to 60 s or HL's Retry-After.
@@ -219,9 +220,9 @@ export class Socket {
 
   /** A burst of 429s from one round of reads holds once. */
   private hold(hint?: number) {
-    if (Date.now() < this.holdUntil) return;
+    if (performance.now() < this.holdUntil) return;
     this.holdMs = hint ?? Math.min(Math.max(this.holdMs * 2, HOLD_MIN_MS), HOLD_MAX_MS);
-    this.holdUntil = Date.now() + this.holdMs;
+    this.holdUntil = performance.now() + this.holdMs;
     this.limited = true;
   }
 
@@ -373,6 +374,8 @@ export class Socket {
     if (msg.channel === 'post') return this.onPost(msg.data);
     if (msg.channel === 'error') return this.onChannelError(msg.data);
     if (msg.channel === 'subscriptionResponse') return this.onAck(msg.data);
+    if (msg.channel === 'bbo' || msg.channel === 'l2Book') heard(msg.data?.time);
+    else if (msg.channel === 'webData3') heard(msg.data?.userState?.serverTime);
     for (const { sub, handlers } of this.subs.values()) {
       if (!matches(sub, msg.channel, msg.data)) continue;
       for (const h of handlers) {

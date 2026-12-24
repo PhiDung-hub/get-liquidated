@@ -1,3 +1,4 @@
+import { expiry } from '$lib/transport/clock';
 import { DROPPED, socket, TransportError } from '$lib/transport/ws.svelte';
 import { l1Digest } from '$lib/signing/l1';
 import { signDigest, type Signature } from '$lib/signing/keys';
@@ -51,8 +52,10 @@ const REPEATABLE = new Set<Action['type']>(['cancel', 'cancelByCloid']);
 export async function sendAction(signer: Signer, action: Action, timeoutMs = 5000): Promise<Status[]> {
   const send = () => {
     const nonce = signer.nextNonce();
-    const signature = signDigest(l1Digest(action, nonce, signer.isMainnet), signer.key);
-    return post({ action, nonce, signature, vaultAddress: null }, timeoutMs);
+    // One held up on the way must not run after the app has called it not placed. A cancel may run late.
+    const expiresAfter = REPEATABLE.has(action.type) ? null : expiry();
+    const signature = signDigest(l1Digest(action, nonce, signer.isMainnet, expiresAfter), signer.key);
+    return post({ action, nonce, signature, vaultAddress: null, ...(expiresAfter && { expiresAfter }) }, timeoutMs);
   };
   return send().catch((e) => {
     if ((e as Error).message !== DROPPED || !REPEATABLE.has(action.type)) throw e;

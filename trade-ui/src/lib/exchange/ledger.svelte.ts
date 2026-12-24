@@ -1,5 +1,6 @@
 import { bytesToHex, randomBytes } from '@noble/hashes/utils.js';
 import { orderInfo } from '$lib/transport/info';
+import { expired, expiry } from '$lib/transport/clock';
 import { socket } from '$lib/transport/ws.svelte';
 import { session } from '$lib/session/session.svelte';
 import { emitter } from '$lib/util/emitter';
@@ -16,6 +17,8 @@ export interface Entry {
   /** This tab sent a cancel for it, so a zero-fill 'canceled' is the user's own and no failure. */
   ownCancel?: boolean;
   reduceOnly?: boolean; trigger?: boolean; ioc?: boolean; exit?: 'tp' | 'sl'; triggerPx?: number; state: LedgerState; oid?: number; avgPx?: number; filledSz?: number; error?: string; t: number; movedAt?: number; proof?: number;
+  /** Hyperliquid refuses it from then on; null when it was sent without an expiry. */
+  until: number | null;
 }
 
 export interface Move { coin: string; isBuy: boolean; cloid?: string; was?: number; oid?: number; px: number; sz: number; more: number; t: number; proof?: number }
@@ -56,9 +59,9 @@ function settle(e: Entry, { state, ...rest }: Partial<Entry>) {
 }
 
 /** Each entry keeps the account that signed it, so its checks never follow the viewed account. */
-export function track(rows: Omit<Entry, 'state' | 't' | 'user'>[]) {
-  const [t, user] = [Date.now(), session.master ?? ''];
-  ledger.entries = [...rows.map((r) => ({ ...r, state: 'pending' as const, t, user })), ...ledger.entries].filter((e, i) => i < MAX_OPEN + 300 || unsettled(e as Entry));
+export function track(rows: Omit<Entry, 'state' | 't' | 'user' | 'until'>[]) {
+  const [t, user, until] = [Date.now(), session.master ?? '', expiry()];
+  ledger.entries = [...rows.map((r) => ({ ...r, state: 'pending' as const, t, user, until })), ...ledger.entries].filter((e, i) => i < MAX_OPEN + 300 || unsettled(e as Entry));
   if (ledger.entries[0]) changed.emit(ledger.entries[0]);
 }
 
@@ -155,13 +158,16 @@ export function reconcile(cloid: string) {
   asking.add(cloid);
   // Past 50 at once a ladder's orders take turns: each read weighs 2 of the 1,200 a minute HL allows an IP, and the feeds settle most of them meanwhile.
   const turn = e.kind === 'scale' ? Math.max(0, asking.size - BATCH) * 400 : 0;
-  const since = Date.now() + turn;
+  const since = performance.now() + turn;
   // With the socket down no feed can settle it, so ask early; that extra check never counts towards 'not found'.
   const down = socket.state !== 'open';
   let [missing, fails] = [down ? -1 : 0, 0];
   const later = (ms: number) => void setTimeout(check, Math.max(ms, socket.holdLeft()));
   const check = async () => {
     if (!unsettled(e)) return void asking.delete(cloid);
+    // The check that decides waits until Hyperliquid would refuse the order: one it still has in a queue is not listed, and can run until then.
+    const over = e.until !== null && expired(e.until, socket.state === 'open');
+    if (missing === 2 && e.until && !over && performance.now() - since < ROUND_MS) return later(500);
     try {
       const r = await orderInfo<any>({ type: 'orderStatus', user: e.user, oid: cloid });
       if (r?.status !== 'order' && r?.status !== 'unknownOid') throw new Error('orderStatus returned an invalid status');
@@ -169,11 +175,11 @@ export function reconcile(cloid: string) {
       if (r.status !== 'order' && ++missing < 3) return later(FIRST_MS);
       asking.delete(cloid);
       if (r.status === 'order') return applyOrderUpdate(cloid, r.order.status, r.order.order.oid, r.order.order);
-      settle(e, { state: 'error', error: NOT_FOUND });
+      settle(e, over ? { state: 'error', error: NOT_FOUND } : { stale: true });
     } catch (err) {
       console.warn(`reconcile ${cloid} failed`, err);
       const wait = Math.max(Math.min(30_000, FIRST_MS * 2 ** fails), socket.holdLeft());
-      if (++fails < MAX_FAILS && Date.now() + wait - since <= ROUND_MS) return later(wait);
+      if (++fails < MAX_FAILS && performance.now() + wait - since <= ROUND_MS) return later(wait);
       asking.delete(cloid);
       if (unsettled(e)) settle(e, { stale: true });
     }

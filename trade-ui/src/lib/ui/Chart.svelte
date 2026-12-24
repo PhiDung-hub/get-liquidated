@@ -368,7 +368,7 @@
   let closePressed = false;
   const closeShown = (e: MouseEvent & { currentTarget: HTMLElement }) => {
     e.currentTarget.blur();
-    if ((closePressed || !e.detail) && (!revealed || performance.now() - revealed >= 400)) void closeLine(market.coin);
+    if (closePressed || !e.detail) void closeLine(market.coin);
   };
   type GroupRow = (typeof lineLabels.groups)[number]['rows'][number];
   const SORTS = { px: (r: GroupRow) => (r.o.isTrigger ? r.o.triggerPx : r.o.limitPx), sz: (r: GroupRow) => r.o.sz, pnl: (r: GroupRow) => r.pnl ?? 0, pos: (r: GroupRow) => r.projected };
@@ -878,7 +878,7 @@
       if (covered && (type !== 'click' || (e as MouseEvent).detail) && !(e.target as Element).closest('.tv-lightweight-charts')) e.stopPropagation();
     }, true);
     // Before the tools' own listener, which can put the tool away.
-    el.addEventListener('pointerdown', (e) => void ([toolPress, closePressed] = [!!drawings.tool, !!(e.target as Element).closest('.close')]), true);
+    el.addEventListener('pointerdown', (e) => void ([toolPress, closePressed] = [!!drawings.tool, !!(e.target as Element).closest('.close') && (!revealed || e.timeStamp - revealed >= 400)]), true);
     const autoscale = () => (c.priceScale('right').setAutoScale(true), readRanges());
     const widen = (top: boolean) => {
       const axis = c.priceScale('right');
@@ -1212,6 +1212,8 @@
         }
         // Before the candle, so the studies are drawn before the chart's own frame and share its paint.
         drawSoon();
+        // A price that loses a digit has one more decimal. In the frame, after the studies are drawn, for the reason show() formats last.
+        if (pxDecimals(b.close, meta.byName.get(coin)?.szDecimals ?? 0, meta.byName.get(coin)?.spot) > decimals) requestAnimationFrame(() => live && format(bars.at(-1)!.close));
         if (b.time !== bars.at(-1)?.time) drawFlowSoon();
         candles.update(toCandle(b));
         volume.update(toVol(b));

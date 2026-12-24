@@ -26,7 +26,8 @@
   });
   const hour = $derived(publishedHour(now));
   const start = $derived((hour - hours + 1) * HOUR);
-  const history = $derived(isSpot(market.coin) ? null : fundingHistory(market.coin, start));
+  const spot = $derived(isSpot(market.coin));
+  const history = $derived(spot ? null : fundingHistory(market.coin, start));
   const ctx = $derived(market.ctx ?? meta.ctxs.get(market.coin));
   const pct = (rate: number, digits = 4) => `${fmtNum(rate * 100, digits)}%`;
   const xAt = (time: number) => ((time - start) / HOUR + 0.5) * 100 / hours;

@@ -1,6 +1,6 @@
 export type Side = 'buy' | 'sell';
 export const sideOf = (isBuy: boolean): Side => (isBuy ? 'buy' : 'sell');
-export interface Toast { id: number; kind: 'info' | 'error'; text: string; side?: Side; action?: { label: string; run: () => void }; key?: string; onDismiss?: () => void }
+export interface Toast { id: number; kind: 'info' | 'error'; text: string; side?: Side; action?: { label: string; run: () => void }; key?: string; onDismiss?: () => void; stays: boolean }
 export const toasts = $state({ list: [] as Toast[] });
 let next = 1;
 const timers = new Map<number, { ms: number; timer?: ReturnType<typeof setTimeout> }>();
@@ -34,7 +34,7 @@ function capped(list: Toast[]) {
 function push(kind: Toast['kind'], text: string, side?: Side, ms: number | null = kind === 'error' ? 8000 : 4000, action?: Toast['action'], key?: string, onDismiss?: () => void) {
   const old = key ? toasts.list.find((t) => t.key === key) : undefined;
   const id = old?.id ?? next++;
-  const t = { id, kind, text, side, action, key, onDismiss };
+  const t = { id, kind, text, side, action, key, onDismiss, stays: ms === null };
   toasts.list = old ? toasts.list.map((x) => (x.id === id ? t : x)) : capped([...toasts.list, t]);
   clearTimeout(timers.get(id)?.timer);
   timers.delete(id);

@@ -80,7 +80,7 @@
 
 <div class="toasts" aria-live="polite">
   {#each toasts.list as t (t.id)}
-    <div class="toast {t.kind}" data-testid="toast">
+    <div class="toast {t.kind}" class:stays={t.stays} data-testid="toast">
       <span class="text" id="toast-message-{t.id}"><Sided text={t.text} side={t.side} />{#if t.action}{@const a = t.action}<button class="action" data-testid="toast-action" onclick={() => (toast.dismiss(t.id), a.run())}>{a.label}</button>{/if}</span>
       <button class="dismiss" data-testid="toast-dismiss" aria-label="Dismiss notification" aria-describedby="toast-message-{t.id}" onclick={(e) => (e.currentTarget.blur(), toast.dismiss(t.id))}><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></button>
     </div>
@@ -90,6 +90,8 @@
 <style>
   .toasts { position: fixed; top: var(--toast-top, auto); right: 12px; bottom: var(--toast-bottom, 32px); display: flex; flex-direction: column; justify-content: flex-end; justify-content: safe flex-end; gap: 4px; z-index: 30; pointer-events: none; max-width: min(420px, calc(100vw - 24px)); }
   .toast { display: flex; align-items: flex-start; gap: 6px; background: var(--surface); color: var(--bright); font-weight: 600; border: 1px solid color-mix(in srgb, var(--dim) 30%, var(--line)); border-radius: var(--radius); box-shadow: 0 4px 16px #0003; padding: 6px 10px; font-size: var(--fs); font-family: var(--mono); font-variant-ligatures: none; overflow-wrap: anywhere; }
+  /* A click on one that stays is meant for it, not for the button it hides. */
+  .stays { pointer-events: auto; }
   .text { flex: 1; min-width: 0; }
   .toast button { pointer-events: auto; background: none; font-weight: 600; }
   .action { margin-left: 10px; padding: 1px 8px; border: 1px solid var(--line); color: var(--accent); }

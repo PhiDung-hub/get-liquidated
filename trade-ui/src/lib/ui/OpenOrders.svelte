@@ -98,7 +98,7 @@
     const button = e.currentTarget as HTMLElement;
     button.blur();
     const moved = movedAt.get(button.closest<HTMLElement>('[data-row]')?.dataset.row) ?? -SETTLE;
-    if (e.detail && performance.now() - moved < SETTLE) return toast.info('Orders just moved: check the row, then press again');
+    if (e.detail && e.timeStamp - moved < SETTLE) return toast.info('Orders just moved: check the row, then press again');
     try { await f(); }
     catch (err) { toast.error((err as Error)?.message || 'failed'); }
   };

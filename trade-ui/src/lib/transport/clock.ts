@@ -7,6 +7,9 @@ export function heard(time: unknown) {
   ahead = Math.max(ahead, last);
 }
 
+/** How long ago Hyperliquid sent a message with this time. */
+export const age = (time: number) => Date.now() + ahead - time;
+
 const LIFE_MS = 10_000;
 /** How long to wait for the answer of an action that must not run twice: by then Hyperliquid refuses one it has not run. */
 export const LAST_ANSWER_MS = LIFE_MS + 1000;

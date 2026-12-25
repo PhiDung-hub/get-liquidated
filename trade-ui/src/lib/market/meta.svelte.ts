@@ -87,7 +87,7 @@ const parseAsset = (u: any, index: number, dex: string, tables: Tables): Asset =
   tiers: tiersOf(u.marginTableId, tables, num(u.maxLeverage, 'maxLeverage')), spot: false, base: str(u.name, 'name').slice(u.name.indexOf(':') + 1)
 });
 
-// Universe names per dex in universe order, delisted slots included: allDexsAssetCtxs lists contexts in this order.
+// Universe names per dex in universe order, delisted slots included: `pac` lists contexts in this order.
 const universes = new Map<string, string[]>();
 let main: Asset[] = [];
 let hip3: Asset[] = [];
@@ -121,7 +121,7 @@ function setMain(m: any) {
 }
 
 // The last good lists, shown at once on the next load while fresh ones are read; asset() refuses them until then.
-// Both lists read within FRESH_MS are not read again until relist(), when the tab can trade: allDexsAssetCtxs brings every dex's contexts meanwhile, the main one too.
+// Both lists read within FRESH_MS are not read again until relist(), when the tab can trade: `pac` brings every dex's contexts meanwhile, the main one too.
 type Cached = { main?: unknown; dexes?: unknown; metas?: unknown; mainAt?: number; hip3At?: number };
 const CACHE = `trade-ui:meta:${net.current}`;
 const FRESH_MS = 5 * 60_000;
@@ -250,40 +250,56 @@ export async function loadHip3() {
   }
 }
 
-/** allDexsAssetCtxs is keyed by dex name in alphabetical order, so it is matched by name and never used for asset ids. */
-export function applyDexCtxs(d: any) {
-  const next = new Map(meta.ctxs);
-  for (const [dex, list] of arr<[string, any[]]>(d.ctxs, 'ctxs')) if (Array.isArray(list)) setCtxs(next, String(dex), list);
-  meta.ctxs = next;
+/** Handles HL's compressed frames in order, as each unpacks on its own time. */
+function unpacked(type: string, apply: (data: unknown) => void, lost?: () => void) {
+  let queued = Promise.resolve();
+  const read = async (data: unknown) => {
+    const bytes = Uint8Array.from(atob(str(data, type)), (c) => c.charCodeAt(0));
+    apply(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).json());
+  };
+  return (data: unknown) => void (queued = queued.then(() => read(data)).catch((e) => (console.warn(`dropped ${type} message`, e), lost?.())));
+}
+
+/** Every dex's contexts: whole after each subscribe, then every 5 s only the fields that changed. Matched by dex name, never used for asset ids. */
+export function watchDexCtxs(): () => void {
+  const sub = { type: 'pac' };
+  const raw = new Map<string, any[]>();
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  // A lost frame's changes never come again, so the whole is asked for.
+  const lost = () => (retry ??= setTimeout(() => ((retry = undefined), socket.refresh(sub)), 30_000));
+  const off = socket.subscribe(sub, unpacked(sub.type, (data) => {
+    const next = new Map(meta.ctxs);
+    for (const [dex, list] of arr<[string, any[]]>(data, sub.type)) {
+      const was = raw.get(dex);
+      raw.set(dex, arr<any>(list, `${dex || 'main'} contexts`).map((c, i) => ({ ...was?.[i], ...c })));
+      setCtxs(next, dex, raw.get(dex)!);
+    }
+    meta.ctxs = next;
+  }, lost));
+  return () => (clearTimeout(retry), off());
 }
 
 export function watchPickerPrices() {
   let closed = false;
-  let queued = Promise.resolve();
   const offs = [
-    socket.subscribe({ type: 'fastAssetCtxs' }, (data) => {
-      queued = queued.then(async () => {
-        if (closed) return;
-        const bytes = Uint8Array.from(atob(str(data, 'fastAssetCtxs')), (c) => c.charCodeAt(0));
-        const decoded: unknown = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).json();
-        if (closed) return;
-        if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error('fastAssetCtxs: expected a price record');
-        const next = new Map(meta.ctxs);
-        const spotPx = new Map(meta.spotPx);
-        for (const [coin, value] of Object.entries(decoded)) {
-          const ctx = next.get(coin);
-          if (!ctx) continue;
-          if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${coin}: expected price fields`);
-          const fields = value as Record<string, unknown>;
-          const markPx = fields.markPx === undefined ? ctx.markPx : num(fields.markPx, `${coin} markPx`);
-          const midPx = fields.midPx === undefined ? ctx.midPx : fields.midPx === null ? null : num(fields.midPx, `${coin} midPx`);
-          if (!(markPx > 0) || (midPx !== null && !(midPx > 0))) throw new Error(`${coin}: expected positive prices`);
-          next.set(coin, { ...ctx, markPx, midPx });
-          if (meta.byName.get(coin)?.spot) spotPx.set(coin, markPx);
-        }
-        [meta.ctxs, meta.spotPx] = [next, spotPx];
-      }).catch((e) => console.warn('dropped fastAssetCtxs message', e));
-    }),
+    socket.subscribe({ type: 'fastAssetCtxs' }, unpacked('fastAssetCtxs', (decoded) => {
+      if (closed) return;
+      if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error('fastAssetCtxs: expected a price record');
+      const next = new Map(meta.ctxs);
+      const spotPx = new Map(meta.spotPx);
+      for (const [coin, value] of Object.entries(decoded)) {
+        const ctx = next.get(coin);
+        if (!ctx) continue;
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${coin}: expected price fields`);
+        const fields = value as Record<string, unknown>;
+        const markPx = fields.markPx === undefined ? ctx.markPx : num(fields.markPx, `${coin} markPx`);
+        const midPx = fields.midPx === undefined ? ctx.midPx : fields.midPx === null ? null : num(fields.midPx, `${coin} midPx`);
+        if (!(markPx > 0) || (midPx !== null && !(midPx > 0))) throw new Error(`${coin}: expected positive prices`);
+        next.set(coin, { ...ctx, markPx, midPx });
+        if (meta.byName.get(coin)?.spot) spotPx.set(coin, markPx);
+      }
+      [meta.ctxs, meta.spotPx] = [next, spotPx];
+    })),
     socket.subscribe({ type: 'allMids' }, (data) => {
       try {
         if (!data?.mids || typeof data.mids !== 'object' || Array.isArray(data.mids)) throw new Error('allMids: expected a price record');

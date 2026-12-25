@@ -46,6 +46,8 @@ const GLOBAL = new Set<ActionId>(['cancelAll', 'flatten', 'closeAll', 'closeAllA
 // These read positions, open orders or the last placement, so they start once everything pressed before them on the coin has settled; so does a key sized at a % of the position.
 // Cancels wait only for the acks ahead of them: x and Alt+B/S add what was acked but is not listed yet, and z cancels by cloid.
 const CANCELS = new Set<ActionId>(['cancelMarket', 'cancelBuys', 'cancelSells', 'cancelLast']);
+// Keys that only leave an order resting.
+const RESTS = new Set<ActionId>(['bidAlo', 'askAlo', 'chaseBuy', 'chaseSell', 'scaleBuy', 'scaleSell']);
 const SIZED_BARRIERS = new Set<ActionId>(['close', 'closeLimit', 'chaseBuy', 'chaseSell']);
 const ofPosition = (a: ActionDef) => {
   const t = SIZED[a.id];
@@ -216,6 +218,8 @@ export function activateAction(a: ActionDef): boolean {
   if (why) { toast.error(why, SIDE[a.id]); return false; }
   if (a.double && !confirmDouble(a)) return false;
   if (a === escape) clearQueued();
+  // One not sent yet would go out only for this key to cancel it, and hold the cancel up.
+  if (CANCELS.has(a.id) && a.id !== 'cancelLast') clearQueued((q) => q.coin === market.coin && RESTS.has(q.a.id) && (!SIDE[a.id] || SIDE[q.a.id] === SIDE[a.id]));
   if (a.gate === 'A' || GLOBAL.has(a.id)) void run(a);
   else enqueue(a);
   return true;

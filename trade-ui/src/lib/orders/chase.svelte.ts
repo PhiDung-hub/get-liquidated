@@ -2,7 +2,7 @@ import { batchModifyAction, cancelByCloidAction, orderWire } from '$lib/exchange
 import { ExchangeError, sendAction, statusError, unproven, type Signer, type Status } from '$lib/exchange/send';
 import { applyOrderUpdate, applyStatuses, entryOf, ledger, markOwnCancel, newCloid, unsettled, waitAck } from '$lib/exchange/ledger.svelte';
 import { signer, viewAddress } from '$lib/session/session.svelte';
-import { expired, expiry } from '$lib/transport/clock';
+import { age, expired, expiry } from '$lib/transport/clock';
 import { orderInfo } from '$lib/transport/info';
 import { socket } from '$lib/transport/ws.svelte';
 import { asset, nameOf, quoteOf } from '$lib/market/meta.svelte';
@@ -35,10 +35,10 @@ export interface Chase {
   /** Stopped less than 10 s ago: a late fill may still have to cut the order it left. */
   watched?: boolean;
 }
-type Book = { bid: number; ask: number };
+type Book = { bid: number; ask: number; time: number };
 type OrderState = { status: string; sz: number; origSz: number; px: number; oid: number };
 /** `net` is the socket's reconnect count when the order was last read; `reading` while `op` only reads the order. */
-type Runtime = { offs: (() => void)[]; op: Promise<unknown> | null; reading?: boolean; lastModify: number; last: Book; net: number; timer?: ReturnType<typeof setTimeout> };
+type Runtime = { offs: (() => void)[]; op: Promise<unknown> | null; reading?: boolean; lastModify: number; last: Book; net: number; gaps: number; timer?: ReturnType<typeof setTimeout> };
 
 export const chases = $state({ list: [] as Chase[] });
 // The chase runtime and the ledger live in memory, so a reload or account switch would orphan their orders. A stale entry is no longer checked, so it no longer blocks.
@@ -72,7 +72,7 @@ const marketsOnStop = (c: Chase, reason: string) =>
 
 const firstBbo = (coin: string) => {
   const cached = coin === market.coin && bbo.bid > 0 && bbo.ask > 0 && Date.now() - bbo.seen < 3000;
-  if (cached) return Promise.resolve({ bid: bbo.bid, ask: bbo.ask });
+  if (cached) return Promise.resolve({ bid: bbo.bid, ask: bbo.ask, time: bbo.time });
   return new Promise<Book>((resolve, reject) => {
     const timer = setTimeout(() => (off(), reject(new Error(`no ${nameOf(coin)} book within 3s`))), 3000);
     const off = watchBbo(coin, (b) => {
@@ -135,7 +135,7 @@ export async function startChase(p: { coin: string; isBuy: boolean; sz: number; 
     deadline: p.timeoutSec > 0 ? Date.now() + p.timeoutSec * 1000 : null, cloid: '', oids: [], filled: 0, px: 0, live: 0, state: 'chasing', reason: ''
   }];
   const c = chases.list[chases.list.length - 1];
-  const rt: Runtime = { offs: [], op: null, lastModify: Date.now(), last: { bid: 0, ask: 0 }, net: socket.reconnects };
+  const rt: Runtime = { offs: [], op: null, lastModify: Date.now(), last: { bid: 0, ask: 0, time: 0 }, net: socket.reconnects, gaps: socket.gaps };
   runtime.set(c.id, rt);
   const op = firstPlacement(c, rt);
   rt.op = op;
@@ -188,7 +188,7 @@ function watch(c: Chase, rt: Runtime) {
   rt.offs.push(() => document.removeEventListener('visibilitychange', onHidden));
   onHidden();
   // The book moved on while the first order was being acknowledged, and only a further change is pushed.
-  if (c.coin === market.coin && bbo.bid > 0 && bbo.ask > 0) (rt.last = { bid: bbo.bid, ask: bbo.ask }), onBbo(c, rt);
+  if (c.coin === market.coin && bbo.bid > 0 && bbo.ask > 0) (rt.last = { bid: bbo.bid, ask: bbo.ask, time: bbo.time }), onBbo(c, rt);
 }
 
 /** Timers stop while the computer sleeps, and a market leg must not go out hours late at whatever the price is by then. */
@@ -209,6 +209,9 @@ function cancelledElsewhere(c: Chase) {
   return e?.state === 'canceled' && e.oid !== undefined && e.oid === c.oids.at(-1);
 }
 
+/** A cap passed during a sleep or a long outage is like a timeout then: the market order would go out late, at whatever the price is by now. */
+const capped = (c: Chase, rt: Runtime) => void stopChase(c.id, c.onStop === 'market' && rt.gaps !== socket.gaps ? 'cap passed while asleep or offline, market leg skipped' : 'cap');
+
 /** HL never replays an order update missed while the socket was down, so the order is read once after a reconnect. */
 function reread(c: Chase, rt: Runtime) {
   if (rt.op) return;
@@ -224,7 +227,9 @@ function onBbo(c: Chase, rt: Runtime) {
   if (c.state !== 'chasing' || !(target > 0)) return;
   if (c.deadline && Date.now() >= c.deadline) return expire(c);
   if (rt.net !== socket.reconnects) return reread(c, rt);
-  if (beyondCap(c, target)) return void stopChase(c.id, 'cap');
+  if (beyondCap(c, target)) return capped(c, rt);
+  // One sent before a sleep can still be waiting to be read after it.
+  if (age(rt.last.time) < 60_000) rt.gaps = socket.gaps;
   if (rt.op) return;
   if (cancelledElsewhere(c)) return void stopChase(c.id, 'cancelled elsewhere');
   const a = asset(c.coin);
@@ -308,7 +313,7 @@ async function unsure(c: Chase, rt: Runtime, until: number | null) {
 async function replace(c: Chase, rt: Runtime, why: string, unfilled: number, n = 1): Promise<void> {
   if (!(rt.last.bid > 0 && rt.last.ask > 0)) return void stopChase(c.id, `no book to re-place after: ${why}`);
   const px = best(c, rt.last);
-  if (beyondCap(c, px)) return void stopChase(c.id, 'cap');
+  if (beyondCap(c, px)) return capped(c, rt);
   // Our fill feed can lag the exchange's own record; size from whichever says less is left.
   const sz = Math.min(remaining(c), unfilled);
   const blockedWhy = blocked(c, px, sz);

@@ -28,6 +28,7 @@ const PING_MS = 5000;
 const DEAD_MS = 10_000;
 const CONNECT_MS = 15_000;
 const WAKE_MS = 2000;
+const GAP_MS = 60_000;
 const HOLD_MIN_MS = 2000;
 const HOLD_MAX_MS = 60_000;
 const subKey = (s: Sub) => JSON.stringify(Object.keys(s).sort().map((k) => [k, s[k]]));
@@ -66,6 +67,9 @@ export class Socket {
   reconnects = $state(0);
   /** True from an info read HL refused with a 429 until the next one it answers. */
   limited = $state(false);
+  /** Counts silences of over a minute, by the wall clock: a sleep or a long outage, as a pong comes every 5 s. Not reactive. */
+  gaps = 0;
+  private heardAt = 0;
   private holdUntil = 0;
   private holdMs = 0;
   private ws: WebSocket | null = null;
@@ -301,8 +305,8 @@ export class Socket {
     this.unanswered.clear();
     if (this.everOpened) this.reconnects++;
     this.everOpened = true;
-    // HL answers in turn, so the 100 KB frame of every market's prices goes behind the book and the account.
-    const big = (e: { sub: Sub }) => Number(e.sub.type === 'allDexsAssetCtxs');
+    // HL answers in turn, so the 27 KB frame of every market's prices goes behind the book and the account.
+    const big = (e: { sub: Sub }) => Number(e.sub.type === 'pac');
     for (const e of [...this.subs.values()].sort((a, b) => big(a) - big(b))) {
       e.unacked = true;
       this.send({ method: 'subscribe', subscription: e.sub });
@@ -361,6 +365,9 @@ export class Socket {
 
   private onMessage(raw: string) {
     this.lastMsgAt = performance.now();
+    const now = Date.now();
+    if (now - this.heardAt > GAP_MS) this.gaps++;
+    this.heardAt = now;
     let msg: any;
     try {
       msg = JSON.parse(raw);

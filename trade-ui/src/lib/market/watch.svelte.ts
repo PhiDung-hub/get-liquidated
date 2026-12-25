@@ -3,7 +3,7 @@ import { socket } from '$lib/transport/ws.svelte';
 import { settings } from '$lib/settings/settings.svelte';
 import { DEFS } from './studies';
 import { market } from './market.svelte';
-import { applyDexCtxs, dexOf, isSpot, loadCaps, meta, parseCtx, parseSpotCtx, spotName } from './meta.svelte';
+import { watchDexCtxs, dexOf, isSpot, loadCaps, meta, parseCtx, parseSpotCtx, spotName } from './meta.svelte';
 import { applyBbo, applyDepth, applyTop, book, bbo, bookAcked, clearBook, currentBins, setBin } from './book.svelte';
 import { pickBin } from './bins';
 import { applyTrades, parseTrade, trades } from './trades.svelte';
@@ -67,7 +67,7 @@ export function startMarketFeeds(): () => void {
       if (socket.reconnects) replay = true;
     });
     $effect(() => {
-      if (meta.hip3 === 'on') return socket.subscribe({ type: 'allDexsAssetCtxs' }, safe('allDexsAssetCtxs', applyDexCtxs));
+      if (meta.hip3 === 'on') return watchDexCtxs();
     });
     $effect(() => {
       if (socket.state !== 'open' || spotName(market.coin)) return;

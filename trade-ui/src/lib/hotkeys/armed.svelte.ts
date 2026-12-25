@@ -37,10 +37,10 @@ export interface Queued { a: ActionDef; coin: string; user: string | null; ticke
 export const queues = new SvelteMap<string, Queued[]>();
 export const queued = () => queues.size > 0;
 
-/** Esc, flatten and cancel-all forget what has not started running; nothing already sent is cancelled. */
-export function clearQueued() {
+/** Esc, flatten and cancel-all forget what has not started running, a cancel key only what it would cancel; nothing already sent is cancelled. */
+export function clearQueued(drops: (q: Queued) => boolean = () => true) {
   for (const [coin, q] of queues) {
-    const keep = q.filter((x) => x.running);
+    const keep = q.filter((x) => x.running || !drops(x));
     if (keep.length) queues.set(coin, keep);
     else queues.delete(coin);
   }

@@ -29,7 +29,7 @@ interface Line { key: string; kind: Kind; price: number; parts: string[]; buy: b
 interface Tag { key: string; price: number; under: boolean; y: number; left: number; w: number; over?: boolean }
 interface Label extends Line, Tag { x: boolean; drag: boolean; hold: boolean; busy: boolean; group: string; cap: number; over: boolean; named: boolean }
 interface Row { key: string; o: OpenOrder; cells: string[]; filled: number; projected: number; pnl?: number; phase: 'close' | 'flip' | 'add' | 'open'; x: boolean; busy: boolean; under: boolean }
-interface Group extends Tag { buy: boolean; label: string; text: string; members: string[]; rows: Row[]; up: boolean; room: number; vx: number; vy: number; span: number }
+interface Group extends Tag { buy: boolean; wide: number; label: string; text: string; members: string[]; rows: Row[]; up: boolean; room: number; vx: number; vy: number; span: number }
 export interface Box { top: number; bot: number; left: number; w: number; t?: Tag; hit?: boolean }
 interface Held { coin: string; key: string; from: number; px: number; ghost: IPriceLine; sent: boolean; why: string; end: () => void; positionContext?: string; exit?: ReturnType<typeof positionExitForDrag>; finger?: Finger }
 /** A drag by finger: the account and, for its label or a TP or SL, the position it was made for, its label as last shown, whether its price ever moved, and, once it waits for the strip, the kind of exit a position's label sets and that kind's orders as they were; done once Hyperliquid accepted it. */
@@ -55,6 +55,14 @@ const round = (px: number, dec = 0) => Number(px.toFixed(pxDecimals(px, dec)));
 
 /** Each line's label, centred on its line in the price pane (see follow): y and left in chart pixels, y -1 off the price pane; x when it has a ✕, busy while that ✕'s cancel is in flight or confirmed, under while a later label, the legend or the open group list overlaps it; cap the width an MFE or MAE label clips at off home (0: max), over while one is drawn over the legend's text; named while an order's label also shows its price, because the scale rounds it or a like order's line is under a label's height away. priced on the % scale, which shows no prices, so the orders' labels do. moving from a finger's lift until SETTLE after its change ends, when only its own label takes touches; strip what the chart's strip says of it, or a hint. */
 export const lineLabels = $state({ list: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false, moving: false, strip: null as Strip | null });
+// Measured widths of group labels by text, so a group can be placed by its longest label while it shows the short one.
+const labelW = new Map<string, number>();
+const widthKey = (label: string) => `${lineLabels.size}|${label}`;
+export function measured(g: { w: number; label: string }, w: number) {
+  g.w = w;
+  if (labelW.size > 500) labelW.clear();
+  if (w) labelW.set(widthKey(g.label), w);
+}
 export const toggleGroup = (key: string) => (lineLabels.open = lineLabels.open === key ? '' : key);
 // Oids in flight or confirmed cancelled; an oid is never reused, so a confirmed one stays disabled until its order leaves the feed.
 export const cancelling = new SvelteSet<number>();
@@ -206,7 +214,7 @@ function groupOf(run: Label[], coin: string, dec: number | undefined, paneHeight
     const projection = projections.get(t.key)!;
     return { key: t.key, o: t.o!, cells: [fmtPx(t.price, dec, spot), fmtSz(t.sz ?? 0, dec), ...(spot ? [] : [projection.transition])], filled: projection.filled, projected: projection.position, pnl: projection.pnl, phase: projection.phase, x: t.x, busy: t.busy, under: true };
   };
-  return { key: `g${at.key}`, price: at.price, buy: at.buy, label: lineLabels.priced ? range : `×${run.length}`, text: `${at.buy ? 'Buy' : 'Sell'} ${range}`, members: run.map((t) => t.key), rows: rows.map(row), under: false, y, left: PAD, w: 0, up: false, room: 0, vx: 0, vy: 0, span: 0 };
+  return { key: `g${at.key}`, price: at.price, buy: at.buy, label: range, text: `${at.buy ? 'Buy' : 'Sell'} ${range}`, members: run.map((t) => t.key), rows: rows.map(row), under: false, y, left: PAD, w: 0, wide: 0, up: false, room: 0, vx: 0, vy: 0, span: 0 };
 }
 
 export const meets = (a: Box, gap: number) => (b: Box) => a.top < b.bot && b.top < a.bot && a.left < b.left + b.w + gap && b.left < a.left + a.w + gap;
@@ -360,9 +368,12 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const dec = meta.byName.get(market.coin)?.szDecimals;
     const home = PAD + lw;
     // Keyed as Chart.svelte keys the group's element, which keeps its measured width under a new anchor.
-    const widths = new Map(lineLabels.groups.map((g) => [g.rows[0].key, g.w]));
+    const widths = new Map(lineLabels.groups.map((g) => [g.rows[0].key, g]));
     const groups = clusters(lineLabels.list, h, (t) => series.priceToCoordinate(t.price), held?.key).map((run) => groupOf(run, market.coin, dec, paneH, h));
-    for (const g of groups) g.w = widths.get(g.rows[0].key) ?? 0;
+    for (const g of groups) {
+      const was = widths.get(g.rows[0].key);
+      g.w = g.wide = labelW.get(widthKey(g.label)) ?? (was?.wide || 0);
+    }
     // Each side from the market outward, so a group moved off its line pushes the next one on.
     groups.sort((a, b) => Number(b.buy) - Number(a.buy) || (a.buy ? b.price - a.price : a.price - b.price));
     const member = new Map(groups.flatMap((g) => g.members.map((k) => [k, g.key] as const)));
@@ -393,8 +404,21 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     }
     const down = !series.priceScale().options().invertScale;
     // The side placed first can take the only room the other had (at a pane edge, or beside the entry), so both turns are tried.
-    const turns = [down, !down].map((buy) => stack([...groups.filter((g) => g.buy === buy), ...groups.filter((g) => g.buy !== buy)], position, others, text, h, home, room, ceiling(), paneH, down));
-    turns[Number(turns[1].cost < turns[0].cost)].ys.forEach((y, g) => (g.y = y));
+    const arrange = () => {
+      const turns = [down, !down].map((buy) => stack([...groups.filter((g) => g.buy === buy), ...groups.filter((g) => g.buy !== buy)], position, others, text, h, home, room, ceiling(), paneH, down));
+      return turns[Number(turns[1].cost < turns[0].cost)].ys;
+    };
+    // A label on a group's line needs room beside it (9 heights where a phone clips it, see below), or it would cover the group's ▸: the group then drops its price range.
+    const needs = (t: Label) => (phone.current && t.est ? Math.min(t.w, 9 * h) : t.w);
+    const crowded = (g: Group, y: number) => single.some((t) => t.y >= 0 && !quiet(t) && t.kind !== 'position' && Math.abs(t.y - y) < h && home + g.w + GAP + needs(t) > pane - GAP);
+    let ys = arrange();
+    for (let tight: Group[]; (tight = groups.filter((g) => g.label.includes(' ') && crowded(g, ys.get(g) ?? Infinity))).length; ys = arrange()) {
+      for (const g of tight) {
+        g.label = g.label.split(' ')[0];
+        g.w = labelW.get(widthKey(g.label)) ?? g.wide * 0.4;
+      }
+    }
+    ys.forEach((y, g) => (g.y = y));
     regroup(groups);
     // On a phone a label on a group's line clips its close PnL to the room beside the group's tag, which it would else cover; with under 9 heights left its other parts would run over the axis.
     for (const t of single.filter((t) => t.o)) {

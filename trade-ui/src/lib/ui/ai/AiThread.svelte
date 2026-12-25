@@ -34,6 +34,12 @@
 
   const OPEN = ['sending', 'sent', 'received'];
   const statuses = { sending: 'Sending to terminal', sent: 'Sent to terminal · awaiting AI', received: 'Read by AI · awaiting reply', replied: 'Replied', failed: 'Delivery unconfirmed' };
+  /** getliq names only the sizes of a summary; this says what happened to the conversation. */
+  function noteText({ kind, text }: { kind: string; text: string }) {
+    const sizes = /\S+ → \S+ tokens/.exec(text)?.[0];
+    if (!sizes) return text;
+    return `${kind === 'auto' ? 'Auto-compact: this conversation got long, so it was summarised' : 'Conversation summarised'} (${sizes}). Your AI keeps the main points.`;
+  }
   const finite = (t: unknown) => (Number.isFinite(t) ? (t as number) : 0);
   const price = (mark: Mark, px: number) => fmtPx(px, meta.byName.get(mark.coin)?.szDecimals, meta.byName.get(mark.coin)?.spot);
 
@@ -43,7 +49,7 @@
     ...agent.advice.filter((entry) => !entry.coin || entry.coin === market.coin).map((entry): Row => ({ kind: 'advice', key: `a:${entry.id}`, at: entry.created, entry })),
     ...agent.suggestions.map((s): Row => ({ kind: 'ticket', key: `s:${s.id}`, at: s.created, s })),
     ...agent.marks.filter((mark) => mark.coin === market.coin && mark.author !== 'user').map((mark): Row => ({ kind: 'mark', key: `m:${mark.id}`, at: finite(mark.created), mark })),
-    ...(agent.answerer?.session?.notes ?? []).map((note): Row => ({ kind: 'system', key: `n:${note.id}`, at: note.at, text: note.text })),
+    ...(agent.answerer?.session?.notes ?? []).map((note): Row => ({ kind: 'system', key: `n:${note.id}`, at: note.at, text: noteText(note) })),
     ...composer.help.map((at, i): Row => ({ kind: 'system', key: `h:${i}`, at, text: HELP }))
   ].sort((a, b) => a.at - b.at));
   const chatRows = $derived(rows.filter((row): row is ChatRow => row.kind === 'chat'));

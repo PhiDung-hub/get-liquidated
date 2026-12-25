@@ -25,7 +25,7 @@
   import { modal, openSettings, ui } from './state.svelte';
   import { chartFont } from './display.svelte';
   import Menu, { menuOpen } from './order/Menu.svelte';
-  import { cancelLine, closeLine, lineLabels, positionLines, signed, toggleGroup } from './chart/positionLines.svelte';
+  import { cancelLine, closeLine, lineLabels, measured, positionLines, signed, toggleGroup } from './chart/positionLines.svelte';
   import { bindingsFor, keyLabel, type ActionId } from '$lib/hotkeys/keymap';
   import ZenToggle from './ZenToggle.svelte';
   import { chartTools, escapeChart, pickSelected } from './chart/tools.svelte';
@@ -38,8 +38,7 @@
   import { compareLines, compareView, compared, leftWidth, toggleCompare } from './chart/compare.svelte';
   import { aiMarks, aiView } from './chart/aiMarks.svelte';
   import { agent, annotationChat, askBlocked, noAi, type Selection } from '$lib/agent/agent.svelte';
-  import { load as loadStored, save as saveStored } from '$lib/util/storage';
-  import AiPanel from '$lib/ui/ai/AiPanel.svelte';
+  import Dock, { dock } from '$lib/ui/ai/Dock.svelte';
   import AnnotationChat from './ai/AnnotationChat.svelte';
   import { coach, demoLevels } from './ai/setups.svelte';
   import { collectSelection } from './chart/selection';
@@ -163,23 +162,6 @@
   const timeAxis = new ZonedScale();
   let chartWidth = $state(0);
   let copilotButtonWidth = $state<number>();
-  const DOCK = 'trade-ui:copilot-size';
-  let dock = $state(loadStored(DOCK, { w: 0, h: 0 }));
-  let grip: { x: number; y: number; w: number; h: number } | null = null;
-  const saveDock = (size: { w: number; h: number }) => saveStored(DOCK, (dock = size));
-  function gripDown(e: PointerEvent) {
-    const box = (e.currentTarget as HTMLElement).parentElement!.getBoundingClientRect();
-    grip = { x: e.clientX, y: e.clientY, w: box.width, h: box.height };
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    e.preventDefault();
-  }
-  function gripMove(e: PointerEvent) {
-    if (grip) dock = { w: Math.max(280, Math.round(grip.w + grip.x - e.clientX)), h: Math.max(180, Math.round(grip.h + e.clientY - grip.y)) };
-  }
-  function gripUp() {
-    if (grip) saveDock(dock);
-    grip = null;
-  }
   const unfolded = new MediaQuery('(min-width: 600px) and (min-height: 600px)');
   const canCompare = $derived(!narrow.current || unfolded.current);
   $effect(() => {
@@ -534,7 +516,7 @@
       if (first) rateFrom = Math.min(rateFrom || Infinity, Math.floor(first.time / CHUNK) * CHUNK);
       pinAxes(chart);
       axisW = axis.width();
-      el.style.setProperty('--axis-w', `${axisW}px`);
+      wrapper.style.setProperty('--axis-w', `${axisW}px`);
       axisL = leftWidth(chart);
       priceH = chart.panes()[0].getHeight();
       const own = insts.filter((k) => k.def.pane === 'own');
@@ -855,7 +837,7 @@
     // Capture phase on the container, so lightweight-charts' own wheel listener (time zoom) never sees an axis wheel, in any pane.
     el.addEventListener('wheel', (e) => {
       // Line labels and the legends sit beside lightweight-charts' own element, so their wheel is handed over as a time zoom.
-      if ((e.target as Element).closest('.rows, .annotation-chat, .copilot, .legends.all')) return;
+      if ((e.target as Element).closest('.rows, .legends.all')) return;
       if ((e.target as Element).closest('.tag, .legends')) return void (e.preventDefault(), e.stopPropagation(), c.chartElement().dispatchEvent(new WheelEvent('wheel', e)));
       if (!inStrip(e)) return;
       e.preventDefault();
@@ -927,14 +909,13 @@
     const claim = (e: MouseEvent) => tools.down(e) || lines.grab(e);
     el.addEventListener('mousedown', (e) => {
       const on = e.target as Element;
-      if (on.closest('button, input, textarea, .annotation-chat, .copilot')) return;
+      if (on.closest('button, input, textarea')) return;
       if (claim(e)) return void ((document.activeElement as HTMLElement | null)?.blur(), e.preventDefault(), e.stopPropagation());
       if (!on.closest('.tag')) pressPlot(e);
     }, true);
     // Not in the capture phase, where the candle card and an armed tool stop a press of their own.
     el.addEventListener('pointerdown', (e) => void (e.pointerType === 'touch' && e.isPrimary && (e.target as Element).closest('.tag') && lines.grab(e, true)));
     el.addEventListener('dblclick', (e) => {
-      if ((e.target as Element).closest('.annotation-chat, .copilot')) return;
       if (onAxis(e)) autoscale();
     });
     // Touch has no reliable dblclick: two taps within 300 ms and 30 px, each moving under 10 px, reset the price axis or, on the plot, toggle fullscreen.
@@ -1338,7 +1319,7 @@
     </span>
   </div>
 {/snippet}
-<div class="wrap" bind:this={wrapper} class:fullscreen class:compact class:moving={lineLabels.moving} data-testid="chart" data-timezone={timezone} data-legend-time={legend?.bar.time ?? ''} data-crosshair={crosshair} data-scale-mode={applied.mode} data-invert={applied.invert} data-series={count} data-bars={barCount} data-price-range={priceRange} data-time-range={timeRange} data-panes={paneCount} data-cvd-bars={cvdBars} data-oid-bars={oidBars} data-flow-since={flow.now.start} data-flow-hist={flow.hist.status} data-hist-bars={flow.hist.bars.length} data-cvd-first={merged.cvd[0]?.time ?? ''} data-flow-gaps={merged.gaps.length} data-measure={measure.shown} data-studies={studiesView} data-drawings={JSON.stringify(drawings.list)} data-drawings-on={settings.chart.indicators.drawings.on} data-tool={drawings.tool ?? ''} data-selected={drawings.sel ?? ''} data-ask={annotationChat.pending?.type ?? ''} data-demo-levels={coach.lines} data-ai-marks={JSON.stringify(aiView.marks.map(({ type, label, a, b }) => ({ type, label, a, b })))}>
+<div class="wrap" bind:this={wrapper} style:--dock-w={dock.w ? `${dock.w}px` : null} class:fullscreen class:compact class:moving={lineLabels.moving} data-testid="chart" data-timezone={timezone} data-legend-time={legend?.bar.time ?? ''} data-crosshair={crosshair} data-scale-mode={applied.mode} data-invert={applied.invert} data-series={count} data-bars={barCount} data-price-range={priceRange} data-time-range={timeRange} data-panes={paneCount} data-cvd-bars={cvdBars} data-oid-bars={oidBars} data-flow-since={flow.now.start} data-flow-hist={flow.hist.status} data-hist-bars={flow.hist.bars.length} data-cvd-first={merged.cvd[0]?.time ?? ''} data-flow-gaps={merged.gaps.length} data-measure={measure.shown} data-studies={studiesView} data-drawings={JSON.stringify(drawings.list)} data-drawings-on={settings.chart.indicators.drawings.on} data-tool={drawings.tool ?? ''} data-selected={drawings.sel ?? ''} data-ask={annotationChat.pending?.type ?? ''} data-demo-levels={coach.lines} data-ai-marks={JSON.stringify(aiView.marks.map(({ type, label, a, b }) => ({ type, label, a, b })))}>
   <div class="intervals" {@attach fitPinnedIntervals}>
     {#if fullscreen}<button class="chart-coin" data-testid="chart-coin" aria-label="Markets" onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'picker'))}><Coin coin={market.coin} quote="" /></button>{/if}
     {#each pinnedIntervals as i, index (i)}
@@ -1363,7 +1344,7 @@
     {/each}
     {#if railFit > 0 && railFit < railItems.length}{@render moreTools()}{/if}
   </div>{/if}
-  <div class="chart" bind:this={el} bind:clientWidth={chartWidth} bind:clientHeight={chartHeight} style:--cw={dock.w ? `${dock.w}px` : null} style:--ch={dock.h ? `${dock.h}px` : null} onwheelcapture={() => (resetShown = true)}>
+  <div class="chart" bind:this={el} bind:clientWidth={chartWidth} bind:clientHeight={chartHeight} onwheelcapture={() => (resetShown = true)}>
     <div class="chart-refresh" class:shown={(resetShown || away) && lineLabels.strip?.at !== 'drag'} style:top="{priceH - 28}px" style:left="{axisL + (chartWidth - axisL - axisW) / 2}px"><button data-testid="chart-reset" title="Reset chart: auto-scale, default zoom, one-third blank space ({keys('chartReset')})" aria-label="Reset chart" onclick={(e) => (e.currentTarget.blur(), command('reset'))}>⟲</button></div>
     {#if retrying}<div class="retrying" data-testid="chart-retrying">retrying…</div>
     {:else if empty || !barCount}<div class="retrying" data-testid="chart-status">{empty ? `No candles for ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)} yet` : `Loading ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)}…`}</div>{/if}
@@ -1432,12 +1413,10 @@
     {#each aiView.labels as l (l.key)}
       <button class="tag ai" data-tone={l.tone} title="Discuss this annotation" aria-label="Discuss annotation: {l.text}" onclick={() => annotationChat.markId = l.key} hidden={l.y < 0} data-testid="ai-label" data-mine={l.mine} data-key={l.key} style:left="{l.left}px" style:transform="translate3d(0,{l.y}px,0) translateY(-50%)" style:height="{aiView.height}px" style:max-width={l.max === null ? null : `min(50%, ${l.max}px)`} style:visibility={l.placed ? null : 'hidden'} bind:offsetWidth={l.w}><span>{l.text}</span></button>
     {/each}
-    {#if ui.panelTab === 'ai' && !noAi()}<aside class="copilot" data-testid="copilot-dock" aria-label="AI co-pilot" style:--copilot-top="{Math.max(40, ohlcH + 8)}px"><AiPanel /><span class="copilot-grip" data-testid="copilot-grip" role="presentation" title="Drag to resize, double-click to reset" onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp} ondblclick={() => saveDock({ w: 0, h: 0 })}></span></aside>{/if}
-    {#if !noAi()}<AnnotationChat time={barTime} {collect} dock={(p) => ((candles?.priceToCoordinate(p) ?? 0) > priceH / 2 ? 'top' : 'bottom')} />{/if}
     {#each lineLabels.groups as g (g.rows[0].key)}
       {@const open = lineLabels.open === g.key}
-      <div class="tag fill" class:buy={g.buy} class:open hidden={g.y < 0} data-testid="line-group" data-key={g.key} data-oids={g.rows.map((r) => r.o.oid).join(',')} style:left="{g.left}px" style:transform="translate3d(0,{g.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width="{Math.max(0, lineLabels.max)}px" style:visibility={g.w ? null : 'hidden'} bind:offsetWidth={g.w}>
-        <span class="clip" title={g.text}>{g.label}</span>{' '}
+      <div class="tag fill" class:buy={g.buy} class:open hidden={g.y < 0} data-testid="line-group" data-key={g.key} data-oids={g.rows.map((r) => r.o.oid).join(',')} style:left="{g.left}px" style:transform="translate3d(0,{g.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width="{Math.max(0, lineLabels.max)}px" style:visibility={g.w ? null : 'hidden'} bind:offsetWidth={() => g.w, (w) => measured(g, w)}>
+        <span class="clip" style:font-size="min(1em, 4.2vw)" title={g.text}>{g.label}</span>{' '}
         <button class="x" data-testid="group-open" style:width="{lineLabels.size}px" title={open ? 'Hide these orders' : 'List these orders'} aria-expanded={open} aria-label="List {g.rows.length} orders" onclick={(e) => (e.currentTarget.blur(), toggleGroup(g.key))}>{open ? '▾' : '▸'}</button>
         {#if open && !narrow.current}
           <div class="rows" class:up={g.up} popover="manual" {@attach (n) => n.showPopover()} data-testid="group-list" onscroll={measureRows} style:--cols={spot ? 4 : null} style:left="{g.vx}px" style:top="{g.vy}px" style:max-width="{g.span}px" style:max-height="{g.room}px" style:grid-auto-rows="minmax({Math.max(30, lineLabels.size * 2)}px, max-content)">
@@ -1475,6 +1454,10 @@
       <div class="sheet-head"><span>{g.text}</span><button class="x" data-testid="group-close" aria-label="Close" onclick={() => toggleGroup(g.key)} {@attach (b) => b.focus()}>✕</button></div>
       <div class="sheet-rows" onscroll={measureRows} style:--cols={spot ? 4 : null}>{@render groupRows(g)}</div>
     </div>
+  {/if}
+  {#if !noAi()}
+    {#if ui.panelTab === 'ai'}<Dock top={Math.max(40, ohlcH + 8)} />{/if}
+    <AnnotationChat time={barTime} {collect} dock={(p) => ((candles?.priceToCoordinate(p) ?? 0) > priceH / 2 ? 'top' : 'bottom')} />
   {/if}
   {#if ui.overlay === 'indicators'}<Indicators />{/if}
   {#if ui.overlay === 'goto'}<GoTo {barZone} {timezone} presets={!inlineRanges} {pickRange} {goTo} />{/if}
@@ -1542,11 +1525,8 @@
   .copilot-launch { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .intervals .copilot-launch:hover, .intervals .copilot-launch[aria-expanded='true'] { background: var(--surface); color: var(--bright); }
   .copilot-launch span { color: var(--accent); }
-  .chart :global(.annotation-chat.top) { top: 40px; }
-  .copilot { position: absolute; z-index: 7; top: var(--copilot-top); right: calc(var(--axis-w, 0px) + 8px); max-height: calc(100% - var(--copilot-top) - 8px); width: min(var(--cw, 340px), calc(100% - var(--axis-w, 0px) - 16px)); height: var(--ch, auto); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
-  .chart:has(.copilot) :global(.annotation-chat) { right: min(calc(var(--axis-w, 0px) + var(--cw, 340px) + 16px), 12px + 50%); }
-  .copilot-grip { position: absolute; left: 0; bottom: 0; width: 14px; height: 14px; cursor: nesw-resize; touch-action: none; border-left: 1px solid var(--dim); border-bottom: 1px solid var(--dim); border-bottom-left-radius: var(--radius); opacity: 0.5; }
-  .copilot-grip:hover { opacity: 1; }
+  .wrap > :global(.annotation-chat.top) { top: 40px; }
+  .wrap:has(> :global(.copilot:not(.free))) > :global(.annotation-chat) { right: min(calc(var(--axis-w, 0px) + var(--dock-w, 340px) + 16px), 12px + 50%); }
   .chart-refresh { position: absolute; z-index: 2; transform: translateX(-50%); opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0.15s; }
   .chart-refresh.shown, .chart-refresh:focus-within { opacity: 1; visibility: visible; }
   .chart-refresh button { width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0; border-radius: 0; border: 0; background: none; color: var(--dim); font-size: 16px; line-height: 1; }
@@ -1566,7 +1546,7 @@
   .wrap { position: relative; display: grid; grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr); height: 100%; }
   .intervals, .chart-footer { grid-column: 1 / -1; }
   .intervals { display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
-  .rail { grid-area: 2 / 1; position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 36px; padding: 4px 0; border-right: 1px solid var(--line); }
+  .rail { grid-area: 2 / 1; position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 36px; padding: 4px 0; border-right: 1px solid var(--line); }
   .more { position: relative; }
   .rail-menu { position: absolute; top: 0; left: calc(100% + 6px); display: flex; gap: 2px; max-width: calc(100vw - 64px); overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
   .rail-menu button { flex-shrink: 0; }

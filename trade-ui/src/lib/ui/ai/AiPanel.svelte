@@ -102,10 +102,10 @@
 <div class="ai" class:paired data-testid="ai-panel" data-status={agent.status}>
   {#if agent.address}
     <div class="head">
-      <span title="Your own AI (Claude Code, Codex or another MCP client) is paired with this browser">AI co-pilot <span class="dim">· MCP</span></span>
+      <span title="Your own AI (Claude Code, Codex or another MCP client) is paired with this browser. Drag to move the panel, double-click to put it back.">AI co-pilot{#if !update}<span class="dim"> · MCP</span>{/if}</span>
       <span class="state" class:live={agent.status === 'live'} data-testid="ai-status">{agent.status === 'live' ? 'Workspace live' : 'reconnecting…'}</span>
       {#if update || companion.waiting}
-        <span class="note" data-testid="ai-notices" tabindex="0" role="button" aria-label="Notices">!
+        <span class="note" data-testid="ai-notices" tabindex="0" role="button" aria-label="Notices">{update ? 'Update' : '!'}
           <span class="tip"><span class="tipbox">
             {#if update === 'restart'}
               <p class="warn" data-testid="ai-update">getliq {CONNECTOR_VERSION} is installed. If this stays, restart Claude Code or Codex to load it.</p>
@@ -222,8 +222,8 @@
   .err button { color: var(--accent); }
   .pair { display: flex; flex-direction: column; gap: 8px; }
   .pair label { flex-direction: column; align-items: stretch; gap: 4px; }
-  .head { display: flex; align-items: center; gap: 8px; color: var(--bright); }
-  .head > span:first-child { flex: 1; min-width: 0; }
+  .head { display: flex; align-items: center; gap: 8px; padding-right: calc(var(--fs) * 1.5 + 6px); color: var(--bright); }
+  .head > span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .note { color: var(--warn); font-weight: 700; padding: 0 6px; cursor: pointer; }
   .tip { display: none; position: absolute; z-index: 6; left: 10px; right: 10px; top: 30px; padding-top: 8px; font-weight: 400; cursor: auto; }
   .tipbox { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
@@ -231,8 +231,10 @@
   .tip { font-size: var(--fs); }
   .note:hover .tip, .note:focus-within .tip, .note:focus .tip { display: block; }
   .head button { padding: 0 6px; color: var(--dim); font-size: calc(var(--fs) * 1.35); line-height: 1.2; }
-  .state { color: var(--warn); font-size: max(8px, calc(var(--fs) * 0.917)); }
+  [data-testid='ai-connecting'] { padding-right: 32px; }
+  .state { color: var(--warn); font-size: max(8px, calc(var(--fs) * 0.917)); white-space: nowrap; }
   .state.live { color: var(--buy); }
+  :global(.slim) .state.live { display: none; }
   .ok { color: var(--buy); }
   .warn { color: var(--warn); }
   .cmd { display: block; margin: 0; padding: 6px 8px; border: 1px solid var(--surface); border-radius: var(--radius); background: var(--bg); color: var(--bright); font: max(8px, calc(var(--fs) * 0.917)) / 1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }

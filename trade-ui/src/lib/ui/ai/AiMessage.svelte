@@ -101,7 +101,7 @@
   [data-kind='mark'] > .glyph { color: var(--ai-mark); }
   [data-kind='ticket'] > .glyph { color: var(--ai-ticket); }
   [data-kind='advice'] > .glyph { color: var(--ai-advice); }
-  [data-kind='system'] > .glyph, [data-kind='system'] .text { color: var(--dim); }
+  [data-kind='system'] > .glyph { color: var(--dim); }
   .body { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
   .text { margin: 0; max-width: 100%; line-height: 1.5; }
   p.text { white-space: pre-wrap; }

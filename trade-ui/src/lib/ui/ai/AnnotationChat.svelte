@@ -285,7 +285,7 @@
 {/if}
 
 <style>
-  .annotation-chat { position: absolute; z-index: 8; right: 12px; bottom: 32px; width: min(var(--aw, 380px), calc(100% - 24px)); height: var(--ah, auto); max-height: min(520px, calc(100% - 48px)); overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; box-sizing: border-box; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 8px 32px #0006; color: var(--text); font-size: max(14px, var(--fs)); }
+  .annotation-chat { position: absolute; grid-area: 2 / 2 / 3 / 3; z-index: 1; right: 12px; bottom: 32px; width: min(var(--aw, 380px), calc(100% - 24px)); height: var(--ah, auto); max-height: min(520px, calc(100% - 48px)); overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; box-sizing: border-box; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 8px 32px #0006; color: var(--text); font-size: max(14px, var(--fs)); }
   .annotation-chat.top { top: 8px; bottom: auto; }
   .annotation-chat.sized { max-height: calc(100% - 48px); }
   .sized .messages { flex: 1 1 0; min-height: 3lh; max-height: none; }

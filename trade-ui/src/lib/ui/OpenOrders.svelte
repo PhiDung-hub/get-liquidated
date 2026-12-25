@@ -10,6 +10,7 @@
   import { market } from '$lib/market/market.svelte';
   import { cancelLine, cancelling, SETTLE } from './chart/positionLines.svelte';
   import { toast } from './toast.svelte';
+  import { strayTap } from './touch';
   import Coin from './Coin.svelte';
   import SortHead from './SortHead.svelte';
   import { cards, Folds, inFilter, openMarket, Sorter, sweepOf, szDecimals as dec } from './tables.svelte';
@@ -97,6 +98,7 @@
   const act = (f: () => unknown) => async (e: MouseEvent) => {
     const button = e.currentTarget as HTMLElement;
     button.blur();
+    if (strayTap(e, '[data-row] button')) return;
     const moved = movedAt.get(button.closest<HTMLElement>('[data-row]')?.dataset.row) ?? -SETTLE;
     if (e.detail && e.timeStamp - moved < SETTLE) return toast.info('Orders just moved: check the row, then press again');
     try { await f(); }

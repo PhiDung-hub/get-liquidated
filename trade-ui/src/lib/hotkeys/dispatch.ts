@@ -33,6 +33,14 @@ const help = ACTIONS.find((a) => a.id === 'help')!;
 const escape = ACTIONS.find((a) => a.id === 'escape')!;
 const placeTicketAction = ACTIONS.find((a) => a.id === 'placeTicket')!;
 const LISTS = new Set<typeof ui.overlay>(['picker', 'compare', 'quick', 'indicators', 'help']);
+// What an open dialog or menu leaves to the page's own keys: these open, close or arm something.
+const OVER = new Set<ActionId>(['help', 'picker', 'arm', 'settings', 'indicators', 'escape']);
+const CHATS = '.annotation-chat, .copilot, [data-testid="chart-copilot"]';
+let chat: Element | null = null;
+const noteChat = (e: Event) => void (chat = e.target instanceof Element ? e.target.closest(CHATS) : null);
+/** Where letters typed after opening, pressing or focusing a chat go, as they are a message and `c` closes a position even disarmed. A Co-pilot with no box, such as one reconnecting, swallows them. */
+const chatBox = () => !chat?.isConnected ? null : chat.querySelector('textarea')
+  ?? document.querySelector<HTMLElement>('.copilot textarea, .copilot [data-testid="ai-pair-code"]') ?? document.querySelector<HTMLElement>('.copilot');
 const lastPress = new Map<string, number>();
 const GLOBAL = new Set<ActionId>(['cancelAll', 'flatten', 'closeAll', 'closeAllAlo']);
 // These read positions, open orders or the last placement, so they start once everything pressed before them on the coin has settled; so does a key sized at a % of the position.
@@ -212,10 +220,19 @@ export function activateAction(a: ActionDef): boolean {
 function onKeyDown(e: KeyboardEvent) {
   const prefixAt = searchPrefixAt;
   searchPrefixAt = 0;
+  if (e.key === 'Escape') chat = null;
   if (isTouch() || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
-  // A click in a list can leave its search without focus; what is typed next still belongs there.
-  if (LISTS.has(ui.overlay) && !isTyping(e.target) && !e.altKey && (e.key.length === 1 || e.key === 'Backspace') && e.key !== ' ' && !(ui.overlay === 'help' && e.key === '?'))
-    return openDialog()?.querySelector('input')?.focus();
+  // A click in a list or a chat can leave its box without focus; what is typed next still belongs there.
+  if (!isTyping(e.target) && !e.altKey && (e.key.length === 1 || e.key === 'Backspace') && e.key !== ' ') {
+    if (LISTS.has(ui.overlay) && !(ui.overlay === 'help' && e.key === '?')) return openDialog()?.querySelector('input')?.focus();
+    const box = !ui.overlay && !menus.open && chatBox();
+    if (box) return box.focus();
+  }
+  // Meant for the draft in the box, not for the ticket; the next one sends it.
+  if (e.key === 'Enter' && e.target === document.body && !ui.overlay && !menus.open) {
+    const box = chatBox();
+    if (box instanceof HTMLTextAreaElement && box.value) return e.preventDefault(), box.focus();
+  }
   if (!isTyping(e.target) && !e.altKey && !e.shiftKey) {
     if (!ui.overlay && !menus.open && !lookup(codeOf(e), false, false) && /^[0-9]$/.test(e.key)) {
       e.preventDefault();
@@ -238,7 +255,7 @@ function onKeyDown(e: KeyboardEvent) {
   // An Alt combo no binding claims stays the browser's or the OS's.
   if (e.altKey && (isTyping(e.target) || !lookup(codeOf(e), e.shiftKey, true))) return;
   const a = resolve(e);
-  if (!a) return;
+  if (!a || ((ui.overlay || (menus.open && !e.altKey)) && a.gate === 'A' && !OVER.has(a.id))) return;
   e.preventDefault();
   activateAction(a);
 }
@@ -274,12 +291,18 @@ export function startHotkeys(): () => void {
   window.addEventListener('keydown', confirmActiveForm, true);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('pointerdown', clearKeyUsed, true);
+  window.addEventListener('pointerdown', noteChat, true);
+  window.addEventListener('focusin', noteChat, true);
+  window.addEventListener('drop', noteChat, true);
   window.addEventListener('change', noteChange, true);
   return () => {
     searchPrefixAt = 0;
     window.removeEventListener('keydown', confirmActiveForm, true);
     window.removeEventListener('keydown', noteKey, true);
     window.removeEventListener('pointerdown', clearKeyUsed, true);
+    window.removeEventListener('pointerdown', noteChat, true);
+    window.removeEventListener('focusin', noteChat, true);
+    window.removeEventListener('drop', noteChat, true);
     window.removeEventListener('change', noteChange, true);
     window.removeEventListener('keydown', onKeyDown);
   };

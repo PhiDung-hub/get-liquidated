@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { market } from '$lib/market/market.svelte';
   import { asset, isolatedOnly } from '$lib/market/meta.svelte';
   import { cutDecimals } from '$lib/signing/wire';
@@ -7,6 +7,7 @@
   import { positionOf } from '$lib/account/inventory.svelte';
   import { setLeverage } from '$lib/orders/execute';
   import { closer } from '$lib/ui/state.svelte';
+  import { isTouch } from '$lib/ui/touch';
 
   const props: { coin?: string } = $props();
   const coin = untrack(() => props.coin ?? market.coin);
@@ -19,10 +20,12 @@
   const cur = $derived((market.coin === coin && assetData.coin === coin ? assetData.leverage : null) ?? positionOf(coin)?.leverage);
   const ready = $derived(!!cur);
   let seeded = false;
+  let modal: HTMLElement, box: HTMLInputElement;
   $effect(() => {
     if (seeded || !cur) return;
     seeded = true;
     [value, cross] = [Math.min(cur.value, a.maxLeverage), !locked && cur.type === 'cross'];
+    if (!isTouch()) void tick().then(() => document.activeElement === modal && (box.focus(), box.select()));
   });
   const fill = $derived(a.maxLeverage > 1 ? ((value - 1) / (a.maxLeverage - 1)) * 100 : 100);
 
@@ -52,7 +55,7 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" tabindex="-1" data-sheet aria-label="Adjust Leverage" data-testid="leverage-modal" {@attach (el) => el.focus()}>
+<div class="modal" role="dialog" tabindex="-1" data-sheet aria-label="Adjust Leverage" data-testid="leverage-modal" bind:this={modal} {@attach (el) => el.focus()}>
   <button class="x" aria-label="Close" onclick={close}>✕</button>
   <h3>Adjust Leverage</h3>
   <p>Control the leverage used for {coin} positions. The maximum leverage is {a.maxLeverage}x.</p>
@@ -60,7 +63,7 @@
   <div class="pick">
     <input type="range" min="1" max={a.maxLeverage} step="1" bind:value aria-label="leverage" data-testid="leverage-slider" style:--fill="{fill}%" onpointerdown={unselect} onpointerup={blur} />
     <label class="ui-field box">
-      <input inputmode="numeric" aria-label="leverage value" data-testid="leverage-input" required pattern="[0-9]+" {value} oninput={typed} onchange={(e) => (e.currentTarget.value = String(value))} />
+      <input bind:this={box} inputmode="numeric" aria-label="leverage value" data-testid="leverage-input" required pattern="[0-9]+" {value} oninput={typed} onchange={(e) => (e.currentTarget.value = String(value))} />
       <span>x</span>
     </label>
   </div>

@@ -52,13 +52,14 @@
   {/if}
   {#if session.linked ? phone.current : !session.master && (phone.current || finger.current)}
     <button data-testid="link-scan" aria-label="Scan link" title="Scan link: read the desktop's Link phone QR" onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'linkScan'))}>
-      <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 12h10" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+      <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" aria-hidden="true"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 12h10" fill="none" stroke="currentColor" stroke-width="2" /></svg>{#if !session.master && phone.current}<span class="scan">Scan link</span>{/if}
     </button>
   {/if}
 </div>
 
 <style>
   .conn { display: contents; }
+  .scan { margin-left: 6px; }
   .danger { color: var(--sell-text); font-weight: 600; }
   .accent { background: var(--accent); color: var(--bg); font-weight: 600; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {

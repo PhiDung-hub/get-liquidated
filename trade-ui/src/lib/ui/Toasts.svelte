@@ -11,8 +11,8 @@
   import { fillProgress, lostOrders } from '$lib/account/orders.svelte';
   import { isSpot, meta, nameOf } from '$lib/market/meta.svelte';
   import { entryOf, ledger, notFound, unsettled } from '$lib/exchange/ledger.svelte';
-  import { accounts, session } from '$lib/session/session.svelte';
-  import { fmtAddr, fmtPx, fmtSz, fmtUsd } from '$lib/util/format';
+  import { onAccount, session } from '$lib/session/session.svelte';
+  import { fmtPx, fmtSz, fmtUsd } from '$lib/util/format';
   import { sideOf, toast, toasts } from './toast.svelte';
   import Sided from './Sided.svelte';
 
@@ -24,9 +24,6 @@
     return Object.assign(s, { n: s.n + 1, sz: s.sz + sz, usd: s.usd + usd, pnl: s.pnl + pnl });
   }
 
-  /** These stay up over an account switch, so with several accounts they name theirs. */
-  const where = () => (accounts.list.length > 1 ? ` on ${accounts.list.find((a) => a.address === session.master)?.label || fmtAddr(session.master!)}` : '');
-
   const forced = (f: Fill) => f.liquidation || /^Liquidated |Borrow Liquidation$/.test(f.dir) ? 'Liquidated' : f.dir === ADL ? 'Closed by Hyperliquid (auto-deleveraging)' : f.dir === 'Settlement' ? 'Closed by Hyperliquid (market settled)' : '';
   function tellForced(fills: Fill[]) {
     for (const f of session.master ? fills : []) {
@@ -35,7 +32,7 @@
       told.add(id);
       const s = add(`${why}:${f.coin}:${f.side}`, f.tid, f.sz, f.sz * shownPx(f), netPnl(f));
       const decimals = meta.byName.get(f.coin)?.szDecimals;
-      toast.order(s.key, `${why}${where()}: ${nameOf(f.coin)} ${f.side === 'A' ? 'long' : 'short'} ${fmtSz(s.sz, decimals)} @ ${fmtPx(s.usd / s.sz, decimals, isSpot(f.coin))} · PnL ${fmtUsd(s.pnl)}`, sideOf(f.side === 'B'), true);
+      toast.order(s.key, `${why}${onAccount()}: ${nameOf(f.coin)} ${f.side === 'A' ? 'long' : 'short'} ${fmtSz(s.sz, decimals)} @ ${fmtPx(s.usd / s.sz, decimals, isSpot(f.coin))} · PnL ${fmtUsd(s.pnl)}`, sideOf(f.side === 'B'), true);
     }
   }
   // Every fill since the page opened, not only live ones: a locked phone gets its liquidation back in a snapshot.
@@ -50,7 +47,7 @@
       const why = WHY.find(([re]) => re.test(o.status))?.[1] ?? o.status;
       const s = add(`${o.type}:${o.coin}:${o.isBuy}:${why}`, o.oid, o.sz);
       const side = sideOf(o.isBuy), type = o.type === 'Limit' ? '' : `${o.type} `;
-      toast.order(s.key, `${s.n > 1 ? `${s.n} orders` : 'Order'} cancelled by Hyperliquid${where()}: ${type}${side} ${s.sz > 0 ? `${fmtSz(s.sz, meta.byName.get(o.coin)?.szDecimals)} ${nameOf(o.coin)}` : `${nameOf(o.coin)}, whole position`} · ${why}`, side, true);
+      toast.order(s.key, `${s.n > 1 ? `${s.n} orders` : 'Order'} cancelled by Hyperliquid${onAccount()}: ${type}${side} ${s.sz > 0 ? `${fmtSz(s.sz, meta.byName.get(o.coin)?.szDecimals)} ${nameOf(o.coin)}` : `${nameOf(o.coin)}, whole position`} · ${why}`, side, true);
     }
   }));
 

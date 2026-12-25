@@ -162,7 +162,7 @@
     if (!spot && !showTpsl) untrack(() => (ticket.tpsl = false));
   });
   $effect(() => {
-    void [coin, JSON.stringify(ticket), ...ticketText()];
+    void [coin, viewAddress(), JSON.stringify(ticket), ...ticketText()];
     untrack(() => (placing.error = ''));
   });
   // Reading coin makes a coin switch re-seed the distance too; it stays per order and is never saved.

@@ -1,7 +1,7 @@
 import { orderAction, orderWire, cancelAction, cancelByCloidAction, batchModifyAction, trailingStopAction, updateLeverageAction, updateIsolatedMarginAction, type Grouping, type Retracement, type Tif } from '$lib/exchange/actions';
 import { BATCH, UNCONFIRMED, batches, sendAction, sendCancels, ExchangeError, statusError, unproven, type Signer, type Status } from '$lib/exchange/send';
 import { applyStatuses, changed, entryOf, ledger, markError, markOwnCancel, markUnknown, newCloid, notFound, track, unsettled, waitAck, type Entry, type OrderKind } from '$lib/exchange/ledger.svelte';
-import { refreshAgentExpiry, session, signer, viewAddress } from '$lib/session/session.svelte';
+import { accountName, onAccount, refreshAgentExpiry, session, signer, viewAddress } from '$lib/session/session.svelte';
 import { asset, dexOf, isSpot, kindOf, listed, meta, nameOf, quoteOf } from '$lib/market/meta.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
@@ -269,7 +269,13 @@ function tellBare(rows: Part[]) {
   });
   if (!bare.length) return;
   const what = bare.map((o) => `${fmtSz(got(o), meta.byName.get(o.coin)?.szDecimals)} ${nameOf(o.coin)}`).join(', ');
-  toast.sticky(`${what} had filled. Hyperliquid cancelled its TP/SL with the rest of the order: check your TP/SL`, { label: 'Add TP/SL', run: () => (ui.overlay = { kind: 'positionTpsl', coin: bare[0].coin, focus: 'SL' }) });
+  const user = viewAddress()!;
+  const tell = () => toast.sticky(`${what} had filled${onAccount(user)}. Hyperliquid cancelled its TP/SL with the rest of the order: check your TP/SL`, { label: 'Add TP/SL', run: () => {
+    if (viewAddress() === user) return void (ui.overlay = { kind: 'positionTpsl', coin: bare[0].coin, focus: 'SL' });
+    tell();
+    toast.error(`Switch to ${accountName(user)} first`);
+  } });
+  tell();
 }
 
 const filledFirst = (n: number) => toast.error(`${n} order(s) filled before the cancel. Check Positions`, undefined, true);
@@ -285,7 +291,7 @@ export function cancelIfLands(coin: string, cloids: string[]): boolean {
     const [filled, resting] = (['filled', 'resting'] as const).map((s) => done.filter((e) => e.state === s));
     const lost = done.length && !late.some((e) => landing.has(e.cloid)) ? late.filter((e) => e.state === 'unknown') : [];
     if (filled.length) filledFirst(filled.length);
-    if (lost.length) toast.sticky(`${nameOf(coin)}: ${lost.length} order(s) never confirmed, so not cancelled. Check Open orders`);
+    if (lost.length) toast.sticky(`${nameOf(coin)}: ${lost.length} order(s)${onAccount(lost[0].user)} never confirmed, so not cancelled. Check Open orders`);
     if (resting.length) await cancelCloids(coin, resting.map((e) => e.cloid), true);
   };
   for (const { cloid } of late.filter((e) => !landing.has(e.cloid))) {
@@ -756,7 +762,7 @@ const modifyTo = (o: OpenOrder, oid: number, d: Draft) => batchModifyAction([{ o
 /** `parts`: the order as it was, for the TP/SL that went with it. */
 function tellGone(o: OpenOrder, sz: number, px: number, err: string, parts: Part[]) {
   const { szDecimals } = asset(o.coin);
-  toast.sticky(`${side(o.side === 'B')} ${sz ? fmtSz(sz, szDecimals) : 'position'} ${nameOf(o.coin)} at ${fmtPx(px, szDecimals, isSpot(o.coin))} is cancelled: Hyperliquid refused the changed order (${readable(o.coin, err.replace(ORIGINAL_GONE, ''))})`);
+  toast.sticky(`${side(o.side === 'B')} ${sz ? fmtSz(sz, szDecimals) : 'position'} ${nameOf(o.coin)} at ${fmtPx(px, szDecimals, isSpot(o.coin))} is cancelled${onAccount()}: Hyperliquid refused the changed order (${readable(o.coin, err.replace(ORIGINAL_GONE, ''))})`);
   watchBare(parts);
 }
 
@@ -814,7 +820,7 @@ async function lostMove(user: string, o: OpenOrder, open: number, done: (oid: fa
   const left = o.isTrigger ? null : await leftOf(user, o.oid);
   const extra = left === null ? 0 : lotsOf(o.coin, open - left);
   await moving.get(o.oid)?.done;
-  if (extra && !movedTo.has(o.oid)) toast.sticky(`${filledOnTheWay(o, extra)}: if it rests at the new price it is that much too big. Check Open orders`);
+  if (extra && !movedTo.has(o.oid)) toast.sticky(`${filledOnTheWay(o, extra)}${onAccount(user)}: if it rests at the new price it is that much too big. Check Open orders`);
 }
 
 /** HL starts a moved order afresh at the size sent, so what of the old one filled on the way, or was not yet reported (HL can hold a fill back for some 5 s), would trade twice. `open`: its size as known when the move left. */
@@ -826,7 +832,7 @@ async function cutMoved(by: { s: Signer; user: string; parts: Part[] }, o: OpenO
   const now = lotsOf(o.coin, d.sz - filledSizeOf({ coin: o.coin, oid }));
   const rest = lotsOf(o.coin, now - extra);
   const told = filledOnTheWay(o, extra);
-  const over = (why: string) => void toast.sticky(`${told}: ${why}`);
+  const over = (why: string) => void toast.sticky(`${told}${onAccount(by.user)}: ${why}`);
   if (!now) return over('the changed order then filled whole, that much more than you asked for. Check Positions');
   if (replaced(oid)) return over('it was moved again meanwhile. Check its size in Open orders');
   if (!rest || d.px * rest < MIN_NOTIONAL) {

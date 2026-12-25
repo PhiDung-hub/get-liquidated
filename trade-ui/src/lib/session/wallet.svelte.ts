@@ -1,3 +1,4 @@
+import { isTouch } from '$lib/ui/touch';
 import { load, save } from '$lib/util/storage';
 
 export type WalletProvider = {
@@ -91,7 +92,7 @@ export function clickedWallet() {
 
 export function selectedWallet() {
   const choice = choices.find((c) => c.id === wallets.selected);
-  if (!choice) throw new Error(wallets.selected ? 'Connected wallet is unavailable — enable its extension and reload' : 'No wallet detected — enable a wallet extension and reload');
+  if (!choice) throw new Error(wallets.selected ? 'Connected wallet is unavailable — enable its extension and reload' : isTouch() ? "No wallet in this browser. Open this page in your wallet app's browser. Or, if you trade on a computer, open Devices there, show the QR and tap Scan link here (on a phone, in the Account tab)" : 'No wallet detected — enable a wallet extension and reload');
   return choice.provider;
 }
 

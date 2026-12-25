@@ -94,6 +94,13 @@ export function pressedOn(e: MouseEvent, since = 0) {
   return !e.detail || !e.isTrusted || !press || pointerType === '' || (press.at >= since && !press.beside && !press.second && press.path.includes(e.currentTarget!));
 }
 
+/** The second tap of a double tap that began on anything but `own` buttons, such as the market list or a sheet that then closed. */
+export function strayTap(e: MouseEvent, own: string) {
+  const press = presses.find((p) => p.id !== 1 && p.id === (e as PointerEvent).pointerId) ?? presses[0];
+  const first = press?.second && presses.find((p) => p.at === press.since);
+  return e.isTrusted && !!e.detail && !!first && !first.path.some((t) => t instanceof Element && t.matches(own));
+}
+
 let kept: Element | null = null;
 const keep = () => {};
 /** Safari on a phone hands a tap on anything without a click listener of its own, or on a disabled button, to a button up to 13 px away, such as another order's ✕. So what a finger touches gets one until the next press; a lasting one would shrink the reach of small buttons. */

@@ -90,6 +90,9 @@ function addAccount(address: string) {
   if (offer?.address === a) dropOffer();
   return a;
 }
+export const accountName = (address: string) => accounts.list.find((a) => a.address === address)?.label || fmtAddr(address);
+/** For a notice that stays up over an account switch: with several accounts it names its own. */
+export const onAccount = (address = session.master) => (address && accounts.list.length > 1 ? ` on ${accountName(address)}` : '');
 export function renameAccount(address: string, label: string) {
   accounts.list = accounts.list.map((a) => (a.address === address ? { ...a, label: label.trim().slice(0, 24) } : a));
   saveAccounts();

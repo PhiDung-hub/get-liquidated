@@ -181,6 +181,10 @@ export class Socket {
     }, ms);
   }
 
+  /** Open, answering and heard from since it opened, so what changes on the account shows on screen. */
+  get live() {
+    return this.up && this.lastMsgAt > this.openedAt && !this.doubtful;
+  }
   private get up() {
     return this.state === 'open' && this.ws?.readyState === WebSocket.OPEN;
   }

@@ -15,7 +15,7 @@ export interface Entry {
   /** Reconcile gave up: still unknown (never 'not placed'), no longer polled, no longer blocking an account switch. */
   stale?: boolean;
   /** This tab sent a cancel for it, so a zero-fill 'canceled' is the user's own and no failure. */
-  ownCancel?: boolean;
+  ownCancel?: boolean | 'move';
   reduceOnly?: boolean; trigger?: boolean; ioc?: boolean; exit?: 'tp' | 'sl'; triggerPx?: number; state: LedgerState; oid?: number; avgPx?: number; filledSz?: number; error?: string; t: number; movedAt?: number; proof?: number;
   /** Hyperliquid refuses it from then on; null when it was sent without an expiry. */
   until: number | null;
@@ -65,7 +65,11 @@ export function track(rows: Omit<Entry, 'state' | 't' | 'user' | 'until'>[]) {
   if (ledger.entries[0]) changed.emit(ledger.entries[0]);
 }
 
-export const markOwnCancel = (cloids: string[], on: boolean) => cloids.forEach((c) => { const e = entryOf(c); if (e && (on || e.state !== 'canceled')) e.ownCancel = on; });
+/** 'move': the order went on under a new oid, so a cancel of that one says nothing about how this one ended. */
+export const markOwnCancel = (cloids: string[], on: boolean | 'move') => cloids.forEach((c) => {
+  const e = entryOf(c);
+  if (e && e.ownCancel !== 'move' && (on || e.state !== 'canceled')) e.ownCancel = on;
+});
 
 function fromStatus(s: Status): Partial<Entry> {
   if (s === 'success') return { state: 'canceled', error: undefined };

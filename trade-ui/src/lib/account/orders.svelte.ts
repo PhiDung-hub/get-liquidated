@@ -4,6 +4,7 @@ import { viewAddress } from '$lib/session/session.svelte';
 import { filledSizeOf, type Fill } from './fills.svelte';
 import { fed } from './inventory.svelte';
 import { arr, num, str } from '$lib/util/parse';
+import { dexOf } from '$lib/market/meta.svelte';
 
 export interface OpenOrder {
   coin: string; side: 'B' | 'A'; limitPx: number; sz: number; origSz: number; origSzKnown?: boolean; oid: number; cloid?: string; timestamp: number;
@@ -75,7 +76,17 @@ export function resetOrders(n = 1) {
 
 export function applyOpenOrders(d: any) {
   parts.set(feeds === 1 ? '' : String(d.dex ?? ''), arr<any>(d.orders, 'orders').map(order));
-  Object.assign(openOrders, { list: [...parts.values()].flat(), loaded: parts.size >= feeds, at: Date.now() });
+  openOrders.at = Date.now();
+  listOrders();
+}
+/** One dex read over REST; the others stay as they are. `at` stays too, so that an order on another dex is still known to be unlisted. */
+export function mergeOpenOrders(dex: string, orders: any) {
+  const [part, rows] = [feeds === 1 ? '' : dex, arr<any>(orders, 'orders').map(order)];
+  parts.set(part, [...rows, ...(parts.get(part) ?? []).filter((o) => dexOf(o.coin) !== dex)]);
+  listOrders();
+}
+function listOrders() {
+  Object.assign(openOrders, { list: [...parts.values()].flat(), loaded: parts.size >= feeds });
   seen(openOrders.list);
   fed();
 }

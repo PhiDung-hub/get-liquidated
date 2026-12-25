@@ -48,6 +48,10 @@ export function fed() {
   for (const done of w) done();
 }
 
+/** One dex read over REST; the others stay as they are. */
+export const mergeClearinghouse = (dex: string, state: any) =>
+  applyClearinghouse({ clearinghouseStates: [...new Set([...inventory.dexStates.map((s) => s.dex), dex])].map((d) => [d, d === dex ? state : null]) });
+
 /** A dex whose state does not parse keeps its last good state; with none, it is listed in `broken`. */
 export function applyClearinghouse(d: any) {
   const states = arr<[string, any]>(d.clearinghouseStates, 'clearinghouseStates');
@@ -58,7 +62,7 @@ export function applyClearinghouse(d: any) {
       dexStates.push(parsed.state);
       positions.push(...parsed.positions);
     } catch (e) {
-      console.warn(`dropped ${dex || 'main'} clearinghouse state`, e);
+      if (s) console.warn(`dropped ${dex || 'main'} clearinghouse state`, e);
       const old = inventory.dexStates.find((x) => x.dex === dex);
       if (!old) {
         broken.push(String(dex));
@@ -75,14 +79,15 @@ export function applyClearinghouse(d: any) {
   fed();
 }
 
-export function applySpot(d: any) {
+/** `rest`: read over REST, where portfolio margin's ratios may be missing. */
+export function applySpot(d: any, rest = false) {
   const s = d.spotState;
   const balances = arr<any>(s?.balances, 'balances').map((b) => ({
     coin: str(b.coin, 'coin'), total: num(b.total, 'total'), hold: num(b.hold, 'hold'), spotHold: optNum(b.spotHold),
     supplied: optNum(b.supplied) ?? 0
   }));
   const borrow = Array.isArray(s.tokenToPortfolioBorrowRatio) ? s.tokenToPortfolioBorrowRatio.find((r: any) => r?.[0] === 0)?.[1] : null;
-  Object.assign(inventory, { balances, pmRatio: optNum(s.portfolioMarginRatio) ?? 0, borrowRatio: optNum(borrow) ?? 0, spotLoaded: true, spotPushes: inventory.spotPushes + 1 });
+  Object.assign(inventory, { balances, pmRatio: optNum(s.portfolioMarginRatio) ?? (rest ? inventory.pmRatio : 0), borrowRatio: optNum(borrow) ?? (rest ? inventory.borrowRatio : 0), spotLoaded: true, spotPushes: inventory.spotPushes + 1 });
   fed();
 }
 

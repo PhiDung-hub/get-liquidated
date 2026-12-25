@@ -1,21 +1,24 @@
 import { untrack } from 'svelte';
 import { socket, type Sub } from '$lib/transport/ws.svelte';
-import { info } from '$lib/transport/info';
+import { info, orderInfo } from '$lib/transport/info';
 import { net } from '$lib/transport/network';
 import { fresh, keep } from '$lib/util/storage';
 import { viewAddress } from '$lib/session/session.svelte';
 import { market } from '$lib/market/market.svelte';
 import { safe } from '$lib/market/watch.svelte';
-import { applySpotCtx, meta, spotName } from '$lib/market/meta.svelte';
-import { ledger, reconcileAll, seen } from '$lib/exchange/ledger.svelte';
+import { applySpotCtx, dexOf, meta, spotName } from '$lib/market/meta.svelte';
+import { changed, ledger, reconcileAll, seen, unsettled } from '$lib/exchange/ledger.svelte';
+import { acted } from '$lib/exchange/send';
+import type { Action } from '$lib/exchange/actions';
+import { LAST_ANSWER_MS } from '$lib/transport/clock';
 import { chases } from '$lib/orders/chase.svelte';
-import { applyClearinghouse, applySpot, inventory, spotCoins } from './inventory.svelte';
-import { applyOpenOrders, applyOrderUpdates, resetOrders } from './orders.svelte';
+import { applyClearinghouse, applySpot, inventory, mergeClearinghouse, spotCoins } from './inventory.svelte';
+import { applyOpenOrders, applyOrderUpdates, mergeOpenOrders, openOrders, resetOrders } from './orders.svelte';
 import { fills, liveFills, mergeFills, seedFills } from './fills.svelte';
 import { applyFundings, funding } from './funding.svelte';
 import { applyAssetData, assetData } from './assetData.svelte';
 import { loadFees } from './fees.svelte';
-import { onRespot, prove, proved } from './spotPending';
+import { onRespot, prove, proved, proveEnded } from './spotPending';
 
 /** Every 30 s, shared by this browser's tabs and reloads: an answer another one read in the last 25 s is shown instead. */
 async function pollRate(user: string) {
@@ -47,6 +50,60 @@ function resetAccount() {
 const REFRESH_MS = 2000;
 const dexNames = () => ['', ...meta.dexes.map((d) => d.name)];
 
+const READ_MS = 3000;
+const dexesIn = (a: Action): string[] => {
+  const ids = new Set('orders' in a ? a.orders.map((o) => o.a) : 'modifies' in a ? a.modifies.map((m) => m.order.a) : 'cancels' in a ? a.cancels.map((c) => ('a' in c ? c.a : c.asset)) : 'asset' in a ? [a.asset] : []);
+  return [...new Set([...meta.byName.values()].filter((x) => ids.has(x.index)).map((x) => dexOf(x.name)))];
+};
+/**
+ * With the live connection down nothing pushes what an action did, and a table that has not changed invites sending it again. So each dex acted on
+ * is read over REST until a read begun after `due` succeeds, one round at a time and 3 s apart at least, as orders share the request budget.
+ */
+function reader(user: string) {
+  const due = new Map<string, number>();
+  let [timer, busy, began, fails, stopped] = [undefined as ReturnType<typeof setTimeout> | undefined, false, -READ_MS, 0, false];
+  const get = async (payload: object, apply: (d: any) => void) => {
+    const d = await orderInfo({ ...payload, user });
+    if (!stopped && !socket.live) apply(d);
+  };
+  const readDex = async (dex: string, until: number) => {
+    const [at, on] = [Date.now(), dex ? { dex } : {}];
+    const got = await Promise.allSettled([
+      get({ type: 'clearinghouseState', ...on }, (d) => mergeClearinghouse(dex, d)),
+      get({ type: 'frontendOpenOrders', ...on }, (d) => (mergeOpenOrders(dex, d), proved(prove())))
+    ]);
+    // After the orders, as what they show must be in the balances.
+    if (!dex) proveEnded(got[1].status === 'fulfilled'), got.push(...(await Promise.allSettled([get({ type: 'spotClearinghouseState' }, (d) => applySpot({ spotState: d }, true))])));
+    const failed = got.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
+    if (at > until && due.get(dex) === until) due.delete(dex);
+  };
+  const round = async () => {
+    [timer, busy, began] = [undefined, true, performance.now()];
+    if (socket.live) for (const [dex, until] of due) until < Date.now() && due.delete(dex);
+    else if (inventory.loaded && openOrders.loaded) {
+      const lost = (await Promise.allSettled([...due].map(([dex, until]) => readDex(dex, until)))).filter((r) => r.status === 'rejected');
+      fails = lost.length ? fails + 1 : 0;
+      if (lost.length) console.warn('account read failed, asking again', lost[0].reason);
+    }
+    busy = false;
+    plan();
+  };
+  const plan = () => {
+    if (stopped || busy || timer || !due.size) return;
+    timer = setTimeout(round, Math.max(0, began + READ_MS * 2 ** Math.min(fails, 3) - performance.now(), socket.holdLeft()));
+  };
+  return {
+    ask: (dexes: string[], ms: number) => {
+      for (const dex of dexes) due.set(dex, Math.max(due.get(dex) ?? 0, Date.now() + ms));
+      clearTimeout(timer);
+      [timer, fails] = [undefined, 0];
+      plan();
+    },
+    stop: () => ((stopped = true), clearTimeout(timer))
+  };
+}
+
 // HL holds some fills and order changes for its ~5 s account tick. The trailing ask catches a snapshot taken just before the change landed.
 function refresher(subs: () => Sub[]) {
   let at = -REFRESH_MS, timer: ReturnType<typeof setTimeout> | undefined;
@@ -74,7 +131,15 @@ function userFeeds(user: string, pm: boolean) {
     { type: 'allDexsClearinghouseState', user }, spot, { type: 'activeAssetData', user, coin: market.coin },
     ...(orderFeed.perDex ? dexNames() : ['ALL_DEXS']).map((dex) => ({ type: 'openOrders', user, dex }))
   ]);
+  const rest = reader(user);
   const offs = [
+    // Read again a little later, in case an answer came just before the change landed, or once it can no longer run.
+    acted.on(({ action, sure }) => {
+      rest.ask(dexesIn(action), sure ? 1500 : LAST_ANSWER_MS);
+      // No feed tells of a margin or leverage change before the next account tick. Twice, for the same reason.
+      if (action.type === 'updateIsolatedMargin' || action.type === 'updateLeverage') fresh.ask(), fresh.ask();
+    }),
+    changed.on((e) => !unsettled(e) && rest.ask([dexOf(e.coin)], 1500)),
     socket.subscribe({ type: 'allDexsClearinghouseState', user }, safe('clearinghouse', applyClearinghouse)),
     () => offSpot(),
     // HL's own UI reads the mode from webData3; an account that never chose one has no field and is standard.
@@ -98,6 +163,7 @@ function userFeeds(user: string, pm: boolean) {
   return () => {
     clearInterval(timer);
     fresh.stop();
+    rest.stop();
     offRespot();
     offs.forEach((off) => off());
   };

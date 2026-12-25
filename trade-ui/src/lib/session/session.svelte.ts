@@ -9,7 +9,7 @@ import { approveAgentTypedData, type ApproveAgentAction } from '$lib/signing/use
 import { l1Digest } from '$lib/signing/l1';
 import { ZERO_ADDRESS } from '$lib/signing/eip712';
 import { noopAction } from '$lib/exchange/actions';
-import { sendUserSigned, type Signer } from '$lib/exchange/send';
+import { sendUserSigned, type Signer, unproven } from '$lib/exchange/send';
 import { nextNonce } from '$lib/exchange/nonce';
 import type { LinkPayload } from '$lib/session/link';
 import { fmtAddr } from '$lib/util/format';
@@ -315,7 +315,10 @@ export async function useMaster(address: string) {
   session.agent = stored ? { address: stored.address, validUntil: null } : null;
   if (!stored) return;
   warmUp();
-  await refreshAgentExpiry();
+  await refreshAgentExpiry().catch((e) => {
+    if (e instanceof TransportError) void doubtAgent();
+    throw e;
+  });
 }
 
 // First secp256k1 sign pays ~40ms of table setup; do it before the first real order, then warm msgpack, keccak and the JIT in idle time. Nothing is sent and no nonce is used.
@@ -351,6 +354,20 @@ export async function refreshAgentExpiry() {
 
 /** Nobody asked for this check, so a connection that is not back yet says nothing: the key is kept. */
 const recheckAgent = () => refreshAgentExpiry().catch((e) => { if (!(e instanceof TransportError)) toast.error(e.message); });
+
+/** The key in use may be dead: a renewal nobody answered may have run, or the check at load found no connection. Better told now than when a close is refused. Asked until two answers list it, as a renewal can run after the first. */
+async function doubtAgent() {
+  const mine = session.agent?.address;
+  if (!mine || doubted.has(mine)) return;
+  doubted.add(mine);
+  for (let listed = 0, wait = 0; session.agent?.address === mine && listed < 2; wait = Math.min(wait + 5000, 60_000)) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    // An approval on its way may already have replaced it.
+    if (!walletPending) await refreshAgentExpiry().then(() => listed++, (e) => { if (!session.agent && !walletPending) toast.error(e.message); });
+  }
+  doubted.delete(mine);
+}
+const doubted = new Set<string>();
 
 /**
  * Follows the page into and out of view for the signer. A page back in view takes a key another tab approved meanwhile,
@@ -439,7 +456,10 @@ export async function enableTrading() {
   const key = newKey();
   const address = addressOf(key);
   const validUntil = Date.now() + AGENT_TTL_MS;
-  await walletApprove(master, address, `${AGENT_NAME} valid_until ${validUntil}`, idle);
+  await walletApprove(master, address, `${AGENT_NAME} valid_until ${validUntil}`, idle).catch((e) => {
+    if (unproven(e)) void doubtAgent();
+    throw e;
+  });
   const kept = storeAgent(master, { key: keyToHex(key), address });
   if (g !== gen) return;
   agentKey = key;

@@ -2,6 +2,7 @@ import { expiry } from '$lib/transport/clock';
 import { DROPPED, socket, TransportError } from '$lib/transport/ws.svelte';
 import { l1Digest } from '$lib/signing/l1';
 import { signDigest, type Signature } from '$lib/signing/keys';
+import { emitter } from '$lib/util/emitter';
 import type { Action } from './actions';
 
 export interface Signer { key: Uint8Array; isMainnet: boolean; nextNonce(): number }
@@ -49,6 +50,9 @@ async function post(body: object, timeoutMs: number): Promise<Status[]> {
 /** Running a cancel twice ends where running it once does. Never add an order, a modify or a margin change, nor leverage: an old value could land on a newer one. */
 const REPEATABLE = new Set<Action['type']>(['cancel', 'cancelByCloid']);
 
+/** An action that ran, or with `sure` false may have. */
+export const acted = emitter<{ action: Action; sure: boolean }>();
+
 export async function sendAction(signer: Signer, action: Action, timeoutMs = 5000): Promise<Status[]> {
   const send = () => {
     const nonce = signer.nextNonce();
@@ -61,7 +65,11 @@ export async function sendAction(signer: Signer, action: Action, timeoutMs = 500
     if ((e as Error).message !== DROPPED || !REPEATABLE.has(action.type)) throw e;
     // The first one may have run, so an unproven second changes nothing about that.
     return send().catch((again) => { throw unproven(again) ? e : again; });
+  }).catch((e) => {
+    if (unproven(e)) acted.emit({ action, sure: false });
+    throw e;
   });
+  acted.emit({ action, sure: true });
   // An error HL finds before running anything comes once for the whole action.
   const n = 'orders' in action ? action.orders.length : 'cancels' in action ? action.cancels.length : 1;
   return statuses.length === 1 && statusError(statuses[0]) ? Array<Status>(n).fill(statuses[0]) : statuses;

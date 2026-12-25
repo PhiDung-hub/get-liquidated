@@ -38,6 +38,12 @@ export function prove(updates: any[] = []): boolean {
   });
   return any;
 }
+/** Over REST no fill proves an order that ended, so a second after it did, the balances read next are taken to show it. `listed`: the open orders were just read, and one that rests is among them. */
+export function proveEnded(listed: boolean) {
+  const over = (e: Entry) => e.state === 'filled' || e.state === 'canceled' || (listed && e.state === 'resting' && !openOrders.list.some((o) => o.oid === e.oid || (!!e.cloid && o.cloid === e.cloid)));
+  for (const e of ledger.entries)
+    if (e.proof === undefined && isSpot(e.coin) && Date.now() - (e.movedAt ?? e.t) > 1000 && over(e)) e.proof = inventory.spotPushes;
+}
 /** What this tab's own spot order holds or has spent of a token until a spotState push after a feed showed that order. */
 function unseen(e: Entry, token: string): number {
   const a = meta.byName.get(e.coin);

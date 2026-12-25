@@ -103,6 +103,7 @@ export const readable = (coin: string, error: string) => CAP_REJECTS.find(([re])
 
 /** What went wrong with one order, or null once it fills or rests. A zero-fill cancel inside the report window is the exchange's, as this tab's cancels come after a resting ack. */
 function problem(coin: string, e: Entry): string | null {
+  if (e.state === 'canceled' && e.ownCancel === 'move') return null;
   // A 'canceled' push can beat the ack of a partly filled IOC; the ack's fill size still counts.
   const filled = e.state === 'filled' ? (e.filledSz ?? e.sz) : e.state === 'canceled' ? (e.filledSz ?? 0) : 0;
   const at = e.avgPx ? ` @ ${e.avgPx}` : '';
@@ -707,7 +708,7 @@ export function moveRefusal(o: OpenOrder, px: number): string {
 /** HL runs a modify as a cancel, then a placement: refused with this, the original is gone. Any other refusal comes before the cancel. */
 const ORIGINAL_GONE = /^Error placing new order during modify:\s*/;
 /** An order's size less what filled: its row can trail the fill feed, and a modify at the old size would trade the filled part again. */
-export const openSize = (o: OpenOrder) => (o.origSzKnown && !o.isTrigger ? Math.min(o.sz, roundSz(o.origSz - filledSizeOf(o), meta.byName.get(o.coin)?.szDecimals ?? 0)) : o.sz);
+export const openSize = (o: OpenOrder) => (o.origSzKnown && !o.isTrigger ? Math.min(o.sz, roundSz(Number((o.origSz - filledSizeOf(o)).toFixed(8)), meta.byName.get(o.coin)?.szDecimals ?? 0)) : o.sz);
 
 /** One batchModify of a resting order to px (and sz); the outcome toasts, an answer after 5 s too. True when HL accepted it within those. */
 export async function moveOrder(o: OpenOrder, px: number, sz = o.sz, book?: { bid: number; ask: number }): Promise<boolean> {
@@ -746,6 +747,8 @@ async function sendMove(o: OpenOrder, d: Draft, what: string, slow: () => boolea
   sweep.late++;
   try {
     const s = signer();
+    // The old order ends as 'canceled', which its placement, if still unanswered, would report.
+    if (o.cloid) markOwnCancel([o.cloid], 'move');
     const [st] = await sendAction(s, modifyTo(o, o.oid, d), LAST_ANSWER_MS);
     const err = st === undefined ? 'no status' : statusError(st);
     if (err && ORIGINAL_GONE.test(err)) return done(false), tellGone(o, o.sz, o.isTrigger ? o.triggerPx : o.limitPx, err, parts), false;

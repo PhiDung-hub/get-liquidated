@@ -2,7 +2,7 @@
   import { inventory } from '$lib/account/inventory.svelte';
   import { meta } from '$lib/market/meta.svelte';
   import { chases } from '$lib/orders/chase.svelte';
-  import { closeSweep, inSweepScope, liveOrders, runSweep, sweep } from '$lib/orders/sweep.svelte';
+  import { closeSweep, inSweepScope, liveOrders, runSweep, sweep, twapNote } from '$lib/orders/sweep.svelte';
   import { fmtSz, fmtUsdShort } from '$lib/util/format';
   import Coin from './Coin.svelte';
   import { dialogKeys } from './state.svelte';
@@ -20,6 +20,7 @@
   const scoped = $derived(scope ? resting.filter((o) => inSweepScope(scope, o.coin, o.side === 'B')).length + chases.list.filter((c) => c.state === 'chasing' && inSweepScope(scope, c.coin, c.isBuy)).length : 0);
   /** The chases stopped on opening were all there was. Enter still runs, for an order that shows late. */
   const done = $derived(!!scope && !scoped && sweep.stopped > 0 && !chases.list.some((c) => c.state === 'stopping'));
+  const twaps = $derived(twapNote(sweep.kind, scope));
   const all = $derived(sweep.ticked.length === sweep.coins.length);
   const toggle = (coin: string) => (sweep.ticked = sweep.ticked.includes(coin) ? sweep.ticked.filter((c) => c !== coin) : [...sweep.ticked, coin]);
   const tap = (f: () => unknown) => (e: MouseEvent) => ((e.currentTarget as HTMLElement).blur(), f());
@@ -55,6 +56,7 @@
     </tbody>
   </table>
   {/if}
+  {#if twaps}<p class="warn" data-testid="sweep-twap">{twaps}</p>{/if}
   <p class="dim">{#if sweep.stopped}<span class="stopped">Stopped {sweep.stopped} running chase(s). </span>{/if}<span class="hint">Enter confirms, Esc cancels{scope ? '' : ', Space or a click ticks a row'}.</span></p>
   <div class="actions">
     <button data-testid="sweep-cancel" disabled={sweep.busy} onclick={tap(closeSweep)}>Cancel</button>
@@ -80,6 +82,7 @@
   tr.off { opacity: 0.5; }
   input { margin: 0; accent-color: var(--accent); cursor: pointer; }
   p { margin: 0; }
+  .warn { color: var(--warn); }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   .actions button { height: var(--ctl); padding: 0 16px; border-radius: var(--radius); background: var(--surface); color: var(--bright); }
   .actions .go { background: var(--sell-action); color: var(--bg); }

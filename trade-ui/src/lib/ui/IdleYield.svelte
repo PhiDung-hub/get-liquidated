@@ -74,7 +74,7 @@
     let lastAttempt = 0;
     async function refresh() {
       now = Date.now();
-      if (cancelled || pending || document.hidden || !inView || Date.now() - lastAttempt < REFRESH) return;
+      if (cancelled || pending || document.hidden || !inView || Date.now() - lastAttempt < REFRESH - 5_000) return;
       pending = true;
       lastAttempt = Date.now();
       const results = await Promise.allSettled([

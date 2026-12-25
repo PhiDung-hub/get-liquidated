@@ -1,10 +1,22 @@
 <script module lang="ts">
+  import { ADL, asGroup, entrySizeOf, fills, groupFills, netPnl, REPRICED_MS, type Fill, type FillGroup } from '$lib/account/fills.svelte';
   import { cards, Folds, inFilter, Sorter, szDecimals as dec } from './tables.svelte';
   const folds = new Folds<string>();
+  const known = (v: number) => (Number.isFinite(v) ? v : null);
+  const sorter = new Sorter<FillGroup>([
+    { key: 'time', label: 'Time (UTC)', value: (f) => f.time },
+    { key: 'coin', label: 'Coin', value: (f) => f.coin },
+    { key: 'dir', label: 'Direction', value: (f) => f.dir },
+    { key: 'entry', label: 'Entry', value: (f) => known(f.entry), title: 'What an opening order paid, or the average entry of the size a close took off' },
+    { key: 'exit', label: 'Exit', value: (f) => known(f.exit), title: 'What a close got' },
+    { key: 'size', label: 'Size', value: (f) => f.sz },
+    { key: 'value', label: 'Value', value: (f) => f.value },
+    { key: 'fee', label: 'Fee', value: (f) => f.fee },
+    { key: 'pnl', label: 'PnL (net of fee)', value: (f) => f.pnl, title: 'Net of fees; a fee paid in the coin is valued at the fill price' }
+  ], 'time', (a, b) => b.time - a.time);
 </script>
 
 <script lang="ts">
-  import { ADL, asGroup, entrySizeOf, fills, groupFills, netPnl, REPRICED_MS, type Fill, type FillGroup } from '$lib/account/fills.svelte';
   import { fillProgress, openOrders } from '$lib/account/orders.svelte';
   import { ledger } from '$lib/exchange/ledger.svelte';
   import { isSpot, quoteOf } from '$lib/market/meta.svelte';
@@ -20,18 +32,6 @@
   const IMPROVED = "This fill price was more favorable to you than the price chart at that time, because your order provided liquidity to another user's liquidation.";
   const DELEVERAGED = 'Hyperliquid closed this position against a liquidated trader when the book could not take the liquidation. None of your orders were involved.';
   const liqLabel = (f: Fill) => f.dir.startsWith('Liquidated ') ? ['Backstop Liquidation', f.dir.slice(11)] : f.liquidation ? ['Market Order Liquidation', f.dir] : null;
-  const known = (v: number) => (Number.isFinite(v) ? v : null);
-  const sorter = new Sorter<FillGroup>([
-    { key: 'time', label: 'Time (UTC)', value: (f) => f.time },
-    { key: 'coin', label: 'Coin', value: (f) => f.coin },
-    { key: 'dir', label: 'Direction', value: (f) => f.dir },
-    { key: 'entry', label: 'Entry', value: (f) => known(f.entry), title: 'What an opening order paid, or the average entry of the size a close took off' },
-    { key: 'exit', label: 'Exit', value: (f) => known(f.exit), title: 'What a close got' },
-    { key: 'size', label: 'Size', value: (f) => f.sz },
-    { key: 'value', label: 'Value', value: (f) => f.value },
-    { key: 'fee', label: 'Fee', value: (f) => f.fee },
-    { key: 'pnl', label: 'PnL (net of fee)', value: (f) => f.pnl, title: 'Net of fees; a fee paid in the coin is valued at the fill price' }
-  ], 'time', (a, b) => b.time - a.time);
   const shown = $derived(fills.list.filter((f) => inFilter(f.coin, f.side === 'B')));
   const orders = $derived(groupFills(shown));
   const rows = $derived(sorter.sort(orders).slice(0, 500));

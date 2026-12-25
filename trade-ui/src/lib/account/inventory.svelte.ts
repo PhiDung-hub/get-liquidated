@@ -17,7 +17,9 @@ export const inventory = $state({
   accountValue: 0, pmRatio: 0, borrowRatio: 0,
   abstraction: '', rate: null as { used: number; cap: number } | null, loaded: false, spotLoaded: false,
   /** spotState pushes so far; what a feed showed before push n is in every push from n on. */
-  spotPushes: 0
+  spotPushes: 0,
+  /** Running on Hyperliquid's side, started elsewhere: the app only tells of them. */
+  twaps: [] as { coin: string; isBuy: boolean; reduceOnly: boolean }[]
 });
 
 const position = (dex: string, p: any): Position => ({

@@ -1,5 +1,5 @@
 import { inventory } from '$lib/account/inventory.svelte';
-import { listed, spotName } from '$lib/market/meta.svelte';
+import { listed, nameOf, spotName } from '$lib/market/meta.svelte';
 import { isTrailing, openOrders, unlisted } from '$lib/account/orders.svelte';
 import { ledger, unsettled, type Entry } from '$lib/exchange/ledger.svelte';
 import { session } from '$lib/session/session.svelte';
@@ -77,6 +77,15 @@ let stopping: Promise<void>[] = [];
 export type SweepScope = { coin: string; isBuy?: boolean };
 export const inSweepScope = (s: SweepScope, coin: string, isBuy?: boolean) => (!s.coin || coin === s.coin) && (!spotName(coin) || listed(coin)) && onSide(s.isBuy, isBuy ?? s.isBuy ?? true);
 
+/** A sweep leaves TWAPs alone, so it names those its scope would leave trading; a flatten only those that can open a position again. */
+export function twapNote(kind: SweepKind, scope: SweepScope | null): string {
+  const on = inventory.twaps.filter((t) => (kind === 'flatten' ? !t.reduceOnly && !spotName(t.coin) : !scope || inSweepScope(scope, t.coin, t.isBuy)));
+  if (!on.length) return '';
+  const many = on.length > 1;
+  const names = [...new Set(on.map((t) => `${t.isBuy ? 'buy' : 'sell'} ${nameOf(t.coin)}`))].join(', ');
+  return `${many ? `${on.length} TWAPs keep` : 'A TWAP keeps'} running on Hyperliquid (${names}). Stop ${many ? 'them' : 'it'} there${kind === 'flatten' ? `: ${many ? 'they' : 'it'} can open the position again` : ''}.`;
+}
+
 /** Every coin with exposure on every dex, all ticked: positions (flatten only), resting orders and running chases. Spot orders and chases are in cancel-all only: flatten is perps-only. Opening stops every chase and clears the hotkeys still queued. */
 export function openSweep(kind: SweepKind, scope: SweepScope | null = null) {
   clearQueued();
@@ -86,13 +95,13 @@ export function openSweep(kind: SweepKind, scope: SweepScope | null = null) {
   // With a scope there is no checklist: exactly what the filter shows is cancelled, and only its chases stop.
   if (scope) {
     const any = liveOrders().some((o) => inSweepScope(scope, o.coin, o.side === 'B')) || chases.list.some((c) => c.state !== 'stopped' && inSweepScope(scope, c.coin, c.isBuy));
-    if (!any) return void toast.error('nothing to cancel');
+    if (!any) return void toast.error(twapNote(kind, scope) || 'nothing to cancel');
   } else {
     const held = kind === 'flatten' ? [...inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin), ...justOpened()] : [];
     const running = chases.list.filter((c) => c.state !== 'stopped' && (kind === 'cancel' || !spotName(c.coin))).map((c) => c.coin);
     const ordered = liveOrders().map((o) => o.coin).filter((c) => !spotName(c) || (kind === 'cancel' && listed(c)));
     coins = [...new Set([...held, ...ordered, ...running])];
-    if (!coins.length) return void toast.error(`nothing to ${kind}`);
+    if (!coins.length) return void toast.error(twapNote(kind, scope) || `nothing to ${kind}`);
   }
   const stops = stopChases((c) => !scope || inSweepScope(scope, c), scope?.isBuy);
   stopping = [...stopping, ...stops];

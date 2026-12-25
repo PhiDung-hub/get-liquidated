@@ -1,12 +1,23 @@
 <script module lang="ts">
+  import { fractionOfEquity, inventory, liqDist, liqDistance, markOf as mark, summary, type Position } from '$lib/account/inventory.svelte';
   import { cards, Folds, inFilter, openMarket, Sorter, sweepOf, szDecimals as dec } from './tables.svelte';
   const folds = new Folds<string>();
+  const sorter = new Sorter<Position>([
+    { key: 'coin', label: 'Coin', value: (p) => p.coin },
+    { key: 'size', label: 'Size', value: (p) => p.szi },
+    { key: 'value', label: 'Value', value: (p) => p.positionValue },
+    { key: 'entry', label: 'Entry', value: (p) => p.entryPx },
+    { key: 'mark', label: 'Mark', value: (p) => mark(p) },
+    { key: 'pnl', label: 'uPnL (ROE)', value: (p) => p.uPnl, title: 'excl. funding & fees' },
+    { key: 'liq', label: 'Liq. (dist)', value: (p) => p.liqPx },
+    { key: 'margin', label: 'Margin', value: (p) => p.marginUsed },
+    { key: 'funding', label: 'Funding', value: (p) => -p.fundingSinceOpen }
+  ], '');
 </script>
 
 <script lang="ts">
   import { onMount } from 'svelte';
   import { dailyFunding, FUNDING_DAY_MS } from '$lib/account/funding.svelte';
-  import { fractionOfEquity, inventory, liqDist, liqDistance, markOf as mark, summary, type Position } from '$lib/account/inventory.svelte';
   import { isTrailing, openOrders } from '$lib/account/orders.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
   import { listed, maintenance, meta } from '$lib/market/meta.svelte';
@@ -19,19 +30,10 @@
   import SortHead from './SortHead.svelte';
 
   let { totalsOnly = false }: { totalsOnly?: boolean } = $props();
-  const sorter = new Sorter<Position>([
-    { key: 'coin', label: 'Coin', value: (p) => p.coin },
-    { key: 'size', label: 'Size', value: (p) => p.szi },
-    { key: 'value', label: 'Value', value: (p) => p.positionValue },
-    { key: 'entry', label: 'Entry', value: (p) => p.entryPx },
-    { key: 'mark', label: 'Mark', value: (p) => mark(p) },
-    { key: 'pnl', label: 'uPnL (ROE)', value: (p) => p.uPnl, title: 'excl. funding & fees' },
-    { key: 'liq', label: 'Liq. (dist)', value: (p) => p.liqPx },
-    { key: 'margin', label: 'Margin', value: (p) => p.marginUsed },
-    { key: 'funding', label: 'Funding', value: (p) => -p.fundingSinceOpen }
-  ], '');
   const openPositions = $derived(inventory.positions.filter((p) => p.szi !== 0));
-  const rows = $derived(sorter.sort(openPositions.filter((p) => inFilter(p.coin, p.szi > 0))));
+  const matching = $derived(openPositions.filter((p) => inFilter(p.coin, p.szi > 0)));
+  // Position cards have no sort control to show or undo a sort made on the table.
+  const rows = $derived(cards.current ? matching : sorter.sort(matching));
   let dayStart = $state<number | null>(null);
   onMount(() => {
     let timer: ReturnType<typeof setTimeout>;

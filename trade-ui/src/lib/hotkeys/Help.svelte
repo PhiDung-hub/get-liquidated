@@ -43,6 +43,8 @@
   }
   const active = $derived(choices[selected]);
   $effect(() => { query; selected = 0; });
+  /** Browsed, the list is a reference: only a search runs what trades or cancels. */
+  const runs = (a: ActionDef) => !!query.trim() || a.gate === 'A';
   function choose(a: ActionDef) {
     input.blur();
     ui.overlay = null;
@@ -80,7 +82,7 @@
   </header>
   <label class="search" for="function-search">Search app functions · regex · ;r</label>
   <input id="function-search" data-testid="function-search" bind:this={input} bind:value={query} onkeydown={navigate} maxlength="160" placeholder="e.g. market.*(buy|sell)" role="combobox" aria-expanded="true" aria-controls="function-results" aria-activedescendant={query.trim() && active ? `command-${active.id}` : undefined} aria-invalid={!!search.error} aria-describedby="function-search-status" spellcheck="false" />
-  <p id="function-search-status" class="dim" role="status">{search.error || (groups.length || migrationMatch ? query.trim() ? 'Searching all groups · ↑/↓ select · Enter runs · Esc closes' : 'Choose a group, or search all functions' : 'No matching functions.')}</p>
+  <p id="function-search-status" class="dim" role="status">{search.error || (groups.length || migrationMatch ? query.trim() ? 'Searching all groups · ↑/↓ select · Enter runs · Esc closes' : 'Choose a group, or search all functions to run one' : 'No matching functions.')}</p>
   {#if !query.trim()}
     <div class="group-tabs" role="tablist" aria-label="Hotkey groups">
       {#each GROUPS as name}<button id="help-group-{name}" role="tab" aria-selected={group === name} aria-controls="help-group-panel" tabindex={group === name ? 0 : -1} data-testid="help-group-{name}" onclick={() => selectGroup(name)} onkeydown={groupKey}>{name}</button>{/each}
@@ -92,7 +94,7 @@
         <section>
           <h4>{g.name}</h4>
           {#each g.actions as a (a.id)}
-            <button class="row" class:selected={!!query.trim() && active?.id === a.id} id="command-{a.id}" role="option" aria-selected={!!query.trim() && active?.id === a.id} data-testid="help-row" onclick={() => choose(a)}>
+            <button class="row" class:selected={!!query.trim() && active?.id === a.id} class:still={!runs(a)} id="command-{a.id}" role="option" aria-selected={!!query.trim() && active?.id === a.id} data-testid="help-row" onclick={() => runs(a) && choose(a)}>
               <span class="keys {SIDE[a.id] ?? ''}">{bindingsFor(a.id).map(keyLabel).join(' / ') || '—'}{a.double ? ' 2×' : ''}</span>
               <span><Sided text={a.label} side={SIDE[a.id]} /></span>
               <span class="dim gate">{GATE[a.gate]}</span>
@@ -136,7 +138,8 @@
   /* Rows share their section's columns (subgrid), so the max-content key column lines up and never wraps. */
   section { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: 12px; align-content: start; }
   .row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 3px 2px; min-height: 0; width: 100%; text-align: left; background: none; color: inherit; font: inherit; border-radius: 0; }
-  button.row:hover, .row.selected { background: var(--surface); }
+  button.row:not(.still):hover, .row.selected { background: var(--surface); }
+  .still { cursor: default; }
   .keys { font-family: var(--mono); color: var(--accent); white-space: nowrap; }
   .keys.buy { color: var(--buy-text); }
   .keys.sell { color: var(--sell-text); }

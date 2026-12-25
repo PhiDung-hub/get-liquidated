@@ -37,7 +37,7 @@ async function pollRate(user: string) {
 function resetAccount() {
   Object.assign(inventory, {
     positions: [], balances: [], dexStates: [], broken: [], accountValue: 0, pmRatio: 0,
-    borrowRatio: 0, abstraction: '', rate: null, loaded: false, spotLoaded: false
+    borrowRatio: 0, abstraction: '', rate: null, loaded: false, spotLoaded: false, twaps: []
   });
   resetOrders();
   Object.assign(funding, { list: [], ready: false });
@@ -123,6 +123,22 @@ function refresher(subs: () => Sub[]) {
   };
 }
 
+/** Every push lists all that run. Undocumented with ALL_DEXS, so a refusal drops the feed; HL can answer one by closing the socket, as a bad connection also does, so that is tried again later. */
+function twapFeed(user: string) {
+  let [lost, off, timer] = [0, () => {}, undefined as ReturnType<typeof setTimeout> | undefined];
+  const start = () => {
+    off = socket.subscribe({ type: 'twapStates', user, dex: 'ALL_DEXS' }, safe('twapStates', (d) => {
+      inventory.twaps = d.states.map(([, t]: [number, any]) => ({ coin: String(t.coin), isBuy: t.side === 'B', reduceOnly: !!t.reduceOnly }));
+    }), () => void (lost = 0), (closed) => {
+      if (closed && ++lost < 3) return;
+      off();
+      if (closed) timer = setTimeout(start, 180_000);
+    });
+  };
+  start();
+  return () => (clearTimeout(timer), off());
+}
+
 function userFeeds(user: string, pm: boolean) {
   const spot = { type: 'spotState', user, isPortfolioMargin: pm }, onSpot = safe('spot', applySpot);
   let offSpot = socket.subscribe(spot, onSpot);
@@ -156,7 +172,8 @@ function userFeeds(user: string, pm: boolean) {
       if (live) fresh.ask();
       proved(prove());
     })),
-    socket.subscribe({ type: 'userFundings', user }, safe('userFundings', applyFundings))
+    socket.subscribe({ type: 'userFundings', user }, safe('userFundings', applyFundings)),
+    twapFeed(user)
   ];
   const timer = setInterval(() => {
     void pollRate(user);

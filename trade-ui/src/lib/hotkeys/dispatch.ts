@@ -32,7 +32,7 @@ let searchPrefixAt = 0;
 const help = ACTIONS.find((a) => a.id === 'help')!;
 const escape = ACTIONS.find((a) => a.id === 'escape')!;
 const placeTicketAction = ACTIONS.find((a) => a.id === 'placeTicket')!;
-const LISTS = new Set<typeof ui.overlay>(['picker', 'compare', 'quick', 'indicators']);
+const LISTS = new Set<typeof ui.overlay>(['picker', 'compare', 'quick', 'indicators', 'help']);
 const lastPress = new Map<string, number>();
 const GLOBAL = new Set<ActionId>(['cancelAll', 'flatten', 'closeAll', 'closeAllAlo']);
 // These read positions, open orders or the last placement, so they start once everything pressed before them on the coin has settled; so does a key sized at a % of the position.
@@ -214,7 +214,7 @@ function onKeyDown(e: KeyboardEvent) {
   searchPrefixAt = 0;
   if (isTouch() || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
   // A click in a list can leave its search without focus; what is typed next still belongs there.
-  if (LISTS.has(ui.overlay) && !isTyping(e.target) && !e.altKey && (e.key.length === 1 || e.key === 'Backspace') && e.key !== ' ')
+  if (LISTS.has(ui.overlay) && !isTyping(e.target) && !e.altKey && (e.key.length === 1 || e.key === 'Backspace') && e.key !== ' ' && !(ui.overlay === 'help' && e.key === '?'))
     return openDialog()?.querySelector('input')?.focus();
   if (!isTyping(e.target) && !e.altKey && !e.shiftKey) {
     if (!ui.overlay && !menus.open && !lookup(codeOf(e), false, false) && /^[0-9]$/.test(e.key)) {

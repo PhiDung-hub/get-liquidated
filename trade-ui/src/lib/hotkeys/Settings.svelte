@@ -167,10 +167,12 @@
   const share = (v: number) => (v === null ? null : v / 100) as number;
   /** Reset all wipes favourites, layout, bindings and every account's sizes, so it takes a second press. */
   let resetting = $state(false);
+  let resetAt = 0;
   let resetTimer: ReturnType<typeof setTimeout> | undefined;
-  function reset() {
+  function reset(e: MouseEvent) {
+    if (resetting && e.timeStamp - resetAt < 400) return;
     clearTimeout(resetTimer);
-    if (!resetting) return void ((resetting = true), (resetTimer = setTimeout(() => (resetting = false), 3000)));
+    if (!resetting) return void ((resetting = true), (resetAt = e.timeStamp), (resetTimer = setTimeout(() => (resetting = false), 3000)));
     resetting = false;
     resetSettings();
     msg = 'defaults restored';

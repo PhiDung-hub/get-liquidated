@@ -135,7 +135,7 @@
   function retryList(name: string, tries: number, load: () => unknown) {
     clearTimeout(retries.get(name)?.timer);
     const run = () => (retries.set(name, null), load());
-    retries.set(name, { timer: setTimeout(run, reopened.delete(name) ? 0 : Math.min(60_000, 5_000 * 2 ** tries)), run });
+    retries.set(name, { timer: setTimeout(run, reopened.delete(name) ? 0 : Math.min(60_000, 1_000 * 2 ** tries)), run });
   }
   // After an outage the timers can be a minute away, and a market not listed yet can be neither closed nor cancelled. A retry then still out may hang from before: failed, it goes again at once.
   $effect(() => {

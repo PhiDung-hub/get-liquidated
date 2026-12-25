@@ -1,15 +1,7 @@
 <script module lang="ts">
+  import { FUNDING_DAY_MS, FUNDING_LIMIT, funding, type Funding } from '$lib/account/funding.svelte';
   import { cards, Folds, inFilter, Sorter, szDecimals as dec } from './tables.svelte';
   const folds = new Folds<string>();
-</script>
-
-<script lang="ts">
-  import { FUNDING_DAY_MS, FUNDING_LIMIT, funding, type Funding } from '$lib/account/funding.svelte';
-  import { fmtCompact, fmtNum, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fmtWhen, fundingAmount } from '$lib/util/format';
-  import CardSort from './CardSort.svelte';
-  import SortHead from './SortHead.svelte';
-  import Coin from './Coin.svelte';
-
   const sorter = new Sorter<Funding>([
     { key: 'time', label: 'Time (UTC)', value: f => f.time },
     { key: 'coin', label: 'Coin', value: f => f.coin },
@@ -17,6 +9,14 @@
     { key: 'rate', label: 'Rate', value: f => f.rate, title: 'Positive rates mean longs pay shorts. Negative rates mean shorts pay longs.' },
     { key: 'payment', label: 'Payment', value: f => f.usdc }
   ], 'time', (a, b) => b.time - a.time);
+</script>
+
+<script lang="ts">
+  import { fmtCompact, fmtNum, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fmtWhen, fundingAmount } from '$lib/util/format';
+  import CardSort from './CardSort.svelte';
+  import SortHead from './SortHead.svelte';
+  import Coin from './Coin.svelte';
+
   let days = $state(0);
   let now = $state(Date.now());
   $effect(() => {

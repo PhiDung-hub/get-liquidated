@@ -3,13 +3,13 @@
   import { feeFor } from '$lib/account/fees.svelte';
   import { tick, untrack } from 'svelte';
   import { markOf, positionOf } from '$lib/account/inventory.svelte';
-  import { asset, quoteOf, symOf } from '$lib/market/meta.svelte';
+  import { asset, symOf } from '$lib/market/meta.svelte';
   import { bbo, watchBbo } from '$lib/market/book.svelte';
   import { market } from '$lib/market/market.svelte';
   import { closePart, underMin } from '$lib/orders/execute';
   import type { Tif } from '$lib/exchange/actions';
   import { MIN_NOTIONAL, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
-  import { fmtSz, fmtUsd } from '$lib/util/format';
+  import { fmtNum, fmtSz, fmtUsd, fundingAmount } from '$lib/util/format';
   import { toast } from '$lib/ui/toast.svelte';
   import { confirming, dialogKeys } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
@@ -71,7 +71,9 @@
   const pnl = $derived(p && px > 0 ? sz * (px - p.entryPx) * (long ? 1 : -1) : NaN);
 
   const makerOnly = $derived(limit && tif === 'Alo');
-  const closeFee = $derived(sz > 0 && px > 0 ? sz * px * (makerOnly ? feeFor(coin).maker : feeFor(coin).taker) : NaN);
+  const rate = $derived(feeFor(coin));
+  const feeAt = (r: number) => (sz > 0 && px > 0 ? sz * px * r : NaN);
+  const cost = (n: number) => fundingAmount(n).replace('+', '');
   const setPct = (v: number) => ((byPct = true), (pct = v), (sizeText = String(roundSz((held * v) / 100, d))));
   const share = () => (held ? Math.min(100, Math.round((typed / held) * 100)) : 0);
   const syncPct = (e: Event) => (e.target as HTMLElement).dataset.testid === 'close-size' && ((byPct = false), (pct = share()));
@@ -95,7 +97,7 @@
     el?.select();
   });
   dialogKeys(sending.confirm, sending.close, (e) => e.repeat || menus.open > 0);
-  const help = $derived(`Closed size × (${limit ? 'price' : 'mark'} − entry), before fees. Closing fee (${makerOnly ? 'maker' : 'taker estimate'}): ${Number.isFinite(closeFee) ? `${closeFee.toFixed(4)} ${quoteOf(coin)}` : '—'}. After the fee: ${fmtUsd(pnl - closeFee)}. Fees use current rates; funding and slippage are excluded.${makerOnly ? ' Maker only (ALO), reduce-only: HL refuses a price that would fill at once.' : limit ? ` ${tif.toUpperCase()}, reduce-only. ${tif === 'Gtc' ? 'Unfilled quantity stays open; an immediate fill pays taker fees.' : 'Unfilled quantity is cancelled.'}` : ''}`);
+  const help = $derived(`Closed size × (${limit ? 'price' : 'mark'} − entry), before fees, funding and slippage. After the ${makerOnly ? 'maker' : 'taker'} fee: ${fmtUsd(pnl - feeAt(makerOnly ? rate.maker : rate.taker))}.${makerOnly ? ' Maker only (ALO), reduce-only: HL refuses a price that would fill at once.' : limit ? ` ${tif.toUpperCase()}, reduce-only. ${tif === 'Gtc' ? 'Unfilled quantity stays open; an immediate fill pays taker fees.' : 'Unfilled quantity is cancelled.'}` : ''}`);
 </script>
 
 <Dialog id="close" aria-label="{limit ? 'Limit' : 'Market'} Close" data-kind={limit ? 'limit' : 'market'} oninput={syncPct} sell={long} {...sending}>
@@ -121,6 +123,8 @@
   <div class="rows">
     <p data-testid="close-summary">Close · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {sz} {symOf(coin)}{limit ? (px > 0 ? ` at ${px}` : '') : ' at market'}</p>
     <span class="est"><abbr class="dim" data-testid="close-help" title={help}>PnL</abbr> <span data-testid="close-pnl" class:buy={pnl > 0} class:sell={pnl < 0}>{fmtUsd(pnl)}</span></span>
+    <p class="fee dim" data-testid="close-fee"><abbr title="Closing fee at your current rates: maker {fmtNum(rate.maker * 100, 4)}% when the order rests first, taker {fmtNum(rate.taker * 100, 4)}% when it fills at once.">Fee</abbr>
+      <span><span class:on={limit && tif !== 'Ioc'}>Maker {cost(feeAt(rate.maker))}</span> · <span class:on={!makerOnly}>Taker {cost(feeAt(rate.taker))}</span></span></p>
   </div>
   {#if error}<p class="err" data-testid="close-error">{error}</p>{/if}
 </Dialog>
@@ -133,6 +137,8 @@
   .chips button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
   .rows { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-variant-numeric: tabular-nums; }
   .est { white-space: nowrap; }
+  .fee { display: flex; flex-basis: 100%; justify-content: space-between; gap: 12px; }
+  .fee .on { color: var(--text); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     :global(.modal[data-testid='close-modal'][role='dialog'][data-sheet]) { right: 0; bottom: var(--clear); left: 0; padding: 10px 0 8px; gap: 8px; border-width: 1px 0 0; border-radius: var(--radius) var(--radius) 0 0; }
     :global(.modal[data-testid='close-modal'] > :not(.ui-field, .x)) { padding-inline: 8px; }

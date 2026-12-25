@@ -132,7 +132,7 @@
 {/snippet}
 {#snippet fundingValue(since: number | null, today: number | null, hourly: number | null, total = false)}
   {@const details = `Since open  ${fundingAmount(since)}\nToday UTC  ${fundingAmount(today)}\nEst. / hr  ${fundingAmount(hourly)}\nEst. / day  ${fundingAmount(hourly === null ? null : hourly * 24)}`}
-  <button type="button" class="funding-value num" class:buy={!cards.current && (since ?? 0) > 0} class:sell={!cards.current && (since ?? 0) < 0}
+  <button type="button" class="funding-value num" class:buy={(since ?? 0) > 0} class:sell={(since ?? 0) < 0}
     data-testid={total ? 'positions-total-funding' : 'position-funding'} data-help-detail={details}
     aria-label={`${total ? 'Total funding for open positions' : 'Position funding'}. ${details.replaceAll('\n', '. ')}`}>
     {since === null ? '—' : Math.abs(since) >= 1000 && cards.current ? `${since < 0 ? '-' : ''}$${fmtCompact(Math.abs(since))}` : since !== 0 && Math.abs(since) < 0.01 ? fundingAmount(since) : fmtUsdShort(since)}
@@ -143,7 +143,7 @@
 {/snippet}
 {#snippet percentage(ratio: number)}{Math.abs(ratio * 100) >= 1000 ? `${ratio < 0 ? '-' : '+'}${fmtCompact(Math.abs(ratio * 100))}%` : fmtPct(ratio)}{/snippet}
 {#snippet pnl(p: Position)}
-  <span class="pnl"><span data-testid="position-pnl" data-help title="{fmtUsd(p.uPnl)} · {fmtPct(p.roe)} ROE · {fmtPct(fractionOfEquity(p.uPnl, capitalBeforePnl))} of capital before uPnL">{@render usd(p.uPnl, true)}</span>{' ('}<span data-testid="position-roe">{@render percentage(p.roe)}</span>)</span>
+  <span class="pnl"><span data-testid="position-pnl" data-help title="{fmtUsd(p.uPnl)} · {fmtPct(p.roe)} ROE · {fmtPct(fractionOfEquity(p.uPnl, capitalBeforePnl))} of capital before uPnL">{@render usd(p.uPnl, true)}</span>{' ('}<span data-testid="position-roe" data-help title="Without leverage: {fmtPct(p.uPnl / Math.abs(p.szi * p.entryPx))}">{@render percentage(p.roe)}</span>)</span>
 {/snippet}
 {#snippet liq(p: Position)}
   {@const distance = liqDistance(p)}

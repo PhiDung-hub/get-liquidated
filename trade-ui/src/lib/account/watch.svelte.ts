@@ -10,7 +10,7 @@ import { applySpotCtx, dexOf, meta, spotName } from '$lib/market/meta.svelte';
 import { changed, ledger, reconcileAll, seen, unsettled } from '$lib/exchange/ledger.svelte';
 import { acted } from '$lib/exchange/send';
 import type { Action } from '$lib/exchange/actions';
-import { LAST_ANSWER_MS } from '$lib/transport/clock';
+import { LAST_ANSWER_MS, serverNow } from '$lib/transport/clock';
 import { chases } from '$lib/orders/chase.svelte';
 import { applyClearinghouse, applySpot, inventory, mergeClearinghouse, spotCoins } from './inventory.svelte';
 import { applyOpenOrders, applyOrderUpdates, mergeOpenOrders, openOrders, resetOrders, splitOrders } from './orders.svelte';
@@ -177,6 +177,7 @@ function userFeeds(user: string, pm: boolean) {
   ];
   const timer = setInterval(() => {
     void pollRate(user);
+    if (socket.live && fills.seeded) fills.liveAt = serverNow();
     // With no live socket, only a read tells that a resting order filled.
     if (!socket.live) rest.ask([...new Set(['', ...inventory.positions.map((p) => p.dex), ...openOrders.list.map((o) => dexOf(o.coin))])], 0);
   }, 30_000);
@@ -240,7 +241,9 @@ export function startAccountFeeds(): () => void {
       const seed = (): Promise<void> =>
         seedFills(user).catch((e) => {
           console.warn('fill seed failed, asking again soon', e);
-          if (!stop) timer = window.setTimeout(seed, 15_000 + Math.random() * 15_000);
+          if (stop) return;
+          fills.failed = true;
+          timer = window.setTimeout(seed, 15_000 + Math.random() * 15_000);
         });
       untrack(() => {
         fills.seeded = false;

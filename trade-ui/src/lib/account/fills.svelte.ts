@@ -1,4 +1,5 @@
 import { isSpot, quoteOf, symOf } from '$lib/market/meta.svelte';
+import { serverNow } from '$lib/transport/clock';
 import { info } from '$lib/transport/info';
 import { net } from '$lib/transport/network';
 import { emitter } from '$lib/util/emitter';
@@ -12,7 +13,11 @@ export interface Fill {
   liqMarkPx: number | null; backstop: boolean; priceImproved: boolean;
 }
 // The list is only ever replaced whole, so it stays unproxied: a deep proxy over thousands of fills cost a snapshot per save and a trap per read.
-class Fills { list = $state.raw<Fill[]>([]); seeded = $state(false); }
+/** `whole`: the account whose history was read in full since the page opened, with no fill missing since `from`; 0 until that is known. */
+class Fills { list = $state.raw<Fill[]>([]); seeded = $state(false); whole = $state(''); from = $state(0);
+  /** When the list was last known to miss nothing new, and whether the latest read of it failed. */
+  liveAt = $state(0); failed = $state(false);
+}
 export const fills = new Fills();
 export const fillEvents = emitter<Fill[]>();
 /** Fills the user feed pushed after its snapshot, for the account being viewed. */
@@ -82,7 +87,7 @@ let owner = '';
 let gen = 0;
 
 // A saved fill carries the parsed fields; one from HL carries its liquidation object.
-function fill(f: any, me: string): Fill {
+export function fill(f: any, me: string): Fill {
   const liq = typeof f.liquidation === 'object' ? f.liquidation : null, by = liq?.liquidatedUser?.toLowerCase();
   return {
     coin: str(f.coin, 'coin'), px: num(f.px, 'px'), sz: num(f.sz, 'sz'), side: f.side === 'B' ? 'B' : 'A', time: num(f.time, 'time'),
@@ -118,10 +123,12 @@ export function mergeFills(rows: any[], me: string, saved = false): Fill[] {
 }
 
 const PAGE = 2000;
+// Hyperliquid keeps an account's latest 10,000 fills; a little less, as some may come in during the reads.
+const KEPT = 9900;
 const UNSAVED_MAX = 500;
 // Long, as a lost read refetches the whole history; a slow phone at load can spend 2 s just reaching the read's callback.
 const CACHE_MS = 10_000;
-const WINDOW = 90 * 86_400_000;
+export const WINDOW = 90 * 86_400_000;
 // The list holds every fill from the window's start to `synced`; each page of a seed moves it, so a seed a 429 cut off resumes from there, on a retry or a reload.
 let synced = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -137,10 +144,10 @@ function persist() {
   timer = setTimeout(() => {
     if (key !== cacheKey(owner) || reading) return;
     const keep = (e: unknown) => console.warn('fill cache: could not save', e);
-    if (base && unsaved.length < UNSAVED_MAX) return void idbPut(`${key}:new`, { base, synced, fills: unsaved }).catch(keep);
+    if (base && unsaved.length < UNSAVED_MAX) return void idbPut(`${key}:new`, { base, synced, from: fills.from, fills: unsaved }).catch(keep);
     const since = Date.now() - WINDOW;
     const [stamp, done] = [Date.now(), new Set(unsaved)];
-    idbPut(key, { base: stamp, synced, fills: fills.list.filter((f) => f.time >= since) }).then(() => {
+    idbPut(key, { base: stamp, synced, from: fills.from, fills: fills.list.filter((f) => f.time >= since) }).then(() => {
       if (key !== cacheKey(owner)) return;
       base = stamp;
       unsaved = unsaved.filter((f) => !done.has(f));
@@ -148,14 +155,14 @@ function persist() {
   }, 500);
 }
 
-async function readCache(user: string, since: number): Promise<{ base: number; synced: number; fills: Fill[]; unsaved: Fill[] } | null> {
+async function readCache(user: string, since: number): Promise<{ base: number; synced: number; from: number; fills: Fill[]; unsaved: Fill[] } | null> {
   try {
     const [c, d] = (await Promise.all([idbGetWithin(cacheKey(user), CACHE_MS), idbGetWithin(`${cacheKey(user)}:new`, CACHE_MS)])) as any[];
     if (c == null && d == null) return null;
     const b = Number(c?.base ?? 0);
     const extra = d?.base === b ? d : null;
     const rows = (x: any) => (x ? arr(x.fills, 'cached fills').map((f) => fill(f, user)).filter((f) => f.time >= since) : []);
-    return { base: b, synced: num(extra?.synced ?? c?.synced ?? 0, 'cached synced'), fills: rows(c), unsaved: rows(extra) };
+    return { base: b, synced: num(extra?.synced ?? c?.synced ?? 0, 'cached synced'), from: Number(extra?.from ?? c?.from ?? 0), fills: rows(c), unsaved: rows(extra) };
   } catch (e) {
     console.warn('fill cache unreadable, asking for the full history', e);
     return null;
@@ -167,6 +174,7 @@ async function restore(user: string, sinceMs: number) {
   if (user !== owner) return;
   synced = cached?.synced ?? 0;
   base = cached?.base ?? 0;
+  fills.from = cached?.from ? Math.max(sinceMs, cached.from) : 0;
   const rows = [...(cached?.fills ?? []), ...(cached?.unsaved ?? [])];
   const stored = new Set(rows.map(keyOf));
   unsaved = [...(cached?.unsaved ?? []), ...unsaved.filter((f) => !stored.has(keyOf(f)))];
@@ -179,7 +187,9 @@ export async function seedFills(user: string, sinceMs = Date.now() - WINDOW) {
     owner = user;
     seen.clear();
     fills.list = [];
-    synced = base = 0;
+    synced = base = fills.from = 0;
+    fills.whole = '';
+    fills.failed = false;
     unsaved = [];
     clearTimeout(timer);
     const read: Promise<void> = (reading = restore(user, sinceMs).finally(() => {
@@ -188,10 +198,14 @@ export async function seedFills(user: string, sinceMs = Date.now() - WINDOW) {
   }
   await reading;
   if (g !== gen) return;
-  let startTime = Math.max(sinceMs, synced);
+  let startTime = Math.max(sinceMs, synced), first = 0;
+  const last = fills.list.some((f) => f.time === synced) ? synced : 0;
   for (;;) {
     const page = arr<any>(await info({ type: 'userFillsByTime', user, startTime, aggregateByTime: false }, 10_000), 'userFillsByTime');
     if (g !== gen) return;
+    first ||= Number(page[0]?.time ?? 0);
+    // A read that starts after the last known fill has lost what came before it.
+    if (last && first > last) fills.from = first;
     mergeFills(page, user);
     // No +1: a page can end inside a run of same-ms fills; the coin:tid:oid dedupe absorbs the overlap.
     const next = Math.max(startTime, ...page.map((f) => Number(f.time)));
@@ -200,5 +214,11 @@ export async function seedFills(user: string, sinceMs = Date.now() - WINDOW) {
     persist();
     if (done) break;
   }
+  // As many as Hyperliquid keeps: older ones may be missing.
+  fills.from ||= fills.list.length >= KEPT ? fills.list.at(-1)!.time : sinceMs;
+  persist();
   fills.seeded = true;
+  fills.whole = user;
+  fills.failed = false;
+  fills.liveAt = serverNow();
 }

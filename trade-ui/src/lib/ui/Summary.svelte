@@ -3,24 +3,29 @@
   import { net } from '$lib/transport/network';
   import { fmtAddr, fmtPct, fmtTime, fmtUsd, fmtUsdShort } from '$lib/util/format';
   import { arr, num } from '$lib/util/parse';
+  import { serverNow } from '$lib/transport/clock';
+  import { socket } from '$lib/transport/ws.svelte';
   import { fresh, keep } from '$lib/util/storage';
+  import { DAY_MS, dayOf, daysOf, type Day } from '$lib/account/days.svelte';
+  import Calendar, { AXIS, HALF_CENT, made, MONTH_NAME, monthOf, nextMonth, plus, toneOf, utc } from './Calendar.svelte';
 
   type Point = { t: number; pnl: number; value: number };
   type Series = { points: Point[]; vlm: number };
   type Row = Point & { share: number };
-  type View = 'pnl' | 'perps' | 'value';
+  type View = 'pnl' | 'perps' | 'value' | 'calendar';
   type Read = { at: number; busy: boolean; answer: Promise<ReturnType<typeof parse> | null> };
 
-  const MINUTE = 60_000, DAY = 86_400_000, MIN_MONEY = 100, MIN_SHARE = 0.00005, MAX_SHARE = 100, HALF_CENT = 0.005;
+  const MINUTE = 60_000, DAY = DAY_MS, MIN_MONEY = 100, MIN_SHARE = 0.00005, MAX_SHARE = 100;
   const PERIODS = [['24h', '24 hours'], ['7d', '7 days'], ['30d', '30 days'], ['All', 'All time']];
   // Perps PnL comes with the answer: last, so that no other button moves under a finger.
   const VIEWS: [View, string, string][] = [
     ['pnl', 'PnL', 'Change in account value, less deposits and withdrawals. Includes fees, funding and open positions.'],
     ['value', 'Account value', 'Perps, spot, vaults and staked HYPE, as Hyperliquid counts them. The Account panel leaves out vaults and staking.'],
+    ['calendar', 'Calendar', 'Closed trades less fees, plus funding, per UTC day. Open positions count when closed.'],
     ['perps', 'Perps PnL', 'The part of PnL made on perps, with their fees, funding and open positions.']
   ];
   // Outlives closing, tab changes and account switches; a reload starts again.
-  const choice = $state({ period: 2, view: 'pnl' as View });
+  const choice = $state({ period: 2, view: 'pnl' as View, month: 0 });
 
   /** The periods, short to long. A longer one's points are hours or days apart, so its recent part comes from the shorter one, moved to the longer one's PnL. */
   function series(answer: Map<string, any>, born: number, names: string[]): Series[] {
@@ -87,7 +92,6 @@
 
   /** Inline, as WebKit may look for a stylesheet's #id in the stylesheet. */
   const TONE = 'url(#summary-tone)';
-  const AXIS = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 });
   const CENTS = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
   const axisUsd = (n: number) => `${n < 0 ? '-' : ''}$${(n && Math.abs(n) < 1 ? CENTS : AXIS).format(Math.abs(n))}`;
   function plot(rows: Row[], key: 'pnl' | 'value') {
@@ -104,18 +108,17 @@
     return { x, y, ticks, zero: y(0), line: `M${line}`, area: `M0,${y(0)}L${line}L100,${y(0)}Z`, dates: [start, start + span / 2, start + span].map((t) => format(t)) };
   }
 
-  const utc = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...o, timeZone: 'UTC' });
-  const SHORT = utc({ day: 'numeric', month: 'short' }), FULL = utc({ day: 'numeric', month: 'short', year: 'numeric' }), MONTH = utc({ month: 'short', year: 'numeric' });
+  const SHORT = utc({ day: 'numeric', month: 'short' }), FULL = utc({ day: 'numeric', month: 'short', year: 'numeric' }), MONTH = utc({ month: 'short', year: 'numeric' }), SHORT_MONTH = utc({ month: 'short' }), WEEKDAY = utc({ weekday: 'short', day: 'numeric', month: 'short' });
   const clock = (t: number) => fmtTime(t).slice(6, 11);
   const minute = (t: number) => `${SHORT.format(t)} ${clock(t)}`;
-  const plus = (n: number) => (n >= HALF_CENT ? '+' : '');
-  const toneOf = (n: number) => (Math.abs(n) < HALF_CENT ? '' : n > 0 ? 'buy' : 'sell');
+  const FILLS_REACH = 'Goes back 90 days, or as far as Hyperliquid keeps your fills.', RETRYING = 'Hyperliquid did not answer. Trying again every minute.';
   /** The last of those at one time, as an account's first points can share theirs. */
   const nearest = (rows: Row[], t: number) => rows.reduce((best, r, i) => (Math.abs(r.t - t) <= Math.abs(rows[best].t - t) ? i : best), 0);
 </script>
 
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { fills, WINDOW } from '$lib/account/fills.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
   import { chartTouch } from './touch';
 
@@ -190,6 +193,56 @@
   const fall = $derived(now?.fall ?? { usd: 0, pct: 0, from: 0, to: 0 });
   const fallTip = $derived(`The largest fall in PnL from a high${fall.pct ? ', as a share of the money in the account then' : ''}.${!fall.pct && fall.usd < HALF_CENT ? '' : `\n\n${dated(fall.from)} to ${dated(fall.to)}${zone}`}`);
 
+  // The calendar's months and days are day numbers.
+  const days = user ? daysOf(user) : undefined;
+  let today = $state(dayOf(serverNow()));
+  // Without a live connection fills may be missing since the day it was last live.
+  const liveDay = $derived(dayOf(fills.liveAt));
+  const stale = $derived(fills.whole === user && !(fills.seeded && socket.state === 'open'));
+  let day = $state<number>(), over = $state<number>();
+  const reach = $derived(Math.ceil(Math.max(fills.from || Date.now() - WINDOW, days?.from ?? 0) / DAY));
+  const months = $derived.by(() => {
+    const list = [monthOf(today)];
+    while (list[0] > reach) list.unshift(monthOf(list[0] - 1));
+    return list;
+  });
+  const month = $derived(months.includes(choice.month) ? choice.month : months.at(-1)!);
+  const first = $derived(Math.max(month, reach)), last = $derived(Math.min(nextMonth(month) - 1, today));
+  const dayAt = (at: number) => (at >= first && at <= last && !(stale && at >= liveDay && at < today) ? days?.of(at) : undefined);
+  const shownDay = $derived([over, day].find((d) => d !== undefined && d >= first && d <= last));
+  const calendar = $derived.by(() => {
+    if (view !== 'calendar') return;
+    const at = shownDay, [from, to] = at === undefined ? [first, last] : [at, at];
+    const parts = Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => dayAt(from + i));
+    const whole = parts.length > 0 && parts.every(Boolean);
+    const sum = (key: keyof Day) => parts.reduce((s, d) => s + (d?.[key] ?? 0), 0);
+    const total = whole ? { closed: sum('closed'), fees: sum('fees'), funding: sum('funding') } : undefined;
+    const old = (days?.failed || fills.failed || stale) && (!whole || to === today);
+    const time = at !== undefined ? `${WEEKDAY.format(at * DAY).replace(',', '')} UTC${at === today && !old ? ', so far' : ''}`
+      : first > last ? 'Not available' : !whole ? (old ? 'Some days missing' : 'Loading…')
+      : `${first < last ? `${new Date(first * DAY).getUTCDate()} to ` : ''}${SHORT.format(last * DAY)} UTC`;
+    return { total, usd: total && made(total), at, old, time: time + (old && whole ? ' · not updated' : ''), tip: old ? RETRYING : at === undefined && first > month ? FILLS_REACH : undefined };
+  });
+  $effect(() => {
+    if (view !== 'calendar' || !days) return;
+    const [from, end] = [first, last + 1];
+    const read = () => {
+      if (document.hidden) return;
+      today = dayOf(serverNow());
+      void days.load(from, end);
+    };
+    days.views++;
+    untrack(read);
+    const timer = setInterval(read, MINUTE);
+    document.addEventListener('visibilitychange', read);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', read);
+      if (!--days.views) days.stop();
+    };
+  });
+  const leave = () => (clear(), (day = over = undefined));
+
   const select = (rows: Row[], i: number) => (pointed = i < rows.length - 1 ? rows[Math.max(0, i)].t : undefined);
   function pick(e: PointerEvent, rows: Row[]) {
     if (!e.isPrimary || (e.pointerType === 'touch' && !reads(e))) return;
@@ -221,27 +274,37 @@
 {:else}
   <div class="summary">
     <nav class="ui-tabs" aria-label="Period">
-      {#each PERIODS as [label, name], i (label)}
-        <button class="ui-tab" aria-label={name} aria-pressed={choice.period === i} onclick={() => (clear(), (choice.period = i))}>{label}</button>
-      {/each}
+      {#if view === 'calendar'}
+        {#each months as m (m)}
+          <button class="ui-tab" aria-label={MONTH_NAME.format(m * DAY)} aria-pressed={month === m} onclick={() => (leave(), (choice.month = m === months.at(-1) ? 0 : m))}>{SHORT_MONTH.format(m * DAY)}</button>
+        {/each}
+      {:else}
+        {#each PERIODS as [label, name], i (label)}
+          <button class="ui-tab" aria-label={name} aria-pressed={choice.period === i} onclick={() => (clear(), (choice.period = i))}>{label}</button>
+        {/each}
+      {/if}
     </nav>
     <div class="now">
       <div class="views" role="group" aria-label="View">
         {#each VIEWS as [id, label, tip] (id)}
-          {#if id !== 'perps' || split}<button class="ui-tab" aria-pressed={view === id} data-help-detail={view === id ? tip : undefined} onclick={() => (clear(), (choice.view = id))}>{label}</button>{/if}
+          {#if id !== 'perps' || split}<button class="ui-tab" aria-pressed={view === id} data-help-detail={view === id ? tip : undefined} onclick={() => (view === 'calendar' && id === view) || (leave(), (choice.view = id), (choice.month = 0))}>{label}</button>{/if}
         {/each}
       </div>
       <div class="headline num" data-testid="summary-headline">
-        <span class={tone}>{#if point}{@render money(amount, sign)}{:else}—{/if}</span>
+        {#if calendar}<span class={toneOf(calendar.usd ?? 0)}>{#if calendar.usd !== undefined}{@render money(calendar.usd, plus(calendar.usd))}{:else}—{/if}</span>
+        {:else}<span class={tone}>{#if point}{@render money(amount, sign)}{:else}—{/if}</span>{/if}
         {#if share}<abbr class={tone} title="PnL as a share of the most money you had in during this period.">{share}</abbr>{/if}
       </div>
-      <div class="when" class:failed>
-        {#if point}<time class:past={at < end} class:old datetime={new Date(point.t).toISOString()} data-help={old || undefined} title={old ? 'Hyperliquid did not answer. Trying again every minute.' : undefined}>{time}{old ? ' · not updated' : ''}</time>{:else}<span>Loading…</span>{/if}
+      <div class="when" class:failed={calendar ? calendar.old : failed} class:days={calendar}>
+        {#if calendar}<span class:past={calendar.at !== undefined} class:old={calendar.old}>{#if calendar.tip}<abbr title={calendar.tip}>{calendar.time}</abbr>{:else}{calendar.time}{/if}</span>
+        {:else if point}<time class:past={at < end} class:old datetime={new Date(point.t).toISOString()} data-help={old || undefined} title={old ? RETRYING : undefined}>{time}{old ? ' · not updated' : ''}</time>{:else}<span>Loading…</span>{/if}
         {#if !session.master}<span class="num" data-help title="Watched account, read-only">{fmtAddr(user)}</span>{/if}
       </div>
     </div>
     <figure>
-      {#if now && graph && point}
+      {#if calendar}
+        <Calendar {month} {today} of={dayAt} bind:day bind:over />
+      {:else if now && graph && point}
         {@const [x, y] = [graph.x(point.t), graph.y(amount)]}
         <div class="graph" role="slider" tabindex="0" aria-label="Portfolio chart time" aria-valuemin={1} aria-valuemax={end + 1} aria-valuenow={at + 1}
              aria-valuetext={`${time}. ${VIEWS.find(([id]) => id === view)![1]} ${sign}${fmtUsd(amount)}${share && `, ${share}`}.`}
@@ -264,34 +327,42 @@
       {:else}<div class="graph"></div><div class="dates">&nbsp;</div>{/if}
     </figure>
     <dl>
+      {#if calendar}
+        {#each [['closed', 'Closed trades', 'Profit or loss on what you closed or sold, before fees.', 1], ['fees', 'Fees', 'Trading fees, builder fees included.', -1], ['funding', 'Funding', 'Paid or received on open perps.', 1]] as const as [key, label, tip, way] (key)}
+          {@const usd = way * (calendar.total?.[key] ?? 0)}
+          <div><dt><abbr title={tip}>{label}</abbr></dt><dd class={['num', key !== 'fees' && toneOf(usd)]} data-testid="summary-{key}">{#if calendar.total}{@render money(usd, plus(usd))}{:else}—{/if}</dd></div>
+        {/each}
+      {:else}
       <div><dt><abbr title={fallTip}>Max drawdown</abbr></dt><dd class="num" data-testid="summary-drawdown">{#if !now}—{:else if fall.pct}{(fall.pct * 100).toFixed(2)}%{#if fall.usd >= HALF_CENT}{' ('}{@render money(fall.usd)}){/if}{:else}{@render money(fall.usd)}{/if}</dd></div>
       <div><dt><abbr title={view === 'perps' ? 'Perps you traded in this period, buys and sells.' : 'Everything you traded in this period, buys and sells. Your fee tier uses a different count.'}>{view === 'perps' ? 'Perps volume' : 'Volume'}</abbr></dt><dd class="num" data-testid="summary-volume">{#if period}{@render money(period.vlm)}{:else}—{/if}</dd></div>
       <div class:off={view === 'perps'}><dt><abbr title="Deposits less withdrawals in this period. Not part of PnL.">Net deposits</abbr></dt><dd class="num" data-testid="summary-net">{#if now}{@render money(now.net, plus(now.net))}{:else}—{/if}</dd></div>
+      {/if}
     </dl>
   </div>
 {/if}
 
 <style>
-  .summary { --side: 12px; container-type: inline-size; display: grid; align-content: start; grid-template: 'nav' 'now' 'chart' 'figures' / minmax(0, 1fr); }
+  .summary { --side: 12px; --graph: clamp(170px, 40dvh, 340px); container-type: inline-size; display: grid; align-content: start; grid-template: 'nav' 'now' 'chart' 'figures' / minmax(0, 1fr); }
   p { margin: 0; padding: 16px 12px; }
   p button { padding-inline: 4px; background: none; color: var(--accent); font-weight: 600; }
   nav { grid-area: nav; display: flex; border-bottom: 1px solid var(--line); }
   nav button { padding: 8px 12px; }
   .now { grid-area: now; container-type: inline-size; padding: 8px var(--side) 14px; }
-  .views { display: flex; margin-inline: -8px; font-size: min(1em, 5.2cqi); }
+  .views { display: flex; margin-inline: -8px; font-size: min(1em, 4.2cqi); }
   .views button { padding: 2px 8px; }
   .views .ui-tab[aria-pressed='true'] { background: none; color: var(--accent); font-weight: 700; }
   .headline { display: flex; align-items: baseline; gap: .35em; color: var(--bright); font-size: min(calc(var(--fs) * 2.5), 9cqi); font-weight: 600; line-height: 1.2; letter-spacing: -.015em; white-space: nowrap; }
   .headline abbr { font-size: .55em; letter-spacing: 0; }
   /* One row of one height, so the chart keeps its place while a finger changes the time. Clipped, or WebKit makes the chart taller until the next touch when the text gets longer. */
   .when { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; overflow: hidden; color: var(--dim); font-size: min(1em, 5.4cqi); line-height: calc(var(--fs) * 1.4); white-space: nowrap; }
+  .days { font-size: min(1em, 4.7cqi); }
   .failed { font-size: min(1em, 3.9cqi); }
   .past { color: var(--bright); }
   .old { color: var(--warn-text); }
   abbr { text-decoration: underline dashed var(--faint) 1px; text-underline-offset: 3px; }
   dt abbr { color: var(--dim); }
   figure { grid-area: chart; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; margin: 0; color: var(--dim); font-size: max(10px, .857em); }
-  .graph { position: relative; isolation: isolate; height: clamp(170px, 40dvh, 340px); cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .graph { position: relative; isolation: isolate; height: var(--graph); cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   .graph:focus-visible { outline-offset: -2px; }
   /* Under the focus ring of .graph, which the rect would dim. */
   svg { position: absolute; z-index: -1; width: 100%; height: 100%; overflow: visible; }
@@ -318,7 +389,7 @@
     figure { grid-template-rows: minmax(170px, 1fr) auto; }
     .graph { height: auto; }
     p { padding: 8px; }
-    nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
     dl { display: block; padding: 0; border-top-width: .5px; }
     dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px var(--side); border-bottom: .5px solid var(--line); }
     dl > div:last-child { border-bottom: 0; }

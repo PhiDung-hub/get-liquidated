@@ -181,8 +181,6 @@
     .account-block { padding: 0; border-top-width: .5px; }
     .account-block > h4:first-child { display: none; }
     .account-block > p { padding: 8px; }
-    .rows, .detail-groups { gap: 12px 16px; }
-    .detail-groups { margin-top: 12px; }
     .group { gap: 0; }
     .group > :not(h4) { padding: 5px 8px; border-bottom: .5px solid var(--line); }
     th, td { padding-block: 5px; border-bottom: .5px solid var(--line); }

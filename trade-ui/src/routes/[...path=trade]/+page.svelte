@@ -498,7 +498,7 @@
       {#if tab === 'market'}<section class="positions" data-testid="phone-positions" class:minimized={settings.display.minimized.positions}><AccountTabs /></section>{/if}
       {#if tab === 'summary'}<section class="summary-tab" data-testid="phone-summary">{#await lazy.summary() then Summary}{#key viewAddress()}<Summary />{/key}{:catch}{/await}</section>{/if}
       {#if tab === 'account'}
-        <section class="me" data-testid="phone-account"><Connection />{#if viewAddress()}<Account /><Positions totalsOnly /><div class="devices"><Devices /></div>{/if}<StatusBar /></section>
+        <section class="me" data-testid="phone-account"><Connection />{#if viewAddress()}<div class="tables"><Account /><Positions totalsOnly /><div class="devices"><Devices /></div></div>{/if}<StatusBar /></section>
       {/if}
       <!-- One panel stays mounted on every tab: its coin-switch clear and typed scale/chase/TP-SL text live in the component. -->
       <div class="mobile-trade" class:shown={tab === 'trade'}>
@@ -674,12 +674,17 @@
   .trade-book { display: flex; flex-direction: column; contain: size; overflow: hidden; }
   .me, .summary-tab { flex: 1 0 auto; }
   .summary-tab { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .devices { padding: 0 8px 12px; }
+  /* One column on a folded phone, two packed ones where they fit. */
+  .tables { columns: 2 max(280px, calc(var(--fs) * 22.5)); column-gap: 16px; }
+  .tables :global(:is(.account-block, .rows, .detail-groups)) { display: contents; }
+  .tables :global(:is(.account-block section, .account-summary)), .devices { break-inside: avoid; margin-bottom: 12px; }
+  .tables :global(.account-summary) { padding: 0; }
+  .devices { padding: 0 8px; }
   .devices :global([data-tone]) { margin-inline: -8px; }
   .tabbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line); }
   .tabbar button { height: 48px; padding-inline: 0; font-size: min(1em, 4.4vw); }
-  .version { display: none; align-self: center; padding-inline: 12px; color: var(--dim); font-size: max(8px, .857em); }
-  @media (min-width: 600px) { .tabbar { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; } .version { display: block; } .me :global([data-testid='build-version']) { display: none; } }
+  .version { display: none; grid-column: 1 / -1; padding-bottom: 2px; color: var(--dim); font-size: 10px; line-height: 12px; text-align: center; opacity: .6; }
+  @media (min-width: 600px) and (min-height: 501px) { .version { display: block; } .me :global([data-testid='build-version']) { display: none; } }
   .app.zen { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
   .zen > .topbar, .zen > :global(footer), .grid > .shut { display: none; }
 </style>

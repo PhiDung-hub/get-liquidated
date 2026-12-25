@@ -64,7 +64,7 @@
   .accent { background: var(--accent); color: var(--bg); font-weight: 600; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .conn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border-bottom: 1px solid var(--line); }
-    .addr { flex: 1 0 100%; color: var(--bright); }
+    .addr { flex: 1 0 min(100%, 24em); color: var(--bright); }
     .addr > :global(.wallet) { display: flex; font-size: calc(var(--fs) * 1.167); }
     .addr :global(.who) { flex: 1; display: grid; grid-template: 'id addr addr' 'id name state' / auto minmax(0, max-content) 1fr; column-gap: 0; white-space: nowrap; }
     .addr :global(.who > *) { margin-right: 8px; }

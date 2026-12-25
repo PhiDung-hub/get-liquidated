@@ -29,6 +29,9 @@
   }
   .x { position: absolute; top: 14px; right: 14px; padding: 4px; background: none; color: var(--dim); font-size: var(--fs); line-height: 1; }
   .x:hover { color: var(--bright); }
+  /* The second click of a double click that opened the dialog must not land on what is now under it. */
+  .modal > :global(:not(.actions)) { animation: settle 350ms step-end; }
+  @keyframes settle { from { pointer-events: none; } }
   .modal > :global(h3) { margin: 0 24px 4px 0; font-size: calc(var(--fs) * 1.333); font-weight: 400; color: var(--bright); }
   .modal :global(p) { margin: 0; }
   .modal :global(.err) { color: var(--sell); }

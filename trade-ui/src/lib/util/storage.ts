@@ -17,7 +17,7 @@ export function save(key: string, value: unknown): void {
 
 /** Adds one entry to a map kept under `key`, dropping the oldest past `max`. */
 export function note(key: string, id: string, value: unknown, max: number) {
-  const { [id]: _, ...rest } = load<Record<string, unknown>>(key, {});
+  const { [id]: _, ...rest } = load<Record<string, unknown> | null>(key, null) ?? {};
   save(key, Object.fromEntries([...Object.entries(rest), [id, value]].slice(-max)));
 }
 

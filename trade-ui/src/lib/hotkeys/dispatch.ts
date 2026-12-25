@@ -223,7 +223,7 @@ function onKeyDown(e: KeyboardEvent) {
       ui.overlay = 'interval';
       return;
     }
-    if (e.key === ';') {
+    if (e.key === ';' && !lookup(codeOf(e), false, false)) {
       searchPrefixAt = Date.now();
       e.preventDefault();
       return;

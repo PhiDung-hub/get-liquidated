@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { act, type Suggestion } from '$lib/agent/agent.svelte';
   import { selectCoin } from '$lib/market/market.svelte';
-  import { kindOf, listed, listState, meta, symOf } from '$lib/market/meta.svelte';
+  import { kindOf, listed, listState, meta, nameOf, symOf } from '$lib/market/meta.svelte';
   import { cutPx, roundSz } from '$lib/signing/wire';
   import { persist, settings } from '$lib/settings/settings.svelte';
   import { autoPx, ticket } from '$lib/orders/ticket.svelte';
@@ -75,7 +75,7 @@
 
 <article class="card" class:flat data-testid="ai-card" data-id={s.id} {@attach detail(() => levels)}>
   <p class="line" class:hit={refers(levels)} data-testid="ai-card-line">
-    <b class:buy={s.side === 'buy'} class:sell={s.side === 'sell'}>{s.side.toUpperCase()} {s.coin}</b> · {terms}
+    <b class:buy={s.side === 'buy'} class:sell={s.side === 'sell'}>{s.side.toUpperCase()} {nameOf(s.coin)}</b> · {terms}
   </p>
   <p class="reason ai-why" class:open bind:this={reason} data-testid="ai-reason" title="A short summary the AI chose to publish, not its private reasoning">{s.reason}</p>
   {#if long || open}

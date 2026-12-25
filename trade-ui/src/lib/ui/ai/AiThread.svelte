@@ -16,7 +16,7 @@
 <script lang="ts">
   import { agent, annotationChat, askBlocked, askNow, ATTACH_NEEDS, companion, connection, copyRequest, sendTerminal, SESSION_NEEDS, sessionCommand, terminalSessions, uploadAttachment, WAKE, type Advice, type Attachment, type Mark, type Suggestion } from '$lib/agent/agent.svelte';
   import { market } from '$lib/market/market.svelte';
-  import { meta } from '$lib/market/meta.svelte';
+  import { meta, nameOf } from '$lib/market/meta.svelte';
   import { isTouch } from '$lib/ui/touch';
   import { fmtPx } from '$lib/util/format';
   import AiMessage, { detail, levelsIn, refers } from './AiMessage.svelte';
@@ -323,7 +323,7 @@
   {/if}
   <div class="box">
     <div class="field">
-    <textarea data-testid="ai-ask" rows="1" role="combobox" aria-autocomplete="list" aria-expanded={!!active} aria-controls="ai-commands" aria-activedescendant={active ? `ai-command-${active.name}` : undefined} aria-label={session ? 'Prompt' : `Question about ${market.coin}`} bind:this={box} bind:value={composer.draft} placeholder={composer.target ? 'Prompt your running AI…' : `Ask about ${market.coin}…`} maxlength={cap} readonly={!!blocked} title={blocked} onkeydown={keys} onpaste={pasted} oninput={() => ([browsing, pick, dismissed] = [-1, 0, undefined], caret())}></textarea>
+    <textarea data-testid="ai-ask" rows="1" role="combobox" aria-autocomplete="list" aria-expanded={!!active} aria-controls="ai-commands" aria-activedescendant={active ? `ai-command-${active.name}` : undefined} aria-label={session ? 'Prompt' : `Question about ${nameOf(market.coin)}`} bind:this={box} bind:value={composer.draft} placeholder={composer.target ? 'Prompt your running AI…' : `Ask about ${nameOf(market.coin)}…`} maxlength={cap} readonly={!!blocked} title={blocked} onkeydown={keys} onpaste={pasted} oninput={() => ([browsing, pick, dismissed] = [-1, 0, undefined], caret())}></textarea>
     {#if ghost}<div class="ghost" aria-hidden="true"><span>{composer.draft}</span><i data-testid="ai-ghost">{ghost}</i></div>{/if}
     </div>
   <div class="bar">
@@ -331,7 +331,7 @@
   <button type="button" class="icon" data-testid="ai-attach" aria-label="Attach" disabled={!companion.attach || !!blocked || composer.files.length >= MAX_FILES} title={companion.attach ? `Attach up to ${MAX_FILES} images or text files (text at most 32 KiB), or paste or drop them here. Images are resized to ${EDGE}px and stripped of metadata; files stay on this computer.` : ATTACH_NEEDS} onclick={() => picker?.click()}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13 7.5 8 12.5a3 3 0 0 1-4.2-4.2l5.4-5.4a2 2 0 0 1 2.8 2.8L6.7 11a1 1 0 0 1-1.4-1.4L10 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
   {#if sessions.length || composer.target}
     <select data-testid="ai-terminal-session" aria-label="Send to" bind:value={composer.target} disabled={sending} title="A session takes the prompt through getliq and Agent OS with that session’s permissions; check the local terminal for approvals. Prompts and replies are kept on this computer for 24 hours. Never include secrets.">
-      <option value="">Chart · {market.coin}</option>
+      <option value="">Chart · {nameOf(market.coin)}</option>
       {#each sessions as s (s.client + ':' + s.sessionId)}
         <option value={`${s.client}:${s.sessionId}`}>{s.client === 'codex' ? 'Codex' : 'Claude Code'} · {s.sessionId} · reported {s.status}</option>
       {/each}

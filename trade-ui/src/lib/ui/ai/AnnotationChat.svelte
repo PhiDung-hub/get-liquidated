@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { agent, annotationChat, askAnnotation, askBlocked, askSelection, copyRequest, deleteMark, terminalSessions, wakeSession, type Mark, type Selection } from '$lib/agent/agent.svelte';
   import { market } from '$lib/market/market.svelte';
-  import { meta } from '$lib/market/meta.svelte';
+  import { meta, nameOf } from '$lib/market/meta.svelte';
   import { fmtPx } from '$lib/util/format';
   import { isTouch } from '$lib/ui/touch';
   import { drawings } from '$lib/ui/chart/drawings.svelte';
@@ -226,7 +226,7 @@
 
 {#if mark && shown}
   <div class="annotation-chat" class:top={side === 'top'} class:sized={!!size.h} style:--aw={size.w ? `${size.w}px` : null} style:--ah={size.h ? `${size.h}px` : null} data-testid="annotation-chat" data-side={side} role="dialog" aria-modal="false" tabindex="-1" aria-label="Chat about annotation" onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Escape') close(); }}>
-    <header><div><small>{mark.coin} · {mark.author === 'user' ? (mark.type === 'zone' ? 'your zone' : 'your point') : mark.type}</small><strong>{mark.label}</strong></div><button aria-label="Close annotation chat" onclick={() => close()}>×</button></header>
+    <header><div><small>{nameOf(mark.coin)} · {mark.author === 'user' ? (mark.type === 'zone' ? 'your zone' : 'your point') : mark.type}</small><strong>{mark.label}</strong></div><button aria-label="Close annotation chat" onclick={() => close()}>×</button></header>
     <span class="grip" data-testid="annotation-grip" role="presentation" title="Drag to resize, double-click to reset" onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp} ondblclick={() => keep({ w: 0, h: 0 })}></span>
     {#if mark.a !== null}<p class="prices" data-testid="annotation-prices">{px(mark.a)}{mark.b !== null ? ` – ${px(mark.b)}` : ''}</p>{/if}
     {#if when}<small class="dim" data-testid="annotation-when">{when}</small>{/if}

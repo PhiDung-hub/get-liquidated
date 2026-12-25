@@ -36,7 +36,7 @@ export interface Settings {
   /** HIP-3 dexes whose "deployed independently" banner was dismissed. */
   dismissedDexes: string[];
   /** indicators: the display layers; studies: the chart's indicators in legend and pane order; favStudies: the Indicators dialog's starred types. */
-  chart: { interval: Interval; pinnedIntervals: Interval[]; desktopPinnedIntervals: Interval[]; volume: boolean; timezone: string; indicators: { positions: { on: boolean }; extremes: { on: boolean }; fills: { on: boolean }; drawings: { on: boolean }; ai: { on: boolean } }; studies: Study[]; favStudies: string[]; compare: Record<string, string[]> };
+  chart: { interval: Interval; pinnedIntervals: Interval[]; desktopPinnedIntervals: Interval[]; volume: boolean; timezone: string; scaleMode: 'normal' | 'log' | 'percent'; indicators: { positions: { on: boolean }; extremes: { on: boolean }; fills: { on: boolean }; drawings: { on: boolean }; ai: { on: boolean } }; studies: Study[]; favStudies: string[]; compare: Record<string, string[]> };
   panel: { kind: TicketKind; sizeUnit: 'coin' | 'usd' };
   display: { minimized: { trade: boolean; account: boolean; book: boolean; positions: boolean; tools: boolean }; theme: ThemeId; fs: number; phoneTab: PhoneTab; zen: boolean; zenOpen: ZenOpen; superstar: boolean; layout: Layout };
 }
@@ -60,7 +60,7 @@ export const DEFAULTS: Settings = {
   superstars: ['BTC', 'ETH', 'SOL', 'HYPE', 'DOGE'],
   barSplit: true,
   dismissedDexes: [],
-  chart: { interval: '15m', pinnedIntervals: [], desktopPinnedIntervals: [...INTERVALS], volume: true, timezone: 'UTC', indicators: { positions: { on: true }, extremes: { on: true }, fills: { on: true }, drawings: { on: true }, ai: { on: true } }, studies: DEFAULT_STUDIES, favStudies: [], compare: {} },
+  chart: { interval: '15m', pinnedIntervals: [], desktopPinnedIntervals: [...INTERVALS], volume: true, timezone: 'UTC', scaleMode: 'normal', indicators: { positions: { on: true }, extremes: { on: true }, fills: { on: true }, drawings: { on: true }, ai: { on: true } }, studies: DEFAULT_STUDIES, favStudies: [], compare: {} },
   panel: { kind: 'market', sizeUnit: 'coin' },
   display: { minimized: { trade: false, account: false, book: false, positions: false, tools: false }, theme: THEMES[0].id, fs: 14, phoneTab: 'trade', zen: false, zenOpen: { order: false, positions: false, book: false }, superstar: false, layout: { book: 0, panel: 0, bottom: 0, sidebarTrade: 0, tallPanel: 0, tallMid: 0, tallBottom: 0 } }
 };
@@ -70,7 +70,7 @@ const clone = <T>(v: T): T => structuredClone(v);
 // Enum leaves, keyed by the last path segment.
 const ENUMS: Record<string, string[]> = {
   interval: ALL_INTERVALS, unit: ['coin', 'usd', 'pct'], basis: ['balance', 'position'], closeMode: ['limit', 'chase'], shape: ['linear', 'exp'], onStop: ['rest', 'market'],
-  theme: THEMES.map((t) => t.id), kind: [...TICKET_KINDS], sizeUnit: ['coin', 'usd'], phoneTab: ['market', 'trade', 'account']
+  theme: THEMES.map((t) => t.id), kind: [...TICKET_KINDS], sizeUnit: ['coin', 'usd'], phoneTab: ['market', 'trade', 'account'], scaleMode: ['normal', 'log', 'percent']
 };
 // [min, max] per numeric leaf in stored units (fractions, not %); the Settings panel reads its input bounds from it.
 export const RANGES: Record<string, [number, number]> = {
@@ -290,10 +290,10 @@ globalThis.addEventListener?.('storage', (e) => {
   if (!e.newValue || (e.key !== KEY && e.key !== SIZES_KEY)) return;
   const live = sizesOf(settings), kept = sizesOf(saved);
   if (e.key === KEY) {
-    const { interval } = settings.chart, { zen, zenOpen } = settings.display;
+    const { interval, scaleMode } = settings.chart, { zen, zenOpen } = settings.display;
     const next = merge(DEFAULTS, upgrade(load(KEY, undefined)), '', []) as Settings;
     // Written in place: a new chart object, or an interval that changes and changes back, rebuilds this tab's chart.
-    const chart = Object.assign(settings.chart, { ...next.chart, interval });
+    const chart = Object.assign(settings.chart, { ...next.chart, interval, scaleMode });
     const display = Object.assign(settings.display, { ...next.display, zen, zenOpen });
     Object.assign(settings, { ...next, chart, display });
     globalSizes = sizesOf(settings);

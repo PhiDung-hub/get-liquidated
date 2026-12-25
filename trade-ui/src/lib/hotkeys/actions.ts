@@ -29,9 +29,10 @@ import { setArmed, armed } from './armed.svelte';
 import type { ActionId } from './keymap';
 
 const coin = () => market.coin;
-/** `held` is the signed position the exchange reported, when the key was given one; otherwise the feed's. `px` is the order's price (on spot, the price a buy holds its quote at). */
-const size = (isBuy: boolean, t: HotkeyType, held?: number, px?: number) => {
-  const s = settings.hotkeySizes[t];
+/** `held` is the signed position the exchange reported, when the key was given one; otherwise the feed's. `px` is the order's price (on spot, the price a buy holds its quote at). A USDC size buys that much at `at`, or at the mid. */
+const size = (isBuy: boolean, t: HotkeyType, held?: number, px?: number, at?: number) => {
+  const own = settings.hotkeySizes[t];
+  const s = at && own.unit === 'usd' ? { ...own, value: own.value / at, unit: 'coin' as const } : own;
   const sz = resolveSize(coin(), isBuy, s, held, px);
   if (sz > 0) return sz;
   if (s.basis === 'position' && s.unit === 'pct' && !(held ?? positionOf(coin())?.szi)) throw new Error(`no ${coin()} position to size ${s.value}% of`);
@@ -82,7 +83,8 @@ function scale(isBuy: boolean, held?: number) {
   const ref = isBuy ? bbo.bid : bbo.ask;
   const { count, skew, shape, rangePct, offsetPct } = settings.scale;
   const ladder = { ...scaleRange(isBuy, ref, rangePct, offsetPct), count, skew, shape };
-  const totalSz = size(isBuy, 'scale', held, isSpot(coin()) ? undefined : scaleAvg(ladder));
+  const avg = scaleAvg(ladder);
+  const totalSz = size(isBuy, 'scale', held, isSpot(coin()) ? undefined : avg, avg);
   return place('scale', coin(), scaleDrafts({ coin: coin(), isBuy, ...ladder, totalSz, reduceOnly: ticket.reduceOnly }));
 }
 

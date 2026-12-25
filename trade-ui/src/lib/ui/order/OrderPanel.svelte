@@ -172,9 +172,10 @@
     capFor = k;
   });
 
-  // A USDC size buys that much at the order's own limit, as on Hyperliquid.
+  // A USDC size buys that much at the order's own limit, or a scale's average price, as on Hyperliquid.
   const limitPx = $derived((priced && Number(ticket.px)) || undefined);
-  const sizing = (): Sizing => (ticket.unit === 'usd' && limitPx ? { value: ticket.size / limitPx, unit: 'coin', basis: ticket.basis } : ticketSizing());
+  const sizePx = $derived(limitPx ?? ((kind === 'scale' && tryOr(() => scaleAvg(ladderIn()), 0)) || undefined));
+  const sizing = (): Sizing => (ticket.unit === 'usd' && sizePx ? { value: ticket.size / sizePx, unit: 'coin', basis: ticket.basis } : ticketSizing());
   // A % of balance must fit at the order's own price: a buy chase's cap, a trigger's price (where the mark is once it fires), a limit's price, a spot market buy's held quote.
   function ownPx() {
     if (kind === 'chase') return ticket.isBuy ? capFromPct(true, refPx(coin), capPct()) : 0;
@@ -185,7 +186,7 @@
   const orderPx = $derived(tryOr(ownPx, 0) || undefined);
   const sized = $derived(tryOr<number | null>(() => resolveSize(coin, ticket.isBuy, sizing(), undefined, orderPx), null));
   const sz = $derived(sized ?? 0);
-  const maxSz = $derived(tryOr(() => maxSize(coin, ticket.isBuy, ticket.reduceOnly, undefined, orderPx), 0));
+  const maxSz = $derived(tryOr(() => maxSize(coin, ticket.isBuy, ticket.reduceOnly, undefined, orderPx ?? sizePx), 0));
   const hint = $derived(
     sized === null ? 'Asset quantity unavailable — check size and market data'
     : sized > 0 ? `${ticket.isBuy ? 'Buy' : 'Sell'} ${fmtSz(sized, szDec)} ${symOf(coin)} · estimated order quantity`
@@ -199,7 +200,7 @@
   const sizeShown = $derived.by(() => {
     if (ticket.unit === unit) return sizeText.trim() && (Number(sizeText) || 0) === ticket.size ? sizeText : ticket.size ? String(ticket.size) : '';
     if (!(sz > 0)) return '';
-    const shown = unit === 'coin' ? sz : tryOr(() => convertSize(coin, sz, 'usd', limitPx), 0);
+    const shown = unit === 'coin' ? sz : tryOr(() => convertSize(coin, sz, 'usd', sizePx), 0);
     return shown > 0 ? String(shown) : '';
   });
 
@@ -297,7 +298,7 @@
     const typed = ticket.unit === 'coin' || ticket.unit === 'usd';
     let n = 0;
     try {
-      if (typed && ticket.size > 0) n = ticket.unit === to ? ticket.size : convertSize(coin, ticket.size, to, limitPx);
+      if (typed && ticket.size > 0) n = ticket.unit === to ? ticket.size : convertSize(coin, ticket.size, to, sizePx);
     } catch (err) {
       // No book or mark to convert at: the number stays in the unit it was typed in rather than turn into a wrong one.
       return void (placing.error = (err as Error).message);

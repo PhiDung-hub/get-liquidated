@@ -50,10 +50,11 @@
   import Indicators, { addStudy, removeStudy, toggleStudy } from './chart/Indicators.svelte';
   import StudySettings from './chart/StudySettings.svelte';
   const SCALES = [['invert', 'inv', 'Invert scale', 'chartInvert'], ['percent', 'pct', 'Percent scale', 'chartPercent'], ['log', 'log', 'Log scale', 'chartLog']] as const;
-  const MODES = { log: PriceScaleMode.Logarithmic, percent: PriceScaleMode.Percentage };
+  const MODES = { normal: PriceScaleMode.Normal, log: PriceScaleMode.Logarithmic, percent: PriceScaleMode.Percentage };
+  const scaleMode = $derived(MODES[settings.chart.scaleMode]);
+  const setScale = (m: keyof typeof MODES) => ((settings.chart.scaleMode = m), persist());
   let scaleMenu = $state(false);
   $effect(() => { if (ui.overlay) scaleMenu = false; });
-  const regularOr = (m: keyof typeof MODES) => { if (scale.mode !== MODES[m]) command(m); };
   const RETRY_MS = [2000, 5000, 15000, 30000];
   const keys = (id: ActionId) => bindingsFor(id).map(keyLabel).join(' / ') || 'no key';
   const keyed = (id: ActionId, rest: string) => (bindingsFor(id).length ? `${keys(id)}; ${rest}` : rest);
@@ -126,7 +127,7 @@
     const font = chartFont();
     const family = css('--mono');
     const shape = candles.priceFormatter().format(close).replace(/\d/g, '0');
-    const right = [scale.mode === PriceScaleMode.Percentage ? '-00.00%' : `${shape}0`, ...studyLabels()];
+    const right = [scaleMode === PriceScaleMode.Percentage ? '-00.00%' : `${shape}0`, ...studyLabels()];
     const key = `${font}|${family}|${right}`;
     if (pinned === key) return;
     pinned = key;
@@ -279,13 +280,13 @@
   };
   let chartHeight = $state(0);
   let hoverTime: number | null = null;
-  const scale = $state({ mode: PriceScaleMode.Normal, invert: false });
+  const scale = $state({ invert: false });
   /** The first visible candle's close, 0% on the % scale, and the one its grid labels were last made from. */
   let firstClose = 0, labelledFrom = 0;
   const firstShown = () => bars[Math.max(0, Math.floor(chart?.timeScale().getVisibleLogicalRange()?.from ?? 0))];
   const fromFirst = (price: number, digits = 2) => `${((price / firstClose - 1) * 100).toFixed(digits).replace('-', '\u2212')}%`;
   /** On %, only the labels change: lightweight-charts' own Percentage mode starts every average at 0% on its first visible value, away from its real height. */
-  const labelPrices = () => candles.applyOptions({ priceFormat: scale.mode === MODES.percent ? {
+  const labelPrices = () => candles.applyOptions({ priceFormat: scaleMode === MODES.percent ? {
     type: 'custom', minMove: 10 ** -decimals, formatter: (price: number) => fromFirst(price),
     // A third digit where two would repeat a label.
     tickmarksFormatter: (prices: number[]) => (labelledFrom = firstClose, prices.map((price) => fromFirst(price, Math.abs(prices[0] - prices[1]) < firstClose / 1e4 ? 3 : 2)))
@@ -522,7 +523,7 @@
       if (held && !pressedAt) leaveThird();
       const axis = chart.priceScale('right');
       // lightweight-charts keeps its grid labels while the price range holds; applying scale options makes it rebuild them.
-      if (scale.mode === MODES.percent && labelledFrom !== firstClose) axis.applyOptions({});
+      if (scaleMode === MODES.percent && labelledFrom !== firstClose) axis.applyOptions({});
       const view = chart.timeScale().getVisibleLogicalRange();
       priceRange = pair(axis.getVisibleRange());
       autoOn = axis.options().autoScale;
@@ -676,7 +677,7 @@
       return;
     }
     if (cmd === 'invert') return void (scale.invert = !scale.invert);
-    if (cmd === 'log' || cmd === 'percent') return void (scale.mode = scale.mode === MODES[cmd] ? PriceScaleMode.Normal : MODES[cmd]);
+    if (cmd === 'log' || cmd === 'percent') return setScale(scaleMode === MODES[cmd] ? 'normal' : cmd);
     const r = ts.getVisibleLogicalRange();
     if (!r) return;
     const span = r.to - r.from;
@@ -978,11 +979,11 @@
     const ps = chart?.priceScale('right');
     if (!ps) return;
     // 5.2 keeps a stretched or panned range in the old mode's units, which blanks the chart, so a new mode starts from auto-scale.
-    const mode = scale.mode === MODES.percent ? PriceScaleMode.Normal : scale.mode;
+    const mode = scaleMode === MODES.percent ? PriceScaleMode.Normal : scaleMode;
     untrack(labelPrices);
-    lineLabels.priced = scale.mode === MODES.percent;
+    lineLabels.priced = scaleMode === MODES.percent;
     ps.applyOptions({ mode, invertScale: scale.invert, ...(ps.options().mode !== mode && { autoScale: true }) });
-    applied = { mode: PriceScaleMode[scale.mode], invert: ps.options().invertScale };
+    applied = { mode: PriceScaleMode[scaleMode], invert: ps.options().invertScale };
     readRanges();
   });
 
@@ -1508,13 +1509,13 @@
     </select></label>
     <span class="scales" onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) scaleMenu = false; }}>
       {#each SCALES as [cmd, id, text, action]}
-        {@const on = cmd === 'invert' ? scale.invert : scale.mode === MODES[cmd]}
+        {@const on = cmd === 'invert' ? scale.invert : scaleMode === MODES[cmd]}
         <button class="mode" class:on aria-pressed={on} data-testid="scale-{id}" title="{text} ({keys(action)})" onclick={(e) => (e.currentTarget.blur(), command(cmd))}>{id === 'pct' ? '%' : id}</button>
       {/each}
       <button class="mode" class:on={autoOn} aria-pressed={autoOn} data-testid="scale-auto" title="Auto-scale ({keys('chartReset')})" onclick={(e) => (e.currentTarget.blur(), command('reset'))}>auto</button>
       <button class="mode" class:on={scaleMenu} aria-expanded={scaleMenu} aria-label="Chart scale settings" title="Chart scale settings" data-testid="scale-menu" onclick={() => (scaleMenu = !scaleMenu)}><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 1.5 13.6 4.75v6.5L8 14.5l-5.6-3.25v-6.5z" /><circle cx="8" cy="8" r="2.1" /></svg></button>
       {#if scaleMenu}
-        {@const regular = scale.mode === PriceScaleMode.Normal}
+        {@const regular = scaleMode === PriceScaleMode.Normal}
         <div class="ui-menu scale-menu" role="menu" tabindex="-1" aria-label="Chart scale settings" data-testid="scale-settings" onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); scaleMenu = false; } }} {@attach () => menuOpen(() => (scaleMenu = false))}>
           {#snippet item(id: string, label: string, on: boolean, run: () => void, key = '', disabled = false)}
             <button role="menuitemcheckbox" aria-checked={on} {disabled} data-testid="scale-item-{id}" onclick={() => { run(); scaleMenu = false; }}><span class="tick" aria-hidden="true">{on ? '✓' : ''}</span><span>{label}</span><span class="key">{key}</span></button>
@@ -1522,9 +1523,9 @@
           {@render item('auto', 'Auto (fits data to screen)', autoOn, () => command('reset'), keys('chartReset'))}
           {@render item('invert', 'Invert scale', scale.invert, () => command('invert'), keys('chartInvert'))}
           <hr />
-          {@render item('regular', 'Regular', regular, () => (scale.mode = PriceScaleMode.Normal))}
-          {@render item('percent', 'Percent', scale.mode === MODES.percent, () => regularOr('percent'), keys('chartPercent'))}
-          {@render item('log', 'Logarithmic', scale.mode === MODES.log, () => regularOr('log'), keys('chartLog'))}
+          {@render item('regular', 'Regular', regular, () => setScale('normal'))}
+          {@render item('percent', 'Percent', scaleMode === MODES.percent, () => setScale('percent'), keys('chartPercent'))}
+          {@render item('log', 'Logarithmic', scaleMode === MODES.log, () => setScale('log'), keys('chartLog'))}
           <hr />
           {@render item('extremes', 'MFE & MAE lines', extremesOn(), () => { settings.chart.indicators.extremes.on = !settings.chart.indicators.extremes.on; persist(); }, '', !settings.chart.indicators.positions.on)}
           {@render item('fills', 'Buy/sell markers', settings.chart.indicators.fills.on, () => { settings.chart.indicators.fills.on = !settings.chart.indicators.fills.on; persist(); })}

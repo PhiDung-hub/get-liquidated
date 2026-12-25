@@ -95,7 +95,9 @@ export function mergeOpenOrders(dex: string, orders: any) {
   listOrders();
 }
 function listOrders() {
-  Object.assign(openOrders, { list: [...parts.values()].flat(), loaded: parts.size >= feeds });
+  // By oid: a row listed twice would stop the tables from drawing.
+  const list = [...new Map([...parts.values()].flat().map((o) => [o.oid, o])).values()];
+  Object.assign(openOrders, { list, loaded: parts.size >= feeds });
   seen(openOrders.list);
   fed();
 }

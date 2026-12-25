@@ -4,7 +4,7 @@
   import StrategyMetrics from './StrategyMetrics.svelte';
   import { agent, annotationChat } from '$lib/agent/agent.svelte';
   import { market } from '$lib/market/market.svelte';
-  import { meta } from '$lib/market/meta.svelte';
+  import { meta, nameOf } from '$lib/market/meta.svelte';
   import { ui } from '$lib/ui/state.svelte';
   import { fmtPx } from '$lib/util/format';
   import { coach, loadDemo, pickSetup, SETUPS, showCoach, type SetupId } from './setups.svelte';
@@ -39,7 +39,7 @@
 
 {#if coach.open && !ui.overlay && !annotationChat.markId && !annotationChat.pending}
   <div class="coach" class:minimized={coach.collapsed} role="dialog" aria-modal="false" aria-label="AI chart coach" tabindex="-1" data-testid="chart-coach">
-    <header><strong>{coach.collapsed && coach.mode === 'demo' ? 'DEMO' : 'Chart coach'} <span class="dim">· {market.coin}</span></strong><button aria-label={coach.collapsed ? 'Expand chart coach' : 'Minimize chart coach'} aria-expanded={!coach.collapsed} onclick={() => coach.collapsed = !coach.collapsed}>{coach.collapsed ? '+' : '−'}</button><button aria-label="Close chart coach" onclick={() => coach.open = false}>✕</button></header>
+    <header><strong>{coach.collapsed && coach.mode === 'demo' ? 'DEMO' : 'Chart coach'} <span class="dim">· {nameOf(market.coin)}</span></strong><button aria-label={coach.collapsed ? 'Expand chart coach' : 'Minimize chart coach'} aria-expanded={!coach.collapsed} onclick={() => coach.collapsed = !coach.collapsed}>{coach.collapsed ? '+' : '−'}</button><button aria-label="Close chart coach" onclick={() => coach.open = false}>✕</button></header>
     <div class="picker" hidden={coach.collapsed}><Menu value={setup.id} options={SETUPS.map((s) => ({ value: s.id, label: s.name }))} onpick={(id) => pickSetup(id as SetupId)} testid="coach-setup" ariaLabel="Trading setup" align="left" dropdown /><span class="dim" data-testid="coach-setup-note">{setup.style} · {setup.timeframe}</span></div>
     <nav aria-label="Coach views" hidden={coach.collapsed}>
       <button class="ui-tab" class:on={coach.mode === 'live'} aria-pressed={coach.mode === 'live'} data-testid="coach-live" onclick={() => mode('live')}>Live guidance{count ? ` · ${count}` : ''}</button>
@@ -70,7 +70,7 @@
         <p class="dim" data-testid="coach-status">{agent.status === 'live' ? 'MCP workspace connected' : agent.address ? 'Reconnecting to MCP workspace' : 'Connect your local AI for live guidance'}</p>
         {#each advice as entry (entry.id)}<article data-testid="coach-advice"><strong>{entry.skill}</strong><p>{entry.advice}</p><p class="dim">Next: {entry.nextStep}</p><details><summary>Evidence</summary><p>{entry.evidence}</p></details></article>{/each}
         {#each suggestions as s (s.id)}<SuggestionCard {s} {now} />{/each}
-        {#if !count}<p class="dim">No guidance published for {market.coin} yet. Open Example to see {setup.name} drawn on this chart.</p>{/if}
+        {#if !count}<p class="dim">No guidance published for {nameOf(market.coin)} yet. Open Example to see {setup.name} drawn on this chart.</p>{/if}
         {#if !agent.address}<button class="connect" data-testid="coach-connect" onclick={() => ui.overlay = 'aiConnect'}>Connect local AI</button>{/if}
       {/if}
     </div>

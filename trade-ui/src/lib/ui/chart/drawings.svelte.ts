@@ -1,6 +1,6 @@
 import { load, save } from '$lib/util/storage';
 import { meta, nameOf } from '$lib/market/meta.svelte';
-import { settings } from '$lib/settings/settings.svelte';
+import { persist, settings } from '$lib/settings/settings.svelte';
 import { fmtPx } from '$lib/util/format';
 import { toast } from '../toast.svelte';
 import { fibLevels, logicalToTime, segDist, timeToLogical } from './geometry';
@@ -84,6 +84,10 @@ export function clearDrawings() {
 
 export function armTool(tool: Tool | 'ruler' | 'eraser' | 'ask') {
   Object.assign(drawings, { tool, pending: null, sel: null });
+  const layer = settings.chart.indicators.drawings;
+  if (tool === 'ruler' || tool === 'ask' || layer.on) return;
+  layer.on = true;
+  persist();
 }
 
 /** A click with a tool armed: one click places a line, two place a trend or fib. */

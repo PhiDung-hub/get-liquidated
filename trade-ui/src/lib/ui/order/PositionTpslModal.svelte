@@ -13,7 +13,7 @@
   import { optPx } from '$lib/orders/tpsl';
   import { cutDecimals, cutPx, cutSz, floatToWire, roundPx, roundSz, tickSize } from '$lib/signing/wire';
   import { session, viewAddress } from '$lib/session/session.svelte';
-  import { ui } from '../state.svelte';
+  import { closer, enter, ui } from '../state.svelte';
   import Coin from '../Coin.svelte';
   import Field from './Field.svelte';
   import Menu, { menus } from './Menu.svelte';
@@ -131,7 +131,11 @@
     if (!(Number.isFinite(mark) && mark > 0)) throw new Error('No current mark price.');
     const size = sizeOf();
     return kinds.flatMap((kind, i) => {
-      if (orders[i].length > 1) throw new Error(`Multiple ${kind} orders: manage them in Open orders.`);
+      if (orders[i].length > 1) {
+        const other = orders[1 - i];
+        if (untouched(i) && (size === null || !untouched(1 - i) || (other.length === 1 && other[0].sz))) return [];
+        throw new Error(`Multiple ${kind} orders: manage them in Open orders.`);
+      }
       const typed = trigger(kind, i === 0 ? tp : sl);
       const order = orders[i][0];
       if (size !== null && keeps(i)) return [];
@@ -154,6 +158,19 @@
   });
 
   const close = () => { if (!busy) ui.overlay = null; };
+  const done = closer();
+  /** 'accepted', or why not. */
+  async function send({ kind, px, order, sz }: ReturnType<typeof preview>[number]): Promise<string> {
+    if (changed() || !authorized) return 'not sent because position or authorization changed';
+    // Recheck each targeted order after the preceding asynchronous exchange response.
+    const current = exits().filter((o) => o.orderType.startsWith('Take') === (kind === 'TP'));
+    if (order ? JSON.stringify(current) !== JSON.stringify([order]) : current.length > 0) return 'not sent because exit orders changed';
+    const above = kind === 'TP' ? long : !long;
+    if (!(Number.isFinite(mark) && mark > 0) || (above ? px <= mark : px >= mark) || Math.abs(px - mark) < tickSize(mark, t)) return 'not sent because mark changed';
+    try {
+      return (order ? await moveOrder(order, px, sz) : await addPositionExit(coin, px, sz || undefined)) ? 'accepted' : 'failed or unconfirmed';
+    } catch (e) { return `failed: ${(e as Error).message}`; }
+  }
   async function confirm() {
     if (busy || attempted || !authorized) return;
     let changes;
@@ -164,36 +181,15 @@
     closing.n++;
     attempted = true;
     const outcomes: string[] = [];
-    let accepted = 0;
-    try {
-      for (const change of changes) {
-        if (changed() || !authorized) {
-          outcomes.push(`${change.kind}: not sent because position or authorization changed.`);
-          break;
-        }
-        // Recheck each targeted order after the preceding asynchronous exchange response.
-        const current = exits().filter((o) => o.orderType.startsWith('Take') === (change.kind === 'TP'));
-        if (change.order ? JSON.stringify(current) !== JSON.stringify([change.order]) : current.length > 0) {
-          outcomes.push(`${change.kind}: not sent because exit orders changed.`);
-          break;
-        }
-        const above = change.kind === 'TP' ? long : !long;
-        if (!(Number.isFinite(mark) && mark > 0) || (above ? change.px <= mark : change.px >= mark) || Math.abs(change.px - mark) < tickSize(mark, t)) {
-          outcomes.push(`${change.kind}: not sent because mark changed.`);
-          break;
-        }
-        const ok = change.order ? await moveOrder(change.order, change.px, change.sz) : await addPositionExit(coin, change.px, change.sz || undefined);
-        outcomes.push(`${change.kind}: ${ok ? 'accepted' : 'failed or unconfirmed; check Open orders'}.`);
-        if (!ok) break;
-        accepted++;
-      }
-    } catch (e) {
-      outcomes.push(`Stopped: ${(e as Error).message}. Check Open orders.`);
-    } finally {
-      result = outcomes.join(' ') + (accepted < changes.length ? ' Review Open orders before reopening; any remaining changes were not sent.' : '');
-      busy = false;
-      closing.n--;
-    }
+    // The stop first, and each on its own: a refused or slow take profit never holds it back.
+    for (const change of changes.toReversed()) outcomes.push(`${change.kind}: ${await send(change)}.`);
+    const accepted = outcomes.every((o) => o.endsWith(': accepted.'));
+    result = outcomes.join(' ') + (accepted ? '' : ' Check Open orders before reopening.');
+    busy = false;
+    closing.n--;
+    if (!accepted) return;
+    enter.held = true;
+    done();
   }
   $effect(() => {
     const el = isTouch() ? null : document.querySelector<HTMLInputElement>(`[data-testid="position-${focus.toLowerCase()}"]`);
@@ -217,17 +213,18 @@
     <span class="dim">Entry price</span><span>{entry ? fmtPx(entry, d) : '—'}</span>
     <span class="dim">Mark price</span><span data-testid="position-tpsl-mark" data-price={Number.isFinite(mark) && mark > 0 ? mark : undefined}>{Number.isFinite(mark) && mark > 0 ? fmtPx(mark, d) : '—'}</span>
   </div>
-  <Field label="Size" bind:value={() => amount, (v) => { amount = v; forget(); }} cut={(v) => cutSz(v, d)} testid="position-tpsl-size" placeholder={partial.some(Boolean) ? 'Unchanged' : 'Whole position'}>
+  <Field label="Size" bind:value={() => amount, (v) => { if (busy) return; amount = v; forget(); }} cut={(v) => cutSz(v, d)} testid="position-tpsl-size" placeholder={partial.some(Boolean) ? 'Unchanged' : 'Whole position'}>
     {#snippet suffix()}{symOf(coin)}{/snippet}
   </Field>
+  {#each kinds as kind, i}{#if orders[i].length > 1}<p class="warn">{orders[i].length} {kind} orders: change them in Open orders.</p>{/if}{/each}
   {#if covers('covers').length}<p class="warn" data-testid="position-tpsl-partial">{#if amount.trim()}{covers('stays at').join(', ')}.{:else}{covers('covers').join(', ')}. Type a size to change {covers('covers').length > 1 ? 'them' : 'it'}.{/if}</p>{/if}
   {#each kinds as kind, i}
     {@const est = estimate(kind)}
     <section class="leg">
       <div class="unit"><h4 class:buy={kind === 'TP'} class:sell={kind === 'SL'}>{kind === 'TP' ? 'Take Profit' : 'Stop Loss'}</h4>
-        <Menu ariaLabel={`${kind} input mode`} testid={`position-${kind.toLowerCase()}-unit`} value={units[kind]} options={inputModes} onpick={(value) => { if (value !== units[kind]) changeUnit(kind, value as Unit); }} />
+        <Menu ariaLabel={`${kind} input mode`} testid={`position-${kind.toLowerCase()}-unit`} value={units[kind]} options={inputModes} onpick={(value) => { if (!busy && value !== units[kind]) changeUnit(kind, value as Unit); }} />
       </div>
-      <Field label={units[kind] === 'price' ? 'Trigger price' : units[kind] === 'percent' ? 'Return on margin' : kind === 'TP' ? 'Profit' : 'Loss'} short={units[kind] === 'price' ? 'Price' : units[kind] === 'percent' ? 'ROE' : undefined} bind:value={() => kind === 'TP' ? tp : sl, (v) => { if (kind === 'TP') tp = v; else sl = v; forget(i); }} cut={typed(units[kind])} grouped={units[kind] !== 'percent'} near={units[kind] === 'price' ? mark : 0} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
+      <Field label={units[kind] === 'price' ? 'Trigger price' : units[kind] === 'percent' ? 'Return on margin' : kind === 'TP' ? 'Profit' : 'Loss'} short={units[kind] === 'price' ? 'Price' : units[kind] === 'percent' ? 'ROE' : undefined} bind:value={() => kind === 'TP' ? tp : sl, (v) => { if (busy) return; if (kind === 'TP') tp = v; else sl = v; forget(i); }} cut={typed(units[kind])} grouped={units[kind] !== 'percent'} near={units[kind] === 'price' ? mark : 0} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
         {#snippet suffix()}{units[kind] === 'percent' ? '%' : quote}{/snippet}
       </Field>
       {#if est}<div class="estimate" data-testid={`position-${kind.toLowerCase()}-estimate`}>

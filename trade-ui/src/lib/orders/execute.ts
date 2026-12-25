@@ -217,6 +217,16 @@ async function touchPx(coin: string, bid: boolean): Promise<number> {
 /** Aggressor-side reference: live BBO for the selected coin, else that side of a fresh book read. The mid would leave an IOC short of the touch on a wide spread. */
 export const aggressorRef = async (coin: string, isBuy: boolean): Promise<number> => freshRef(coin, isBuy) ?? touchPx(coin, !isBuy);
 
+/** The same for a reduce-only close, which goes at the live mark when the book cannot be read: better than not at all. */
+export async function closeRef(coin: string, isBuy: boolean): Promise<number> {
+  const asked = Date.now();
+  return aggressorRef(coin, isBuy).catch((e) => {
+    // A read gives up after 5 s, so a longer one slept through, and the mark is from before.
+    if (e instanceof EmptySide || !socket.live || Date.now() - asked > 8000) throw e;
+    try { return markOf(coin); } catch { throw e; }
+  });
+}
+
 const cancelable = (c: string) => {
   const e = entryOf(c);
   // A chase or chart-drag modify can leave its cloid 'canceled' in the ledger while the modified order rests.
@@ -460,7 +470,7 @@ export async function closePart(coin: string, sz: number, px?: number, ref?: num
   if (sz > Math.abs(held) + 1e-12) throw new Error(`more than the ${Math.abs(held)} ${coin} position`);
   const isBuy = held < 0;
   if (px !== undefined) return place('close', coin, [limitDraft(coin, isBuy, px, sz, tif, true)]);
-  return closeAtMarket(coin, Math.sign(held) * sz, ref ?? (await aggressorRef(coin, isBuy)));
+  return closeAtMarket(coin, Math.sign(held) * sz, ref ?? (await closeRef(coin, isBuy)));
 }
 
 const closeAtMarket = (coin: string, szi: number, ref: number) =>
@@ -595,19 +605,12 @@ export async function flattenCoins(coins: string[], orders: (flat: string[], uns
   // Each dex runs on its own from close to cancel: a wait for another would leave its check out of date.
   await Promise.all(dexes.map(async (dex) => {
     const own = coins.filter((c) => dexOf(c) === dex);
-    // Only for a coin whose book cannot be read: a close at the mid is better than none.
-    const mids = orderInfo<Record<string, string>>({ type: 'allMids', ...onDex(dex) }).catch(() => null);
-    const refOf = (c: string, isBuy: boolean) => aggressorRef(c, isBuy).catch(async (e) => {
-      const mid = e instanceof EmptySide ? NaN : Number((await mids)?.[c]);
-      if (!(mid > 0)) throw e;
-      return mid;
-    });
     const held: string[] = [];
     const results = await Promise.allSettled(own.map(async (c) => {
       const szi = await sizeOf(c);
       if (!szi) return [];
       held.push(c);
-      return closeAtMarket(c, szi, await refOf(c, szi < 0));
+      return closeAtMarket(c, szi, await closeRef(c, szi < 0));
     }));
     const newest = (c: string) => fills.list.find((f) => f.coin === c)?.tid;
     const before = own.map(newest);

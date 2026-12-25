@@ -78,8 +78,15 @@
     return !Number.isFinite(move) || move === 0 ? '' : move > 0 ? 'buy' : 'sell';
   };
   const triggers = (p: Position) => openOrders.list.filter((o) => o.coin === p.coin && o.isTrigger && !isTrailing(o) && o.reduceOnly && o.side === (p.szi > 0 ? 'A' : 'B'));
-  /** An exit for only part of the position. */
-  const partOf = (o: { sz: number }, p: Position) => o.sz > 0 && o.sz < Math.abs(p.szi);
+  /** The position's exits, those of one kind and price as one; `part` is its size where that is less than the position. */
+  function exitsOf(p: Position) {
+    const held = Math.abs(p.szi), sizes = new Map<string, number>();
+    for (const o of triggers(p)) {
+      const key = `${o.orderType.startsWith('Take') ? 'TP' : 'SL'} ${fmtPx(o.triggerPx, dec(p.coin))}`;
+      sizes.set(key, (sizes.get(key) ?? 0) + (o.sz || held));
+    }
+    return [...sizes].map(([text, sz]) => ({ text, part: sz < held * (1 - 1e-9) ? sz : 0 }));
+  }
   const canTrade = $derived(!!session.agent && session.holdsSigner);
   const keyOf = (p: Position) => p.dex + p.coin;
   folds.offer(() => (totalsOnly ? [] : rows.map(keyOf)));
@@ -162,7 +169,7 @@
   {#if !card}{' '}<span class="margin-mode dim" data-testid="position-margin-mode">{p.leverage.type === 'cross' ? 'Cross' : 'Isolated'}</span>{/if}
   {@render marginShare(p.marginUsed)}
 {/snippet}
-{#snippet tpsl(p: Position, card = false)}{@const exits = triggers(p)}<button class="link tpsl" class:rows={!card && exits.some((o) => partOf(o, p))} class:buy={exits.length > 0 && p.szi < 0} class:sell={exits.length > 0 && p.szi > 0} title="Add or edit TP/SL" data-testid="position-tpsl" disabled={!listed(p.coin)} aria-label={`Edit ${p.coin} TP/SL`} onclick={(e) => editTpsl(e, p.coin)}>{#each exits as o, i (o.oid)}<span class="tpsl-trigger">{o.orderType.startsWith('Take') ? 'TP' : 'SL'} {fmtPx(o.triggerPx, dec(p.coin))}{partOf(o, p) ? ` (${fmtSz(o.sz)})` : ''}{card || i === exits.length - 1 ? '' : ' /'}</span>{' '}{:else}<span class="tpsl-trigger">+ Add</span>{/each}</button>{/snippet}
+{#snippet tpsl(p: Position, card = false)}{@const exits = exitsOf(p)}<button class="link tpsl" class:rows={!card && exits.some((e) => e.part)} class:buy={exits.length > 0 && p.szi < 0} class:sell={exits.length > 0 && p.szi > 0} title="Add or edit TP/SL" data-testid="position-tpsl" disabled={!listed(p.coin)} aria-label={`Edit ${p.coin} TP/SL`} onclick={(e) => editTpsl(e, p.coin)}>{#each exits as e, i (e.text)}<span class="tpsl-trigger">{e.text}{e.part ? ` (${fmtSz(Number(e.part.toFixed(8)))})` : ''}{card || i === exits.length - 1 ? '' : ' /'}</span>{' '}{:else}<span class="tpsl-trigger">+ Add</span>{/each}</button>{/snippet}
 
 {#snippet actions(p: Position)}
   <span class="actions">
@@ -284,7 +291,6 @@
   .tpsl { cursor: pointer; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
   .tpsl-trigger { white-space: nowrap; }
   .tpsl.rows { text-align: left; white-space: normal; }
-  .tpsl.rows .tpsl-trigger { display: block; }
   @media (max-width: 1365px) {
     .tpsl { text-align: left; white-space: normal; }
   }

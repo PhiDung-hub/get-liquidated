@@ -10,7 +10,7 @@ import { limitDraft, bestPx } from '$lib/orders/limit';
 import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
 import { marketEntry, withExits } from '$lib/orders/entry';
 import { place, cancelCloids, closePosition, closeAll, assertPerp, assertPositionsLoaded, REDUCE_SPOT } from '$lib/orders/execute';
-import { startChase, stopChase, chaseOwning, capFromPct } from '$lib/orders/chase.svelte';
+import { startChase, stopChase, chaseHolding, capFromPct } from '$lib/orders/chase.svelte';
 import { openSweep, stopThenCancel } from '$lib/orders/sweep.svelte';
 import { ticket, nudgeSize } from '$lib/orders/ticket.svelte';
 import { ui, openSettings } from '$lib/ui/state.svelte';
@@ -92,9 +92,12 @@ function scale(isBuy: boolean, held?: number) {
 function cancelLast() {
   const group = lastGroup(coin());
   if (!group.length) throw new Error(`nothing placed on ${nameOf(coin())} yet`);
-  const c = chaseOwning(coin(), group[0].isBuy, group[0].cloid);
+  const c = chaseHolding(coin(), group[0].isBuy, group[0].cloid);
   const entries = group.filter((e) => !e.reduceOnly);
-  return c ? stopChase(c.id, 'cancelled') : cancelCloids(coin(), (entries.length ? entries : group).map((e) => e.cloid));
+  if (!c) return cancelCloids(coin(), (entries.length ? entries : group).map((e) => e.cloid));
+  const done = stopChase(c.id, 'cancelled', true);
+  // Once its order is gone nothing more goes out, so the next key need not wait for its last read.
+  return c.cleared ? undefined : done;
 }
 
 async function cancelSide(isBuy: boolean) {

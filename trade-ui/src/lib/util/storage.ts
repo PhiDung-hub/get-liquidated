@@ -15,6 +15,12 @@ export function save(key: string, value: unknown): void {
   }
 }
 
+/** Adds one entry to a map kept under `key`, dropping the oldest past `max`. */
+export function note(key: string, id: string, value: unknown, max: number) {
+  const { [id]: _, ...rest } = load<Record<string, unknown>>(key, {});
+  save(key, Object.fromEntries([...Object.entries(rest), [id, value]].slice(-max)));
+}
+
 /** A value saved with keep() under `key`, or null once it is older than `ttl` ms (or from the future). */
 export function fresh<T>(key: string, ttl: number): T | null {
   const c = load<{ at?: unknown; v?: T } | null>(key, null);

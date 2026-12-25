@@ -83,14 +83,25 @@ function swallowed(e: KeyboardEvent) {
 }
 
 const ACTIVATE = new Set(['Enter', 'NumpadEnter', 'Space']);
+/** The control the keyboard is on. When it is removed or switched off by itself, the Enter meant for it arrives on the page, where it is Place ticket. */
+let control: Element | null = null;
+let forget: ReturnType<typeof setTimeout> | undefined;
+const gone = () => !!control && control !== document.activeElement;
+function noteFocus({ target: t }: FocusEvent) {
+  clearTimeout(forget);
+  control = t instanceof Element && t.matches(':focus-visible') ? t : null;
+}
+/** Any other key: pressed elsewhere it gives Enter back to the page, and a control it closed itself, as Esc does a dialog, is not missed. */
+const keyOver = (e: KeyboardEvent) => void (e.target === control ? (forget = setTimeout(() => gone() && (control = null))) : (control = null));
 const EDITS = /^(Backspace|Delete|Home|End|Period|NumpadDecimal|Arrow\w+)$/;
 /** Enter or Space that something else used, or a pick in a select that blurs itself, can leave focus on the page, where the next press would be Place ticket. That press does nothing until a plain key or a pointer press. A key typed in a dialog's field holds it too, as the dialog can close by itself before the Enter meant for it, and a correction key that lands on the page then keeps the hold. */
 function noteKey(e: KeyboardEvent) {
-  const used = ACTIVATE.has(e.code) ? e.target !== document.body || menus.open || !!ui.overlay : e.target instanceof HTMLSelectElement;
+  const used = ACTIVATE.has(e.code) ? e.target !== document.body || menus.open || !!ui.overlay || gone() : e.target instanceof HTMLSelectElement || (gone() && EDITS.test(e.code));
+  if (!ACTIVATE.has(e.code) && !e.ctrlKey && !e.metaKey && !MODIFIER_CODES.test(e.code)) keyOver(e);
   if (used) enter.held = true;
   else if (!ACTIVATE.has(e.code) && !e.ctrlKey && !e.metaKey && !MODIFIER_CODES.test(e.code)) enter.held = ui.overlay ? isTyping(e.target) && e.code !== 'Escape' : enter.held && EDITS.test(e.code);
 }
-const clearKeyUsed = () => void (enter.held = false);
+const clearKeyUsed = () => void ([enter.held, control] = [false, null]);
 // A select's open popup keeps its keys from the page, so only the pick shows.
 const noteChange = (e: Event) => void (e.target instanceof HTMLSelectElement && (enter.held = true));
 
@@ -303,6 +314,7 @@ export function startHotkeys(): () => void {
   window.addEventListener('pointerdown', clearKeyUsed, true);
   window.addEventListener('pointerdown', noteChat, true);
   window.addEventListener('focusin', noteChat, true);
+  window.addEventListener('focusin', noteFocus, true);
   window.addEventListener('drop', noteChat, true);
   window.addEventListener('change', noteChange, true);
   return () => {
@@ -312,6 +324,7 @@ export function startHotkeys(): () => void {
     window.removeEventListener('pointerdown', clearKeyUsed, true);
     window.removeEventListener('pointerdown', noteChat, true);
     window.removeEventListener('focusin', noteChat, true);
+    window.removeEventListener('focusin', noteFocus, true);
     window.removeEventListener('drop', noteChat, true);
     window.removeEventListener('change', noteChange, true);
     window.removeEventListener('keydown', onKeyDown);

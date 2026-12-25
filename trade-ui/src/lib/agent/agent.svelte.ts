@@ -10,17 +10,17 @@ import { ACTIONS, bindingsFor, keyLabel } from '$lib/hotkeys/keymap';
 import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
 import { phone } from '$lib/ui/touch';
-import { fresh, keep, load, save } from '$lib/util/storage';
+import { fresh, keep, load, note, save } from '$lib/util/storage';
 import connector from './connector.json';
-import type { Action, AnnotationChat, Attachment, ClientSession, Mark, SelectionContext, Suggestion, TerminalCommand, TerminalInput, UserMarkInput } from '../../../../agent/src/wire.ts';
+import type { Action, AnnotationChat, Attachment, Choice, ClientSession, EFFORTS, LiveRun, Mark, MODELS, Run, Seen, SelectionContext, Step, Suggestion, TerminalCommand, TerminalInput, UserMarkInput } from '../../../../agent/src/wire.ts';
 
-export type { Action, AnnotationChat, Attachment, ClientSession, Mark, SelectionContext, Side, Status, Suggestion } from '../../../../agent/src/wire.ts';
+export type { Action, AnnotationChat, Attachment, Choice, ClientSession, LiveRun, Mark, Run, Seen, SelectionContext, Side, Status, Step, Suggestion } from '../../../../agent/src/wire.ts';
 export type Selection = Omit<UserMarkInput, 'message' | 'context'>;
 
 export type Advice = { id: string; kind: string; coin?: string; skill: string; stage?: string; evidence: string; advice: string; nextStep: string; created: number; expires: number };
 export type AutoCompact = 'off' | '30k' | '60k' | '120k';
 /** session (getliq 0.8.0): the one conversation every answer continues, what it may read, and what it did on its own or on command. autoTokens (null is off) and window, the answering model's once a run reported it, come from a getliq that takes any size; auto is all 0.9.0 sends. */
-type Answerer = { on: true; answering: string[]; error?: string; session?: { since: number | null; turns: number; tokens: number; auto: AutoCompact; autoTokens?: number | null; window?: number | null; model?: string | null; web: 'off' | 'any' | 'listed'; sources: string[]; notes: { id: string; at: number; kind: string; text: string }[] } };
+type Answerer = { on: true; answering: string[]; error?: string; session?: { since: number | null; turns: number; tokens: number; auto: AutoCompact; autoTokens?: number | null; window?: number | null; model?: string | null; picked?: string | null; effort?: string | null; ran?: string | null; web: 'off' | 'any' | 'listed'; sources: string[]; notes: { id: string; at: number; kind: string; text: string }[] } };
 type State = { suggestions: Suggestion[]; marks: Mark[]; advice?: Advice[]; chats?: AnnotationChat[]; answerer?: Answerer; commands?: TerminalCommand[] };
 export type ToolCall = { id: number; at: number; tool: string; status: 'ok' | 'error'; durationMs: number };
 /** The local AI clients of this workspace, read every 15 s while signed in; `now` is the time of the last read, so ages and `askBlocked` move with it. */
@@ -41,6 +41,8 @@ export const agent = $state({
   commands: [] as TerminalCommand[],
   /** Set when the user turned on answers on screen in getliq setup: their Claude Code answers each typed question, headless. */
   answerer: null as Answerer | null,
+  /** What the running answer is doing, from a getliq that says so (companion.tune). */
+  run: null as LiveRun | null,
   error: ''
 });
 
@@ -72,9 +74,9 @@ const EXPIRED = 'This pairing link expired or was already used. Run getliq setup
 const DENIED = 'Your browser blocked this site from apps on your computer: Site settings → Local network access → Allow, then Retry.';
 /**
  * waiting: the companion has not answered for 1.5 s, which is usually the browser's local network prompt. revision and installed come from its /health:
- * the revision it runs ('old' when it predates reporting one, null when unknown or run from source), the one setup installed last, and attach: whether it takes attachments (getliq 0.7.0).
+ * the revision it runs ('old' when it predates reporting one, null when unknown or run from source), the one setup installed last, attach: whether it takes attachments (getliq 0.7.0), and tune: whether it takes a model, an effort, a stop and a retry (0.9.5). why: all that can keep it from answering, behind the short error.
  */
-export const companion = $state({ waiting: false, retryPair: false, revision: null as string | null, installed: null as string | null, version: '', attach: false, session: false, updating: false, updateError: '' });
+export const companion = $state({ waiting: false, retryPair: false, revision: null as string | null, installed: null as string | null, version: '', attach: false, session: false, tune: false, updating: false, updateError: '', why: '' });
 export const ATTACH_NEEDS = `Attaching needs getliq ${CONNECTOR_VERSION}; update it first`;
 export const SESSION_NEEDS = `Needs getliq ${CONNECTOR_VERSION}; update it first`;
 const BAD_FRAME = 'the agent sent a frame that does not parse';
@@ -128,7 +130,8 @@ async function unreachable() {
   const permission = await lna();
   if (permission === 'denied') return DENIED;
   const safari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Firefox|CriOS|FxiOS/.test(navigator.userAgent);
-  return `No getliq companion answered on 127.0.0.1:${PORT}. Run the setup command from Co-pilot, start Claude Code or Codex with getliq, or keep it running with npx --yes --package ${CONNECTOR_PACKAGE} getliq serve (or another program uses the port).${permission === 'prompt' ? ' If your browser asked to reach apps on this device, allow it, then Retry.' : ''}${safari ? ' Safari may block this; use Chrome, Edge or Firefox.' : ''}`;
+  companion.why = `No getliq companion answered on 127.0.0.1:${PORT}. Run the setup command from Co-pilot, start Claude Code or Codex with getliq, or keep it running with npx --yes --package ${CONNECTOR_PACKAGE} getliq serve (or another program uses the port).${permission === 'prompt' ? ' If your browser asked to reach apps on this device, allow it, then Retry.' : ''}${safari ? ' Safari may block this; use Chrome, Edge or Firefox.' : ''}`;
+  return safari ? 'Safari may block getliq. Use Chrome, Edge or Firefox.' : 'getliq is not running. Start Claude Code.';
 }
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -142,6 +145,7 @@ async function proof(secret: string, nonce: string) {
 /** Checks that the companion on the port holds this pairing code or token before it is sent; without proof it answers as the companion would refuse it (status). */
 async function reach(ms: number, secret: string, status: number) {
   verified = false;
+  companion.why = '';
   const slow = setTimeout(() => (companion.waiting = true), 1500);
   try {
     const nonce = crypto.randomUUID();
@@ -153,7 +157,7 @@ async function reach(ms: number, secret: string, status: number) {
     if (body.proto !== 1 || !Array.isArray(body.proofs)) throw new AgentError(0, 'Update getliq using the setup instructions in Co-pilot, then restart your AI client');
     if (!body.proofs.includes(await proof(secret, nonce))) throw new AgentError(status, `getliq on port ${PORT} does not know this pairing`);
     const rev = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : null);
-    Object.assign(companion, { revision: 'revision' in body ? rev(body.revision) : 'old', installed: rev(body.installed), version: typeof body.version === 'string' ? body.version.slice(0, 20) : '', attach: body.attachments === true, session: body.session === true });
+    Object.assign(companion, { revision: 'revision' in body ? rev(body.revision) : 'old', installed: rev(body.installed), version: typeof body.version === 'string' ? body.version.slice(0, 20) : '', attach: body.attachments === true, session: body.session === true, tune: body.tune === true });
     verified = true;
   } finally {
     clearTimeout(slow);
@@ -309,10 +313,36 @@ const isSuggestion = (s: Suggestion) => s && typeof s.id === 'string' && typeof 
 const isMark = (m: Mark) => m && typeof m.id === 'string' && typeof m.coin === 'string' && typeof m.label === 'string' && Number.isFinite(m.expires)
   && [m.reason, m.notes].every((note) => note === undefined || note === null || short(300)(note))
   && (m.type === 'bias' || (['level', 'zone'].includes(m.type) && Number.isFinite(m.a) && (m.type === 'level' || Number.isFinite(m.b))));
+const amount = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x > 0;
+const brief = short(64);
+const FIELDS: Record<Choice['kind'], string[]> = { exits: ['sl', 'tp'], close: ['pct', 'px'], order: ['side', 'size', 'px', 'sl', 'tp'], cancel: ['oids'] };
+/** A choice carries figures only; one with anything else in it, or a figure that cannot be, is dropped. */
+const isChoice = (c: any): c is Choice => !!c && typeof c === 'object' && typeof c.kind === 'string' && Object.hasOwn(FIELDS, c.kind)
+  && Object.keys(c).every((key) => ['kind', 'recommended', ...FIELDS[c.kind as Choice['kind']]].includes(key))
+  && [c.px, c.sl, c.tp].every((n) => optional(n, amount)) && (c.kind !== 'exits' || !!(c.sl ?? c.tp))
+  && (c.kind !== 'close' || (Number.isInteger(c.pct) && c.pct >= 1 && c.pct <= 100)) && (c.kind !== 'order' || (['buy', 'sell'].includes(c.side) && amount(c.size)))
+  && (c.kind !== 'cancel' || (c.oids?.length > 0 && listOf(c.oids, 50, (oid) => Number.isSafeInteger(oid) && amount(oid)) && new Set(c.oids).size === c.oids.length));
+const isSeen = (s: Seen | undefined) => !!s && typeof s.account === 'string' && /^0x[0-9a-f]{40}$/i.test(s.account) && Number.isFinite(s.szi) && amount(s.px) && Number.isFinite(s.at);
+const isStep = (s: Step) => s && brief(s.id) && brief(s.tool) && Number.isFinite(s.at) && [s.coin, s.interval, s.site].every((t) => optional(t, brief))
+  && [s.n, s.ms].every((n) => optional(n, Number.isFinite)) && optional(s.ok, (ok) => typeof ok === 'boolean');
+const isRun = (r: Run) => !!r && Number.isFinite(r.at) && optional(r.ms, Number.isFinite) && [r.model, r.effort].every((t) => optional(t, brief)) && listOf(r.steps, 12, isStep);
+/** What a newer getliq adds is dropped piece by piece when it is bad, so it never costs the state it came with. */
+function trim({ chats, answerer }: State) {
+  for (const m of (chats ?? []).flatMap((c) => c.messages)) {
+    if (!optional(m.run, isRun)) delete m.run;
+    if (!m.choices) continue;
+    const good = isSeen(m.seen) && Array.isArray(m.choices) ? m.choices.filter(isChoice).slice(0, 4) : [];
+    if (good.length) m.choices = good;
+    else delete m.choices;
+  }
+  const session = answerer?.session;
+  if (session) for (const key of ['picked', 'effort', 'ran'] as const) if (session[key] !== null && !brief(session[key])) delete session[key];
+  return true;
+}
 function isState(value: unknown): value is State {
   const s = value as State;
   return listOf(s?.suggestions, Infinity, isSuggestion) && listOf(s.marks, Infinity, isMark) && !!optional(s.advice, (l) => listOf(l, Infinity, isAdvice))
-    && !!optional(s.chats, (l) => listOf(l, 50, isChat)) && !!optional(s.commands, (l) => listOf(l, 30, validCommand)) && !!optional(s.answerer, isAnswerer);
+    && !!optional(s.chats, (l) => listOf(l, 50, isChat)) && !!optional(s.commands, (l) => listOf(l, 30, validCommand)) && !!optional(s.answerer, isAnswerer) && trim(s);
 }
 
 let ws: WebSocket | null = null;
@@ -332,6 +362,7 @@ function apply(s: State) {
   agent.chats = (s.chats ?? []).filter((chat) => chatEnd(chat) > now);
   agent.advice = (s.advice ?? []).filter((entry) => entry.expires > now);
   agent.answerer = s.answerer ?? null;
+  if (agent.run && !agent.answerer?.answering.includes(agent.run.markId)) agent.run = null;
   agent.commands = (s.commands ?? []).filter((c) => c.created + DAY_MS > now);
   if (mentoring.notifications) for (const entry of agent.advice) {
     if (!previous.has(entry.id) && entry.created > now - 30_000 && (!entry.coin || entry.coin === market.coin)) toast.info(`Mentor · ${entry.advice}`);
@@ -349,7 +380,7 @@ function stopLive() {
   attempt++;
   clearTimeout(retry);
   const s = ws;
-  ws = null;
+  ws = agent.run = null;
   s?.close();
 }
 
@@ -364,6 +395,7 @@ function signedOut(error = '') {
 function onMessage(data: unknown) {
   try {
     const m = JSON.parse(String(data));
+    if (m?.type === 'run') return void (agent.run = isRun(m.run) && brief(m.run.markId) && optional(m.run.state, brief) ? m.run : null);
     if (m?.type !== 'state') return;
     if (!isState(m.state)) {
       agent.error = BAD_FRAME;
@@ -378,7 +410,7 @@ function onMessage(data: unknown) {
 
 function dropped(s: WebSocket) {
   if (ws !== s || !agent.address) return;
-  ws = null;
+  ws = agent.run = null;
   verified = false;
   agent.status = 'offline';
   scheduleRetry();
@@ -481,6 +513,10 @@ export function startAgent(): () => void {
   const stopSharing = $effect.root(() => {
     $effect(() => { void shareContext(); });
     $effect(() => {
+      const account = viewAddress();
+      if (account && Object.values(load<Record<string, Asked>>(ASKED, {})).some((q) => q?.account !== account)) save(ASKED, {});
+    });
+    $effect(() => {
       const address = agent.address;
       if (address) return untrack(() => watchConnection(address));
       untrack(() => Object.assign(connection, { sessions: [], calls: [], hubPid: null, error: '' }));
@@ -557,6 +593,7 @@ export function setAdviceNotifications(enabled: boolean) {
 /** Redeems a code (or the whole link) from pair_browser for a token this browser keeps; the companion binds it to this page's origin. */
 export async function pair(input: string): Promise<void> {
   const code = input.trim().split(PAIR_LINK).pop()!;
+  companion.why = '';
   if (!PAIR_CODE.test(code)) return void (agent.error = 'Paste the pairing code or link from your AI (pair_browser).');
   if (handheld.current) return void (agent.error = DESKTOP_ONLY);
   stopLive();
@@ -603,17 +640,26 @@ function keepChat(markId: string, chat: AnnotationChat) {
   if (!live || live.updated < chat.updated || (live.updated === chat.updated && live.messages.length <= chat.messages.length)) agent.chats = [chat, ...agent.chats.filter((c) => c.mark.id !== markId)].slice(0, 50);
 }
 
+type Asked = { account: string; at: number };
+const ASKED = 'trade-ui:ai-asked';
+/** The account a question was about, for the levels a getliq without choices draws in answer. Viewing another account forgets them all, as the AI may then have read that one. */
+export const askedAbout = (markId: string) => load<Record<string, Asked>>(ASKED, {})[markId];
+function noteAsked(markId: string, account: string | null | undefined, at: number) {
+  if (mentoring.shareChart && account && account === viewAddress()) note(ASKED, markId, { account, at }, 50);
+}
+
 export async function askAnnotation(markId: string, message: string, attachments?: string[]) {
-  const address = agent.address;
+  const address = agent.address, account = viewAddress(), at = Date.now();
   const chat = await call<AnnotationChat>('annotation-chat', post({ markId, message, ...attached(attachments) }));
   if (agent.address !== address) throw new Error('AI workspace changed; reconnect before sending another question');
   if (!isState({ suggestions: [], marks: [], chats: [chat] })) throw new Error('Invalid annotation chat response');
+  noteAsked(markId, account, at);
   keepChat(markId, chat);
 }
 
 /** Saves a point or zone picked on the chart with its first question and what the chart drew inside it; the local AI answers it as an annotation thread. */
 export async function askSelection(selection: Selection, message: string, context?: SelectionContext, attachments?: string[]): Promise<Mark> {
-  const address = agent.address;
+  const address = agent.address, account = viewAddress(), at = Date.now();
   const mine = agent.marks.filter((m) => m.coin === selection.coin && m.author === 'user');
   // The companion refuses one more, and the chart does not draw the panel's questions, so the oldest of those makes room.
   const oldest = mine.length >= USER_MARKS_PER_COIN && mine.filter(fromPanel).sort((x, y) => x.expires - y.expires)[0];
@@ -621,6 +667,7 @@ export async function askSelection(selection: Selection, message: string, contex
   const { mark, chat } = await call<{ mark: Mark; chat: AnnotationChat }>('marks', post({ ...selection, message, ...(context ? { context } : {}), ...attached(attachments) }));
   if (agent.address !== address) throw new Error('AI workspace changed; reconnect before sending another question');
   if (!isState({ suggestions: [], marks: [mark], chats: [chat] })) throw new Error('Invalid annotation response');
+  noteAsked(mark.id, account, at);
   agent.marks = [mark, ...agent.marks.filter((m) => m.id !== mark.id)];
   keepChat(mark.id, chat);
   return mark;
@@ -661,6 +708,15 @@ export async function stopAnswers() {
 /** /compact and /clear take their turn behind the questions already waiting; the result arrives as a note in the answerer's state. */
 export const sessionCommand = (command: 'compact' | 'clear') => call('answerer', post({ command }));
 export const setAutoCompact = (auto: AutoCompact | number) => call('answerer', post({ auto }));
+
+/** The only models and efforts a page may ask for; typed from getliq's own lists, so neither can miss one. */
+export const MODEL_NAMES: Record<(typeof MODELS)[number], string> = { default: 'Default', haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable' };
+export const EFFORT_NAMES: Record<(typeof EFFORTS)[number], string> = { default: 'Default', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'xHigh' };
+const tuned = (failed: string) => (body: { model: keyof typeof MODEL_NAMES } | { effort: keyof typeof EFFORT_NAMES } | { stop: string } | { retry: string }) =>
+  call('answerer', post(body)).then(() => true, (e: Error) => (toast.error(`${failed}: ${e.message}`), false));
+export const setAnswer = tuned('Not changed');
+export const stopAnswer = (markId: string) => tuned('Not stopped')({ stop: markId });
+export const retryAnswer = (markId: string) => tuned('Not asked again')({ retry: markId });
 
 export async function deleteMark(id: string) {
   await call('marks/' + encodeURIComponent(id), { method: 'DELETE' });

@@ -32,7 +32,7 @@ Steps
 5. Call client_session with {"client":"${SESSION_CLIENT[client]}","status":"active"}. Call chart_context; if it reports unavailable, tell me I can turn on "Share chart context" in Co-pilot (optional).
 6. Read getliq://guide/mentor and confirm the connection is ready. Do not ask for repository paths or start a lesson during setup.
 
-Answers on screen stay off: to have Claude Code answer questions typed on the chart, I run the setup command with --answer myself. Never pass --answer.
+Answers on screen stay as I set them: to have Claude Code answer questions typed on the chart, I run the setup command with --answer myself. Never pass --answer.
 
 Rules: never place orders, change positions, ask for wallet signatures or secrets, or set up recurring tasks. If a step fails, stop and report the exact error.`;
 }

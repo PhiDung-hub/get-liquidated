@@ -7,8 +7,6 @@
   const PROMPT = 'Continue trading mentorship in this getliq workspace. Read setup and mentor resources, then chart_context and mentor_progress. Report this actual local client/session with client_session if its resumable ID is known; do not invent an ID or local port. Publish one bounded lesson with record_observation(kind=advice), including evidence, uncertainty, invalidation and one practice step. Use mark for relevant chart annotations and reply_annotation for chart questions. No orders, execution hotkeys or recurring tasks. Report idle when this turn ends. Keep transcripts, secrets and private reasoning out of session metadata and progress.';
   const sessions = $derived(connection.sessions);
   const terminal = $derived(terminalSessions());
-  const model = $derived(agent.answerer?.session?.model);
-  let choice = $state('sonnet');
   function useSession(session: ClientSession) {
     choosePromptDestination(`${session.client}:${session.sessionId}`);
     ui.overlay = null;
@@ -34,19 +32,6 @@
       <p data-testid="ai-endpoint">Companion <code>{AGENT}</code> (loopback only) · MCP over stdio · data <code>~/.getliq/getliq.db</code></p>
     </details>
   </section>
-  {#if model !== undefined}
-    <section class="card">
-      <h4>Automatic chart answers</h4>
-      <p data-testid="ai-answerer-model">Claude Code · {model ?? 'Default model'}</p>
-      <div class="model">
-        <label>Next model <select class="ui-field" data-testid="ai-model-choice" bind:value={choice}>
-          <option value="default">Reset override</option><option value="haiku">Haiku</option><option value="sonnet">Sonnet</option><option value="opus">Opus</option>
-        </select></label>
-        <button data-testid="ai-copy-model" onclick={() => copy('model', 'node "$HOME/.getliq/bin/getliq.mjs" model ' + choice)}>{copied === 'model' ? 'Copied' : 'Copy model command'}</button>
-      </div>
-      <p class="dim">Run the command in your local terminal. It applies to the next automatic answer. Terminal sessions use their own model settings.</p>
-    </section>
-  {/if}
   <section class="card">
     <h4>Client sessions</h4>
     {#each sessions as session (session.client + ':' + (session.sessionId ?? ''))}
@@ -96,7 +81,6 @@
   code, pre { font-family: var(--mono); font-size: max(8px, .917em); }
   pre { white-space: pre-wrap; max-height: 200px; overflow: auto; }
   button { align-self: flex-start; }
-  .model, .model label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   summary { cursor: pointer; color: var(--bright); }
   ol { padding-left: 18px; max-height: 240px; overflow-y: auto; }
   li { margin-top: 6px; }

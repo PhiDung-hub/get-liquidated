@@ -3,6 +3,7 @@
   import type { Bar, Interval } from '$lib/market/candles';
   import StrategyMetrics from './StrategyMetrics.svelte';
   import { agent, annotationChat } from '$lib/agent/agent.svelte';
+  import { armed } from '$lib/agent/choices.svelte';
   import { market } from '$lib/market/market.svelte';
   import { meta, nameOf } from '$lib/market/meta.svelte';
   import { ui } from '$lib/ui/state.svelte';
@@ -27,7 +28,7 @@
   const mode = showCoach;
   onMount(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || ui.overlay || annotationChat.markId || annotationChat.pending || menus.open) return;
+      if (e.key !== 'Escape' || ui.overlay || annotationChat.markId || annotationChat.pending || menus.open || armed.key) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       coach.open = false;

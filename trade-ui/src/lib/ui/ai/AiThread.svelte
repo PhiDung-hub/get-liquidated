@@ -2,25 +2,29 @@
   type Pending = { key: number; name: string; image: boolean; size: number; thumb?: string; id?: string; error?: string };
   const composer = $state({ draft: '', target: '', files: [] as Pending[], help: [] as number[] });
   const COMMANDS = [
-    { name: 'compact', description: 'summarises this conversation to free context' },
-    { name: 'clear', description: 'starts a new one' },
-    { name: 'help', description: 'shows this' }
+    { name: 'compact', description: 'summarise this chat' },
+    { name: 'clear', description: 'start a new one' },
+    { name: 'help', description: 'show this' }
   ] as const;
   type Slash = (typeof COMMANDS)[number];
-  const HELP = `${COMMANDS.map((c) => `/${c.name} ${c.description}`).join(' · ')}. Auto-compact is in ⚙.`;
+  const HELP = COMMANDS.map((c) => `/${c.name} ${c.description}`).join(' · ');
   let attachSeq = 0;
   export const choosePromptDestination = (target: string) => (composer.target = target);
   export const onDock = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files') && !!(e.target as Element | null)?.closest?.('.copilot');
 </script>
 
 <script lang="ts">
-  import { agent, annotationChat, askBlocked, askNow, ATTACH_NEEDS, companion, connection, copyRequest, sendTerminal, SESSION_NEEDS, sessionCommand, terminalSessions, uploadAttachment, WAKE, type Advice, type Attachment, type Mark, type Suggestion } from '$lib/agent/agent.svelte';
+  import { agent, annotationChat, askBlocked, askNow, ATTACH_NEEDS, companion, connection, sendTerminal, SESSION_NEEDS, sessionCommand, terminalSessions, uploadAttachment, WAKE, type Advice, type Attachment, type Mark, type Suggestion } from '$lib/agent/agent.svelte';
+  import { levels as kept, newestOf, noteLevels, offered } from '$lib/agent/choices.svelte';
   import { market } from '$lib/market/market.svelte';
   import { meta, nameOf } from '$lib/market/meta.svelte';
   import { isTouch } from '$lib/ui/touch';
   import { fmtPx } from '$lib/util/format';
-  import AiMessage, { detail, levelsIn, refers } from './AiMessage.svelte';
+  import AiMessage, { detail, follower, levelsIn, refers } from './AiMessage.svelte';
+  import Choices from './Choices.svelte';
+  import ModelMenu from './ModelMenu.svelte';
   import SuggestionCard from './SuggestionCard.svelte';
+  import Working from './Working.svelte';
 
   type Message = (typeof agent.chats)[number]['messages'][number];
   type Command = (typeof agent.commands)[number];
@@ -30,36 +34,52 @@
     | { kind: 'advice'; key: string; at: number; entry: Advice }
     | { kind: 'ticket'; key: string; at: number; s: Suggestion }
     | { kind: 'mark'; key: string; at: number; mark: Mark }
-    | { kind: 'system'; key: string; at: number; text: string };
+    | { kind: 'system'; key: string; at: number; text: string; title?: string };
 
   const OPEN = ['sending', 'sent', 'received'];
-  const statuses = { sending: 'Sending to terminal', sent: 'Sent to terminal · awaiting AI', received: 'Read by AI · awaiting reply', replied: 'Replied', failed: 'Delivery unconfirmed' };
-  /** getliq names only the sizes of a summary; this says what happened to the conversation. */
+  const TONE = { support: 'var(--buy-text)', resistance: 'var(--warn-text)', invalidation: 'var(--sell-text)', neutral: null };
+  const statuses = { sending: 'Sending to terminal', sent: 'Sent to terminal', received: 'Read by AI', replied: 'Replied', failed: 'Delivery unconfirmed' };
+  /** What happened to the conversation, in a few words; getliq's own sentence is the tooltip. */
   function noteText({ kind, text }: { kind: string; text: string }) {
     const sizes = /\S+ → \S+ tokens/.exec(text)?.[0];
-    if (!sizes) return text;
-    return `${kind === 'auto' ? 'Auto-compact: this conversation got long, so it was summarised' : 'Conversation summarised'} (${sizes}). Your AI keeps the main points.`;
+    if (sizes) return `${kind === 'auto' ? 'Long chat summarised' : 'Summarised'} · ${sizes}`;
+    return ['clear', 'restart'].includes(kind) ? 'New conversation' : kind === 'effort' ? 'Effort not supported · run claude update' : text;
   }
   const finite = (t: unknown) => (Number.isFinite(t) ? (t as number) : 0);
   const price = (mark: Mark, px: number) => fmtPx(px, meta.byName.get(mark.coin)?.szDecimals, meta.byName.get(mark.coin)?.spot);
 
-  const rows = $derived<Row[]>([
+  const all = $derived<Row[]>([
     ...agent.chats.filter((c) => c.mark.coin === market.coin).flatMap((c) => c.messages.map((message): Row => ({ kind: 'chat', key: `c:${c.mark.id}:${message.id}`, at: message.created, mark: c.mark, message }))),
     ...agent.commands.filter((c) => !c.message.startsWith(WAKE)).map((command): Row => ({ kind: 'command', key: `t:${command.id}`, at: command.created, command })),
     ...agent.advice.filter((entry) => !entry.coin || entry.coin === market.coin).map((entry): Row => ({ kind: 'advice', key: `a:${entry.id}`, at: entry.created, entry })),
     ...agent.suggestions.map((s): Row => ({ kind: 'ticket', key: `s:${s.id}`, at: s.created, s })),
-    ...agent.marks.filter((mark) => mark.coin === market.coin && mark.author !== 'user').map((mark): Row => ({ kind: 'mark', key: `m:${mark.id}`, at: finite(mark.created), mark })),
-    ...(agent.answerer?.session?.notes ?? []).map((note): Row => ({ kind: 'system', key: `n:${note.id}`, at: note.at, text: noteText(note) })),
+    ...agent.marks.filter((mark) => mark.coin === market.coin && mark.author !== 'user' && !offered(mark)).map((mark): Row => ({ kind: 'mark', key: `m:${mark.id}`, at: finite(mark.created), mark })),
+    ...(agent.answerer?.session?.notes ?? []).map((note): Row => ({ kind: 'system', key: `n:${note.id}`, at: note.at, text: noteText(note), title: note.text })),
     ...composer.help.map((at, i): Row => ({ kind: 'system', key: `h:${i}`, at, text: HELP }))
   ].sort((a, b) => a.at - b.at));
-  const chatRows = $derived(rows.filter((row): row is ChatRow => row.kind === 'chat'));
-  const anchors = $derived(new Set(chatRows.filter((row, i) => row.mark.id !== chatRows[i - 1]?.mark.id).map((row) => row.key)));
+  const DREW_MS = 10_000;
+  /** One turn is one block: the question, its answer, then what the AI drew or advised meanwhile; a note about the conversation goes above it. */
+  const rows = $derived.by(() => {
+    const chats = all.filter((row): row is ChatRow => row.kind === 'chat');
+    const turns = chats.filter((row) => row.message.role === 'user').map((q) => ({ q, answers: chats.filter((r) => r.message.replyTo === q.message.id) }));
+    const open = (q: ChatRow) => !!agent.answerer?.answering.includes(q.mark.id);
+    const place = (row: Row): [turn: number, rank: number] => {
+      const mine = turns.findIndex(({ q, answers }) => row === q || (row.kind === 'chat' && answers.includes(row)));
+      if (mine >= 0) return [turns[mine].q.at, row === turns[mine].q ? 1 : 2];
+      const during = row.kind === 'chat' || row.kind === 'command' ? undefined : turns.find(({ q, answers }) => row.at >= q.at && (answers.length ? row.at <= answers.at(-1)!.at + (row.kind === 'system' ? 0 : DREW_MS) : row.kind !== 'system' || open(q)));
+      return during ? [during.q.at, row.kind === 'system' ? 0 : 3] : [row.at, 1];
+    };
+    return all.map((row) => ({ row, at: place(row) })).sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1]).map(({ row }) => row);
+  });
+  const questions = $derived(rows.filter((row): row is ChatRow => row.kind === 'chat' && row.message.role === 'user'));
+  const anchors = $derived(new Set(questions.filter((row, i) => row.mark.id !== questions[i - 1]?.mark.id).map((row) => row.key)));
+  /** Questions still without an answer: the last one, and any getliq has queued. */
+  const pending = $derived(new Set(questions.filter((q, i) => !agent.chats.some((c) => c.messages.some((m) => m.replyTo === q.message.id))
+    && (i === questions.length - 1 || (!!agent.answerer?.answering.includes(q.mark.id) && !questions.slice(i + 1).some((later) => later.mark.id === q.mark.id)))).map((row) => row.key)));
   const sent = $derived(rows.flatMap((row) => (row.kind === 'command' ? [row.command.message] : row.kind === 'chat' && row.message.role === 'user' ? [row.message.text] : [])));
-  function anchor(mark: Mark) {
-    if (mark.author !== 'user' || mark.a === null) return mark.type;
-    if (mark.type === 'zone' && mark.b !== null) return `your zone ${price(mark, mark.a)} – ${price(mark, mark.b)}`;
-    return `your point ${price(mark, mark.a)}${mark.interval ? ` · ${mark.interval}` : ''}`;
-  }
+  const span = (mark: Mark) => (mark.a === null ? '' : mark.b === null ? price(mark, mark.a) : `${price(mark, mark.a)}–${price(mark, mark.b)}`);
+  const anchor = (mark: Mark) => (mark.author !== 'user' ? mark.label : `${span(mark)}${mark.interval ? ` · ${mark.interval}` : ''}`);
+  $effect(() => noteLevels());
 
   const MAX_FILES = 4, EDGE = 1568, TEXT_CAP = 32_768, IMAGE_CAP = 2_097_152;
   const kib = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} KiB`;
@@ -134,33 +154,18 @@
   const failed = $derived(composer.files.some((f) => f.error));
 
   let now = $state(Date.now());
-  const pending = $derived.by(() => {
-    const last = chatRows.findLast((row) => row.message.role === 'user');
-    return last && !chatRows.some((row) => row.message.replyTo === last.message.id) ? last : undefined;
-  });
-  const woken = $derived(pending && agent.commands.find((c) => c.message.startsWith(WAKE) && c.message.includes(`markId ${pending.mark.id} `) && OPEN.includes(c.status) && c.created >= pending.at && connection.now - c.created < 180_000));
-  const answering = $derived(!!pending && !!agent.answerer?.answering.includes(pending.mark.id));
   const compacting = $derived(agent.answerer?.answering[0] === '/compact');
-  // Every question getliq will answer is in answering; the reply to a new one can arrive just before the state that lists it.
-  const unanswered = $derived(!!pending && !answering && now - pending.at > 5000);
-  const status = $derived(answering ? 'Claude Code is answering…' : agent.answerer ? (unanswered ? 'Not answered. Ask again to retry.' : 'Waiting for Claude Code to answer.') : woken ? `Sent to ${woken.client} · ${woken.sessionId}. Its reply appears here.` : 'Waiting for your local AI client to read and reply.');
   $effect(() => {
-    const t = setInterval(() => (now = Date.now()), pending && !unanswered ? 1000 : 15_000);
+    const t = setInterval(() => (now = Date.now()), 15_000);
     return () => clearInterval(t);
   });
-  let copied = $state('');
-  async function copy(mark: Mark) {
-    try {
-      await navigator.clipboard.writeText(copyRequest(mark));
-      copied = mark.id;
-    } catch { error = `Clipboard unavailable. Ask your connected client to read annotation_chat for this annotation: ${mark.id}`; }
-  }
 
   let log = $state<HTMLOListElement>();
-  let stuck = true;
+  const follow = follower();
   $effect(() => {
-    void [rows, pending, status, compacting];
-    if (log && stuck) log.scrollTop = log.scrollHeight;
+    void [pending, compacting, agent.run, agent.answerer];
+    const last = rows.findLast((row) => row.kind === 'chat' || row.kind === 'command');
+    if (log) follow.follow(log, last?.kind === 'chat' && last.message.role === 'assistant' ? last.key : '');
   });
 
   const sessions = $derived(terminalSessions());
@@ -212,7 +217,7 @@
       } else await askNow(message, ids);
       composer.files = composer.files.filter((f) => !f.id || !ids.includes(f.id));
       if (composer.draft.trim() === message) [composer.draft, browsing, dismissed] = ['', -1, undefined];
-      stuck = true;
+      follow.stick();
     } catch (e) { error = (e as Error).message; }
     finally { sending = false; }
   }
@@ -249,10 +254,9 @@
   $effect(() => {
     void composer.draft;
     if (!box) return;
-    const pin = stuck;
-    box.style.height = 'auto';
-    box.style.height = `${box.scrollHeight + 2}px`;
-    if (pin && log) log.scrollTop = log.scrollHeight;
+    Object.assign(box.style, { height: 'auto', minHeight: '0' });
+    Object.assign(box.style, { height: `${box.scrollHeight + 2}px`, minHeight: '' });
+    if (log) follow.end(log);
   });
 </script>
 
@@ -262,8 +266,11 @@
 
 {#snippet chatRow(row: ChatRow)}
   <li>
-    {#if anchors.has(row.key)}<button class="link" data-testid="ai-thread-anchor" title="Open this thread on the chart" onclick={() => (annotationChat.markId = row.mark.id)}>{anchor(row.mark)}</button>{/if}
-    <AiMessage at={row.at} ai={row.message.role !== 'user'} text={row.message.text} reasoning={row.message.reasoning}>{@render files(row.message.attachments)}</AiMessage>
+    <AiMessage at={row.at} ai={row.message.role !== 'user'} text={row.message.text} message={row.message} coin={row.mark.coin}>
+      {#snippet end()}{#if anchors.has(row.key)}<button class="link anchor" data-testid="ai-thread-anchor" title="Open this thread on the chart" onclick={() => (annotationChat.markId = row.mark.id)}>{anchor(row.mark)}</button>{/if}{/snippet}
+      {@render files(row.message.attachments)}
+    </AiMessage>
+    {#if pending.has(row.key)}<Working mark={row.mark} at={row.at} />{/if}
   </li>
 {/snippet}
 
@@ -271,42 +278,40 @@
   <li data-testid="ai-terminal-command">
     <AiMessage at={command.created} kind="term" text={command.message}>
       {@render files(command.attachments)}
-      <small role="status" title={`${command.client} · ${command.sessionId}`}>{statuses[command.status]}</small>
+      {#if !command.reply}<small role="status" title={`${command.client} · ${command.sessionId}`}>{statuses[command.status]}</small>{/if}
       {#if command.error}<p class="err">{command.error}</p>{/if}
     </AiMessage>
     {#if command.reply}<AiMessage at={command.updated} ai kind="term" text={command.reply} testid="ai-terminal-reply" />{/if}
   </li>
 {/snippet}
 
-<ol class="thread" data-testid="ai-thread" role="log" aria-live="polite" aria-label="Co-pilot conversation" bind:this={log} onscroll={() => (stuck = !!log && log.scrollHeight - log.scrollTop - log.clientHeight < 40)}>
+<ol class="thread" data-testid="ai-thread" role="log" aria-live="polite" aria-label="Co-pilot conversation" bind:this={log} onscroll={() => log && follow.scrolled(log)}>
   {#each rows as row (row.key)}
     {#if row.kind === 'chat'}{@render chatRow(row)}
     {:else if row.kind === 'command'}{@render commandRow(row.command)}
-    {:else if row.kind === 'system'}<li><AiMessage at={row.at} system text={row.text} /></li>
+    {:else if row.kind === 'system'}<li><AiMessage at={row.at} system text={row.text} title={row.title} /></li>
     {:else if row.kind === 'ticket'}<li><AiMessage at={row.at} kind="ticket"><SuggestionCard s={row.s} {now} flat /></AiMessage></li>
     {:else if row.kind === 'mark'}
       {@const levels = [row.mark.a, row.mark.b]}
-      <li><AiMessage at={row.at} kind="mark"><button class="link mark" class:hit={refers(levels)} data-testid="ai-discuss-mark" title="Open this mark's thread on the chart" onclick={() => (annotationChat.markId = row.mark.id)} {@attach detail(() => levels)}><small>{row.mark.type}{row.mark.a !== null ? ` ${price(row.mark, row.mark.a)}` : ''}{row.mark.b !== null ? ` – ${price(row.mark, row.mark.b)}` : ''}</small> {row.mark.label}</button></AiMessage></li>
+      {@const exit = kept.list[row.mark.id]}
+      <li style:--mark={TONE[row.mark.tone ?? 'neutral']}><AiMessage at={row.at} kind="mark">
+        <button class="link mark" class:hit={refers(levels)} data-testid="ai-discuss-mark" title="Open this mark's thread on the chart" onclick={() => (annotationChat.markId = row.mark.id)} {@attach detail(() => levels)}>{row.mark.label}{#if !row.mark.label.includes(span(row.mark))}{' '}<span class="dim">{span(row.mark)}</span>{/if}</button>
+        {#if exit}<Choices id={row.mark.id} coin={row.mark.coin} at={row.at} seen={exit} choices={[{ kind: 'exits', sl: exit.sl, tp: exit.tp }]} newest={exit.turn >= newestOf(row.mark.coin)} />{/if}
+      </AiMessage></li>
     {:else}
       {@const levels = levelsIn(row.entry.advice, row.entry.evidence)}
-      <li><AiMessage at={row.at} kind="advice">
+      <li><AiMessage at={row.at} kind="advice" why={`${row.entry.evidence}\nPractice: ${row.entry.nextStep}`}>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div class="advice" class:hit={refers(levels)} data-testid="ai-advice" role="group" tabindex="0" aria-label={`Advice: ${row.entry.skill}`} {@attach detail(() => levels)}>
           <strong>{row.entry.skill}</strong>{#if row.entry.stage}<small> · {row.entry.stage.replaceAll('-', ' ')}</small>{/if}
           <p>{row.entry.advice}</p>
-          <p class="dim">Practice: {row.entry.nextStep}</p>
-          <p class="ai-why" title="Evidence and a reasoning summary the AI chose to publish, not its private reasoning">{row.entry.evidence}</p>
         </div>
       </AiMessage></li>
     {/if}
   {/each}
+  {#if compacting && !pending.size}<li><Working /></li>
+  {:else if agent.answerer?.error && !pending.size}<li><p class="err" data-testid="ai-answerer-error">{agent.answerer.error}</p></li>{/if}
 </ol>
-{#if compacting}<p class="dim" data-testid="ai-waiting" role="status">Compacting the conversation…</p>
-{:else if pending}
-  <p class="dim" data-testid="ai-waiting" role="status">{status}{#if answering}<span aria-hidden="true"> {Math.max(0, Math.round((now - pending.at) / 1000))}s</span>{/if}
-    {#if !agent.answerer && !woken}<button class="link" data-testid="ai-copy-request" onclick={() => copy(pending.mark)}>{copied === pending.mark.id ? 'Copied — paste into your AI client' : 'Copy request for Codex / Claude'}</button>{/if}
-  </p>
-{/if}
 <form data-testid="ai-composer" onsubmit={(e) => (e.preventDefault(), void send())}>
   {#if composer.files.length}
     <ul class="files" data-testid="ai-attachments" aria-label="Attachments">
@@ -335,6 +340,7 @@
   <div class="bar">
   <input type="file" multiple hidden accept="image/*,text/*,.md,.csv,.json,.log" data-testid="ai-attach-file" bind:this={picker} onchange={picked} />
   <button type="button" class="icon" data-testid="ai-attach" aria-label="Attach" disabled={!companion.attach || !!blocked || composer.files.length >= MAX_FILES} title={companion.attach ? `Attach up to ${MAX_FILES} images or text files (text at most 32 KiB), or paste or drop them here. Images are resized to ${EDGE}px and stripped of metadata; files stay on this computer.` : ATTACH_NEEDS} onclick={() => picker?.click()}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13 7.5 8 12.5a3 3 0 0 1-4.2-4.2l5.4-5.4a2 2 0 0 1 2.8 2.8L6.7 11a1 1 0 0 1-1.4-1.4L10 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+  {#if !composer.target}<ModelMenu />{/if}
   {#if sessions.length || composer.target}
     <select data-testid="ai-terminal-session" aria-label="Send to" bind:value={composer.target} disabled={sending} title="A session takes the prompt through getliq and Agent OS with that session’s permissions; check the local terminal for approvals. Prompts and replies are kept on this computer for 24 hours. Never include secrets.">
       <option value="">Chart · {nameOf(market.coin)}</option>
@@ -349,36 +355,39 @@
   <div class="foot">
   {#if error}<p class="err" role="status" data-testid="ai-ask-error">{error}</p>
   {:else if blocked && agent.status === 'live'}<p class="warn" data-testid="ai-client">{blocked}</p>
-  {:else if gone}<p class="warn">That session is gone. Pick where to send this.</p>
-  {:else if composer.draft.length > cap}<p class="warn">{composer.draft.length} / {cap} characters. Shorten it to send.</p>
-  {:else if failed}<p class="warn">Remove the attachment that failed, then send.</p>
+  {:else if gone}<p class="warn">That session is gone. Pick another.</p>
+  {:else if composer.draft.length > cap}<p class="warn">{composer.draft.length} / {cap} characters. Shorten it.</p>
+  {:else if failed}<p class="warn">Remove the failed attachment, then send.</p>
   {:else if uploading}<p class="dim">Uploading…</p>
-  {:else if waiting}<p class="dim">Awaiting a reply. Check the local terminal for approvals.</p>{/if}
+  {:else if waiting}<p class="dim" title="Check the local terminal for approvals.">Awaiting a reply.</p>{/if}
   </div>
 </form>
 
 <style>
-  .thread { flex: 1; min-height: 4lh; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; margin: 0 -8px; padding: 0 8px; list-style: none; }
+  .thread:not(:has(li)) { flex-basis: 4lh; }
   li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
-  li > :global(*) { max-width: 100%; }
   p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   small { color: var(--dim); font-family: var(--mono); font-size: max(8px, calc(var(--fs) * 0.917)); overflow-wrap: anywhere; }
   .link { color: var(--accent); }
   .mark { color: var(--text); }
   .mark:hover { color: var(--bright); }
-  .mark small { margin-right: 0.5ch; }
   .mark.hit, .advice.hit strong { color: var(--accent); }
   .advice { align-self: stretch; overflow-wrap: anywhere; }
   .advice strong { color: var(--bright); font-weight: 600; }
   .link { padding: 0; background: none; text-align: left; }
+  .anchor { max-width: 24ch; margin-left: 0.5ch; overflow: hidden; color: inherit; font-size: inherit; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
+  .anchor:hover { color: var(--bright); }
   form { position: sticky; bottom: -10px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-bottom: 10px; margin-bottom: -10px; background: var(--panel); }
+  /* Over the panel's ✕ when a short panel makes it reach that high. */
+  form:has(:global(.ui-menu)) { z-index: 2; }
   .files { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0; padding: 0; list-style: none; color: var(--dim); font-family: var(--mono); font-size: max(8px, calc(var(--fs) * 0.917)); }
   .files li { flex-direction: row; align-items: center; gap: 6px; }
   .files span { min-width: 0; overflow-wrap: anywhere; }
   .files img { flex: none; width: 20px; height: 20px; object-fit: cover; border-radius: var(--radius); }
   .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .foot p { flex: 1 1 12ch; min-width: 0; }
-  .box { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+  .box { position: relative; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
   .box:focus-within { border-color: var(--dim); }
   .bar { display: flex; align-items: center; gap: 8px; padding: 2px 4px 4px; }
   .icon, .send { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; background: none; color: var(--dim); border-radius: var(--radius); }
@@ -396,8 +405,8 @@
   .ghost { position: absolute; inset: 0; padding: 4px 6px; overflow: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; }
   .ghost span { visibility: hidden; }
   .ghost i { font-style: normal; color: var(--faint); }
-  textarea { min-width: 0; box-sizing: border-box; resize: none; border: 0; background: none; outline: none; min-height: calc(2lh + 8px); max-height: min(8lh, 25vh); overflow-y: auto; }
+  textarea { min-width: 0; box-sizing: border-box; resize: none; border: 0; background: none; outline: none; min-height: clamp(1lh + 8px, min(var(--ch, 100vh), 100vh - 350px) - 240px, 2lh + 8px); max-height: min(8lh, 25vh); overflow-y: auto; }
   select { flex: 0 1 auto; min-width: 0; max-width: 70%; border: 0; background: none; color: var(--dim); padding: 0; }
-  .warn { color: var(--warn); }
-  .err { color: var(--sell); }
+  .warn { color: var(--warn-text); }
+  .err { color: var(--sell-text); }
 </style>

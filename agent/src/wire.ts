@@ -17,22 +17,40 @@ export type Mark = { id: string; coin: string; type: 'level' | 'zone' | 'bias'; 
 export type Attachment = { id: string; name: string; type: 'image/jpeg' | 'image/png' | 'text/plain'; size: number };
 export const ATTACHMENT_EXPIRED = 'attachment expired; attach again';
 const attachments = z.array(z.string().uuid()).min(1).max(4).optional();
-export type AnnotationChat = { mark: Mark; messages: { id: string; role: 'user' | 'assistant'; text: string; created: number; replyTo?: string; reasoning?: string; attachments?: Attachment[] }[]; updated: number };
+const num = z.number().finite();
+const px = num.positive();
+const ms = z.number().int().nonnegative();
+const side = z.enum(['buy', 'sell']);
+
+const pick = { recommended: z.literal(true).optional() };
+/** Something the trader could do now, as fields only: the page writes the words, and the trader confirms there. Always for the thread's coin. */
+export const choice = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('exits'), sl: px.optional(), tp: px.optional(), ...pick }).strict().describe('Stop and/or target of the open position'),
+  z.object({ kind: z.literal('close'), pct: z.number().int().min(1).max(100), px: px.optional(), ...pick }).strict().describe('Close part of the open position; without px at market'),
+  z.object({ kind: z.literal('order'), side, size: px.describe('In coins'), px: px.optional(), sl: px.optional(), tp: px.optional(), ...pick }).strict().describe('A new entry; without px at market'),
+  z.object({ kind: z.literal('cancel'), oids: z.array(z.number().int().positive()).min(1).max(50), ...pick }).strict().describe('Resting entry orders, by the ids account returned')
+]);
+export type Choice = z.infer<typeof choice>;
+/** What getliq itself saw in account when it accepted the choices: the signed position size and the price then. */
+export type Seen = { account: string; szi: number; px: number; at: number };
+/** One tool call of an answer. Never its result, the model's thinking, a full URL or the inputs of the user's own sources. */
+export type Step = { id: string; tool: string; coin?: string; interval?: string; n?: number; site?: string; at: number; ms?: number; ok?: boolean };
+export type Run = { at: number; ms?: number; model?: string; effort?: string; steps: Step[] };
+/** The socket's `run` message while a question is being answered; null when none is. */
+export type LiveRun = Run & { markId: string; state?: 'compacting' | 'busy' };
+export type AnnotationChat = { mark: Mark; messages: { id: string; role: 'user' | 'assistant'; text: string; created: number; replyTo?: string; reasoning?: string; attachments?: Attachment[]; choices?: Choice[]; seen?: Seen; run?: Run }[]; updated: number };
 
 const stage = z.enum(['unconscious-incompetence', 'conscious-incompetence', 'conscious-competence', 'unconscious-competence']);
 const annotationMessage = z.object({ markId: z.string().uuid(), message: z.string().trim().min(1).max(1000) }).strict();
 export const annotationQuestion = annotationMessage.extend({ attachments });
 export const annotationReply = annotationMessage.extend({
   questionId: z.string().uuid(),
-  reasoning: z.string().trim().min(1).max(600).optional().describe('A short reasoning summary you choose to publish beside the reply: evidence → inference → what would invalidate it. Shown to the user and stored with the reply; never private chain-of-thought or a transcript')
+  reasoning: z.string().trim().min(1).max(600).optional().describe('A short reasoning summary you choose to publish beside the reply: evidence → inference → what would invalidate it. Shown to the user and stored with the reply; never private chain-of-thought or a transcript'),
+  choices: z.array(choice).min(1).max(4).optional()
 });
 export type AnnotationQuestion = z.infer<typeof annotationQuestion>;
 export type AnnotationReply = z.infer<typeof annotationReply>;
 const HISTORY = 20 * 365 * 86_400_000;
-const num = z.number().finite();
-const px = num.positive();
-const ms = z.number().int().nonnegative();
-const side = z.enum(['buy', 'sell']);
 const text = (max: number) => z.string().max(max).regex(/^[^\u0000-\u001f]*$/);
 /** What the browser drew inside the user's point or zone, kept with the mark for the local AI. Untrusted: it is what the page saw, never proof, and it must hold no keys. */
 const selectionContext = z.object({
@@ -167,11 +185,17 @@ export const AUTO_MIN = 10_000;
 /** The largest window Claude Code accepts; it caps it at the model's own. */
 export const AUTO_MAX = 1_000_000;
 export const AUTO_DEFAULT = 300_000;
-/** All a browser may ask of the answerer: turn it off, queue a session command, or set the auto-compact size ('off' or tokens). Never on, and never tools, web, sources, model or prompt. */
+export const MODELS = ['default', 'haiku', 'sonnet', 'opus', 'fable'] as const;
+export const EFFORTS = ['default', 'low', 'medium', 'high', 'xhigh'] as const;
+/** All a browser may ask of the answerer: turn it off, manage its conversation, stop or retry one thread (a markId), and pick a model and effort from these fixed lists. Turning it on, tools, web, sources, budget, prompt and any other model stay in the terminal. */
 export const answererInput = z.union([
   z.object({ on: z.literal(false) }).strict(),
   z.object({ command: z.enum(['compact', 'clear']) }).strict(),
-  z.object({ auto: z.union([z.enum(AUTO_COMPACT), z.number().int().min(AUTO_MIN).max(AUTO_MAX)]) }).strict()
+  z.object({ auto: z.union([z.enum(AUTO_COMPACT), z.number().int().min(AUTO_MIN).max(AUTO_MAX)]) }).strict(),
+  z.object({ model: z.enum(MODELS) }).strict(),
+  z.object({ effort: z.enum(EFFORTS) }).strict(),
+  z.object({ stop: z.uuid() }).strict(),
+  z.object({ retry: z.uuid() }).strict()
 ]);
 
 const sourceTools = z.array(z.string().regex(/^(\*|[A-Za-z0-9_-]{1,64})$/)).min(1).max(32);

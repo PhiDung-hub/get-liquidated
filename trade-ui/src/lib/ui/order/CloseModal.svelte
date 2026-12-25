@@ -18,20 +18,20 @@
   import SizeSlider from './SizeSlider.svelte';
   import Menu, { menus } from './Menu.svelte';
 
-  const props: { coin: string; limit: boolean } = $props();
-  const { coin, limit } = untrack(() => ({ ...props }));
+  const props: { coin: string; limit: boolean; pct?: number; px?: number; sent?: () => void } = $props();
+  const { coin, limit, sent, ...given } = untrack(() => ({ ...props }));
   const t = asset(coin);
   const d = t.szDecimals;
   const p = $derived(positionOf(coin));
   const held = $derived(Math.abs(p?.szi ?? 0));
   const long = $derived((p?.szi ?? 0) > 0);
-  let sizeText = $state(String(roundSz(Math.abs(positionOf(coin)?.szi ?? 0), d)));
-  let pct = $state(100);
+  let pct = $state(given.pct ?? 100);
+  let sizeText = $state(untrack(() => String(roundSz((Math.abs(positionOf(coin)?.szi ?? 0) * pct) / 100, d))));
   /** The size came from a percent, so it follows the position; a typed size stays. */
   let byPct = true;
   const opened = untrack(() => long);
   const initialTop = untrack(() => coin === market.coin ? { bid: bbo.bid, ask: bbo.ask, at: bbo.seen } : { bid: 0, ask: 0, at: 0 });
-  let pxText = $state(limit && initialTop.bid > 0 && initialTop.ask > 0 ? String(roundPx((initialTop.bid + initialTop.ask) / 2, t, (positionOf(coin)?.szi ?? 0) < 0)) : '');
+  let pxText = $state(limit && given.px ? cutPx(String(given.px), t) : limit && initialTop.bid > 0 && initialTop.ask > 0 ? String(roundPx((initialTop.bid + initialTop.ask) / 2, t, (positionOf(coin)?.szi ?? 0) < 0)) : '');
   let tif = $state<Tif>('Gtc');
   const tifs = [
     { value: 'Gtc', label: 'GTC', testid: 'close-tif-gtc', description: 'Good till cancelled. Unfilled quantity stays open until filled or cancelled.' },
@@ -39,7 +39,7 @@
     { value: 'Ioc', label: 'IOC', testid: 'close-tif-ioc', description: 'Immediate or cancel. Cancels any quantity that cannot fill immediately.' }
   ];
   let top = $state(initialTop);
-  const sending = confirming(() => error, () => closePart(coin, sz, limit ? px : undefined, limit ? undefined : fresh(), undefined, tif), () => !held || long !== opened);
+  const sending = confirming(() => error, () => closePart(coin, sz, limit ? px : undefined, limit ? undefined : fresh(), undefined, tif).then((made) => made.some((e) => e.state === 'resting' || e.state === 'filled') && sent?.()), () => !held || long !== opened);
 
   // A close buys back a short: the mid rounds toward the close's own side, so it never crosses.
   const mid = () => roundPx((top.bid + top.ask) / 2, t, !long);

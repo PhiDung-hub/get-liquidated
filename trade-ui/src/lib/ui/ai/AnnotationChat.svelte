@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { agent, annotationChat, askAnnotation, askBlocked, askSelection, copyRequest, deleteMark, terminalSessions, wakeSession, type Mark, type Selection } from '$lib/agent/agent.svelte';
+  import { agent, annotationChat, askAnnotation, askBlocked, askSelection, deleteMark, terminalSessions, wakeSession, type Mark, type Selection } from '$lib/agent/agent.svelte';
   import { market } from '$lib/market/market.svelte';
   import { meta, nameOf } from '$lib/market/meta.svelte';
   import { fmtPx } from '$lib/util/format';
   import { isTouch } from '$lib/ui/touch';
   import { drawings } from '$lib/ui/chart/drawings.svelte';
-  import AiMessage, { detail, levelsIn, refers } from './AiMessage.svelte';
+  import AiMessage, { detail, follower, levelsIn, refers } from './AiMessage.svelte';
+  import Working from './Working.svelte';
   import { load, save } from '$lib/util/storage';
   import { included, type SelectionContext } from '$lib/ui/chart/selection';
 
@@ -36,22 +37,8 @@
   ]);
   const pending = $derived(thread?.messages.filter((message) => message.role === 'user' && !thread.messages.some((reply) => reply.replyTo === message.id)) ?? []);
   const PROMPTS = ['What does this show?', 'What would invalidate it?', 'Where is my risk here?'];
-  let now = $state(Date.now());
-  $effect(() => {
-    if (!pending.length) return;
-    now = Date.now();
-    const t = setInterval(() => (now = Date.now()), 1000);
-    return () => clearInterval(t);
-  });
-  const waited = $derived(pending.length ? Math.max(0, Math.round((now - pending[0].created) / 1000)) : 0);
-  /** The thread a running local session was asked to answer, so its question needs no copy and paste. */
-  let woke = $state('');
-  async function wake(id: string) {
-    if (woke === id) woke = '';
-    if (agent.answerer || !terminalSessions().length) return;
-    // A refused hand-off leaves the copy request below, which says how to ask the client by hand.
-    if (await wakeSession(id).catch(() => false)) woke = id;
-  }
+  /** Asks a running local session to answer; a refused hand-off leaves the copy request. */
+  const wake = (id: string) => void (!agent.answerer && terminalSessions().length && wakeSession(id).catch(() => false));
   let draft = $state('');
   const SIZE = 'trade-ui:chat-size';
   let size = $state(load(SIZE, { w: 0, h: 0 }));
@@ -72,10 +59,9 @@
   }
   let sending = $state(false);
   let error = $state('');
-  let copied = $state(false);
   let input = $state<HTMLTextAreaElement>();
   let log = $state<HTMLDivElement>();
-  let stuck = true;
+  const follow = follower();
   type Dictation = {
     lang: string; continuous: boolean; interimResults: boolean; maxAlternatives: number;
     onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
@@ -160,16 +146,17 @@
     const id = annotationChat.markId ?? (annotationChat.pending && 'pending');
     draft = '';
     error = '';
-    copied = false;
-    stuck = true;
+    follow.stick(true);
     // A phone keyboard would cover the chart and the selection the moment the panel opens.
     if (id && !isTouch()) void tick().then(() => input?.focus());
     return cancelVoice;
   });
   $effect(() => {
-    void [annotationChat.markId, pending.length];
-    const messages = thread?.messages.length;
-    if (log && stuck) log.scrollTop = messages ? log.scrollHeight : 0;
+    void [annotationChat.markId, pending.length, agent.run, agent.answerer];
+    const last = thread?.messages.at(-1);
+    if (!log) return;
+    if (last) follow.follow(log, last.role === 'assistant' ? last.id : '');
+    else log.scrollTop = 0;
   });
   $effect(() => { if (shown && active && !sending) return cancelVoice; });
   // Before the buttons go: a focused button that is disabled or removed leaves the next letter to the hotkeys.
@@ -188,8 +175,9 @@
     if (!isTouch()) input?.focus();
     const id = mark.id;
     const asked = annotationChat.markId ?? annotationChat.pending;
-    sending = stuck = true;
+    sending = true;
     error = '';
+    follow.stick();
     try {
       if (sel) {
         const created = await askSelection(sel, message, context);
@@ -199,7 +187,7 @@
       }
       await askAnnotation(id, message);
       void wake(id);
-      if (annotationChat.markId === id) { draft = ''; copied = false; }
+      if (annotationChat.markId === id) draft = '';
     } catch (e) {
       if ((annotationChat.markId ?? annotationChat.pending) === asked) error = (e as Error).message;
     } finally { sending = false; }
@@ -211,13 +199,6 @@
     try { await deleteMark(mark.id); }
     catch (e) { error = `Delete failed: ${(e as Error).message}`; }
     finally { deleting = false; }
-  }
-  async function copy() {
-    if (!mark) return;
-    try {
-      await navigator.clipboard.writeText(copyRequest(mark));
-      copied = true;
-    } catch { error = 'Clipboard unavailable. Ask your connected client to read annotation_chat for this annotation: ' + mark.id; }
   }
 </script>
 
@@ -231,11 +212,11 @@
     {#if mark.a !== null}<p class="prices" data-testid="annotation-prices">{px(mark.a)}{mark.b !== null ? ` – ${px(mark.b)}` : ''}</p>{/if}
     {#if when}<small class="dim" data-testid="annotation-when">{when}</small>{/if}
     {#if includes}<small class="dim" data-testid="annotation-included">Included: {includes}</small>{/if}
-    <div class="messages" bind:this={log} onscroll={() => (stuck = !!log && log.scrollHeight - log.scrollTop - log.clientHeight < 40)} aria-live="polite" role="log" aria-label="Annotation conversation">
+    <div class="messages" bind:this={log} onscroll={() => log && follow.scrolled(log)} aria-live="polite" role="log" aria-label="Annotation conversation">
       {#if mark.reason}
         {@const levels = own(mark.reason)}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <p class="ai-why" class:hit={refers(levels)} data-testid="annotation-reason" tabindex="0" title="A short summary the AI chose to publish, not its private reasoning" {@attach detail(() => levels)}>{mark.reason}</p>
+        <p class:hit={refers(levels)} data-testid="annotation-reason" tabindex="0" title="A short summary the AI chose to publish, not its private reasoning" {@attach detail(() => levels)}>{mark.reason}</p>
       {/if}
       {#if mark.notes}
         {@const levels = own(mark.notes)}
@@ -248,23 +229,18 @@
           {#each related as r (r.key)}
             <details class:hit={refers(r.levels)} data-kind={r.kind} {@attach detail(() => r.levels)}>
               <summary><span class="glyph" aria-hidden="true">{r.glyph}</span> <span class="head">{r.head}</span> {r.text}</summary>
-              <p class="ai-why">{r.why}</p>
+              <p>{r.why}</p>
             </details>
           {/each}
         </div>
       {/if}
       {#each thread?.messages ?? [] as message (message.id)}
-        <AiMessage at={message.created} ai={message.role === 'assistant'} text={message.text} reasoning={message.reasoning} />
-      {:else}<p class="dim">{sel ? 'Ask your local AI about this selection. Nothing is saved until you send.' : 'Ask about the reasoning, confirmation, or invalidation for this annotation.'}</p>{/each}
+        <AiMessage at={message.created} ai={message.role === 'assistant'} text={message.text} {message} coin={mark.coin} />
+      {:else}<p class="dim" title={sel ? 'Nothing is saved until you send.' : 'Its reasoning, confirmation or invalidation'}>Ask about this {sel ? 'selection' : 'mark'}.</p>{/each}
+      {#key pending.at(-1)?.id}{#if pending.length}<Working {mark} at={pending.at(-1)!.created} testid="annotation-waiting" />{/if}{/key}
     </div>
-    {#if pending.length}
-      {@const answering = !!agent.answerer?.answering.includes(mark?.id ?? '')}
-      {@const handed = !agent.answerer && woke === mark?.id}
-      <div class="waiting"><p class="dim" data-testid="annotation-waiting">{answering ? 'Claude Code is answering…' : agent.answerer ? (agent.answerer.error ?? (now - pending.at(-1)!.created > 5000 ? 'Not answered. Ask again to retry.' : 'Waiting for Claude Code to answer.')) : handed ? 'Sent to your running AI session. Its reply appears here.' : 'Waiting for your local AI client to read and reply.'}</p><small data-testid="annotation-elapsed">{waited}s</small></div>
-      {#if !answering && !handed}<button data-testid="annotation-copy" onclick={copy}>{copied ? 'Copied — paste into your AI client' : 'Copy request for Codex / Claude'}</button>{/if}
-    {/if}
     {#if blocked}<p class="dim" data-testid="annotation-blocked">{blocked}</p>{/if}
-    {#if !active}<p class="dim">Annotation expired or removed. Request a fresh annotation before asking more.</p>{/if}
+    {#if !active}<p class="dim" title="Annotation expired or removed. Request a fresh annotation before asking more.">Expired or removed.</p>{/if}
     <form onsubmit={(e) => { e.preventDefault(); void send(); }}>
       {#if active && !blocked && !thread?.messages.length}
         <div class="quick" data-testid="annotation-quick">{#each PROMPTS as q (q)}<button type="button" disabled={sending} onclick={() => send(q)}>{q}</button>{/each}</div>
@@ -277,8 +253,8 @@
         <button type="button" data-testid="annotation-voice" aria-label={listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={listening} aria-describedby={voiceSupported ? undefined : 'annotation-voice-help'} title={voiceSupported ? 'Starts only when you press it. Your browser may send audio to its speech service.' : undefined} disabled={!voiceSupported || !active || sending || (!listening && draft.length >= 1000)} onclick={voice}>{listening ? 'Stop' : 'Voice'}</button>
         <button data-testid="annotation-send" disabled={!active || sending || listening || !!blocked || !draft.trim()}>{sending ? 'Sending…' : 'Send'}</button>
       </div>
-      {#if listening}<small role="status">Listening… Stop to review your text before sending.</small>{/if}
-      {#if !voiceSupported}<small id="annotation-voice-help" class="dim">Voice input is unavailable in this browser. You can still type your question.</small>{/if}
+      {#if listening}<small role="status">Listening… Stop to review.</small>{/if}
+      {#if !voiceSupported}<small id="annotation-voice-help" class="dim">No voice input in this browser.</small>{/if}
     </form>
     {#if error}<p role="alert" class="error">{error}</p>{/if}
   </div>
@@ -307,18 +283,16 @@
   [data-kind='ticket'] .glyph { color: var(--ai-ticket); }
   .hit, .hit .head { color: var(--accent); }
   .prices { color: var(--accent); font-family: var(--mono); font-weight: 600; }
-  .messages { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; min-height: 3lh; max-height: 300px; overflow-y: auto; flex-shrink: 1; }
+  .messages { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; margin: 0 -8px; padding: 0 8px; min-height: 3lh; max-height: 300px; overflow-y: auto; flex-shrink: 1; }
   .annotation-chat > :not(.messages) { flex-shrink: 0; }
   .quick button { color: var(--accent); }
-  .waiting { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
-  .waiting small { font-family: var(--mono); }
   .quick { display: flex; flex-wrap: wrap; gap: 2px 12px; }
   .quick button { padding: 2px 0; }
   small, .dim { color: var(--dim); font-size: max(8px, 0.85em); line-height: 1.4; }
   form { display: grid; gap: 8px; }
   textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; max-height: 160px; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: inherit; }
   button { padding: 6px 10px; border-radius: var(--radius); }
-  .error { color: var(--sell); }
+  .error { color: var(--sell-text); }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
-  .delete { color: var(--sell); margin-right: auto; }
+  .delete { color: var(--sell-text); margin-right: auto; }
 </style>

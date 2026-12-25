@@ -8,7 +8,6 @@
 </script>
 
 <script lang="ts">
-  import { settings } from '$lib/settings/settings.svelte';
   import { ui } from '$lib/ui/state.svelte';
   import AiPanel from './AiPanel.svelte';
 
@@ -67,7 +66,7 @@
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<aside class="copilot" class:free={x !== null} class:held class:slim={w < 24 * settings.display.fs} data-testid="copilot-dock" aria-label="AI co-pilot" bind:offsetWidth={w} bind:offsetHeight={h}
+<aside class="copilot" class:free={x !== null} class:held data-testid="copilot-dock" aria-label="AI co-pilot" bind:offsetWidth={w} bind:offsetHeight={h}
   style:--copilot-top="{top}px" style:--cw={dock.w ? `${dock.w}px` : null} style:--ch={dock.h ? `${dock.h}px` : null} style:left={x === null ? null : `${x}px`} style:top={x === null ? null : `${y}px`}
   onpointerdown={grab} onpointermove={move} onpointerup={drop} onpointercancel={drop} ondblclick={reset}>
   <AiPanel />
@@ -76,7 +75,8 @@
 </aside>
 
 <style>
-  .copilot { position: absolute; grid-area: 2 / 2 / 3 / 3; z-index: 1; top: var(--copilot-top); right: calc(var(--axis-w, 0px) + 8px); max-height: calc(100% - var(--copilot-top) - 8px); width: min(var(--cw, 340px), calc(100% - var(--axis-w, 0px) - 16px)); height: var(--ch, auto); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  /* Under the chart's legend, or over it when the chart is too short for both. */
+  .copilot { position: absolute; grid-area: 2 / 2 / 3 / 3; z-index: 1; --at: max(8px, min(var(--copilot-top), 100% - 200px)); top: var(--at); right: calc(var(--axis-w, 0px) + 8px); max-height: calc(100% - var(--at) - 8px); width: min(var(--cw, 340px), calc(100% - var(--axis-w, 0px) - 16px)); height: var(--ch, auto); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
   .copilot.free { position: fixed; z-index: 9; right: auto; max-height: 100dvh; width: min(var(--cw, 340px), 100vw); box-shadow: var(--menu-shadow); }
   .x { position: absolute; z-index: 1; top: 10px; right: 8px; padding: 2px 8px; background: var(--panel); color: var(--dim); font-size: calc(var(--fs) * 1.15); line-height: 1.3; }
   .x:hover { color: var(--bright); }

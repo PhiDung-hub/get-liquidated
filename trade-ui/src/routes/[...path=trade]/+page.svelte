@@ -587,8 +587,8 @@
   {#if ui.overlay === 'margin' && listed(market.coin) && !isSpot(market.coin)}<MarginModal />{/if}
   {#if m?.kind === 'leverage' && listed(m.coin)}<LeverageModal coin={m.coin} />{/if}
   {#if m?.kind === 'isoMargin' && listed(m.coin)}<AdjustMarginModal coin={m.coin} />{/if}
-  {#if m?.kind === 'positionTpsl' && listed(m.coin)}<PositionTpslModal coin={m.coin} focus={m.focus} />{/if}
-  {#if m?.kind === 'close' && listed(m.coin)}<CloseModal coin={m.coin} limit={m.limit} />{/if}
+  {#if m?.kind === 'positionTpsl' && listed(m.coin)}<PositionTpslModal coin={m.coin} focus={m.focus} tp={m.tp} sl={m.sl} />{/if}
+  {#if m?.kind === 'close' && listed(m.coin)}<CloseModal coin={m.coin} limit={m.limit} pct={m.pct} px={m.px} sent={m.sent} />{/if}
   {#if m?.kind === 'reverse' && listed(m.coin)}<ReverseModal coin={m.coin} />{/if}
   {#if m?.kind === 'trailing' && listed(m.coin)}<TrailingModal coin={m.coin} />{/if}
   {#if editing}<EditOrderModal order={editing} />{/if}

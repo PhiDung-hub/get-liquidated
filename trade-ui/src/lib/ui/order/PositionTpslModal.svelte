@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isTouch } from '$lib/ui/touch';
+  import { isTouch, pressedOn } from '$lib/ui/touch';
   import { untrack } from 'svelte';
   import { positionOf } from '$lib/account/inventory.svelte';
   import { feeFor } from '$lib/account/fees.svelte';
@@ -18,7 +18,7 @@
   import Field from './Field.svelte';
   import Menu, { menus } from './Menu.svelte';
 
-  const props: { coin: string; focus: 'TP' | 'SL' } = $props();
+  const props: { coin: string; focus: 'TP' | 'SL'; tp?: number; sl?: number } = $props();
   const { coin, focus } = untrack(() => ({ ...props }));
   const initial = untrack(() => positionOf(coin));
   const size = initial?.szi ?? 0;
@@ -35,8 +35,10 @@
   const existing = untrack(exits);
   const kinds = ['TP', 'SL'] as const;
   const orders = kinds.map((kind) => existing.filter((o) => o.orderType.startsWith('Take') === (kind === 'TP')));
-  let tp = $state(String(orders[0][0]?.triggerPx ?? ''));
-  let sl = $state(String(orders[1][0]?.triggerPx ?? ''));
+  const start = (given: number | undefined, i: number) => (given ? cutPx(String(given), t) : String(orders[i][0]?.triggerPx ?? ''));
+  let tp = $state(untrack(() => start(props.tp, 0)));
+  let sl = $state(untrack(() => start(props.sl, 1)));
+  const opened = performance.now();
   type Unit = 'price' | 'percent' | 'amount';
   let units = $state<{ TP: Unit; SL: Unit }>({ TP: 'price', SL: 'price' });
   const inputModes = [{ value: 'price', label: 'Price' }, { value: 'percent', label: 'ROE %' }, { value: 'amount', label: 'PnL' }];
@@ -204,7 +206,7 @@
   });
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
+<div class="scrim" role="presentation" onclick={(e) => pressedOn(e, opened) && close()}></div>
 <div class="modal" role="dialog" data-sheet aria-modal="true" aria-label="Position TP/SL" data-testid="position-tpsl-modal">
   <header><h3>Take Profit / Stop Loss</h3><span class="how" data-help data-testid="position-tpsl-how" title={`Exits are reduce-only trigger market orders. With Size blank a new exit covers the whole position and follows it as it changes; a size places it for that much only, or resizes exits that have their own size. Changing one price with a size leaves the other exit as it is. Existing exits keep their order type. A blank price leaves an exit unchanged; remove exits in Open orders.\n\nPositive values mean profit for TP and loss for SL; negative values reverse that direction. ROE uses entry margin at ${leverage}× leverage. PnL targets are before fees; the preview subtracts closing fees. Funding and slippage are excluded.`}>How it works</span><button class="x" aria-label="Close TP/SL" disabled={busy} onclick={close}>✕</button></header>
   <div class="position"><Coin {coin} /><span class:buy={long} class:sell={!long}>{long ? 'Long' : 'Short'} {Math.abs(size)}</span></div>
@@ -242,7 +244,7 @@
   {#if result}<p role="status" data-testid="position-tpsl-result">{result}</p>{/if}
   <div class="actions">
     <button disabled={busy} onclick={close}>{attempted ? 'Close' : 'Cancel'}</button>
-    <button class="go" data-testid="position-tpsl-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={busy ? 'Submission in progress.' : attempted ? 'Already submitted. Review Open orders before reopening.' : !authorized ? unauthorized : previewed.error || 'Enter a take-profit or stop-loss price to confirm.'} disabled={busy || attempted || !authorized || !!previewed.error || !previewed.changes.length} onclick={confirm}>{busy ? 'Sending…' : 'Confirm TP/SL'}</button>
+    <button class="go" data-testid="position-tpsl-confirm" aria-keyshortcuts="Enter" title="Enter to confirm" data-confirm-error={busy ? 'Submission in progress.' : attempted ? 'Already submitted. Review Open orders before reopening.' : !authorized ? unauthorized : previewed.error || 'Enter a take-profit or stop-loss price to confirm.'} disabled={busy || attempted || !authorized || !!previewed.error || !previewed.changes.length} onclick={(e) => pressedOn(e, opened) && confirm()}>{busy ? 'Sending…' : 'Confirm TP/SL'}</button>
   </div>
 </div>
 

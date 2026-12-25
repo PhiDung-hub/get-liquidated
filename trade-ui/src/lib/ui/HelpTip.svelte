@@ -9,7 +9,7 @@
 
   // An empty title on the hovered child prevents a native tooltip inherited from any ancestor.
   // A mouse shows it after a short hover, never while it drags; a tap shows it at once, and a second tap or a tap elsewhere hides it.
-  // Inside a dialog it opens upward: below the label it would sit over Confirm. A tap on the tip only closes it, never presses what it covers, such as Place Order or a size slider.
+  // Inside a dialog it opens upward: below the label it would sit over Confirm. For one of the co-pilot's choices it opens above them all, so their results stay readable. A tap on the tip only closes it, never presses what it covers, such as Place Order or a size slider.
   $effect(() => {
     let el: HTMLElement | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,8 +63,8 @@
       timer = setTimeout(() => {
         const text = hit.dataset.helpDetail ?? hit.dataset.helpText;
         if (!text || !hit.isConnected || document.querySelector('[role=tooltip]:not(.help-tip)')) return;
-        const r = hit.getBoundingClientRect();
-        tip = { text, x: r.left + r.width / 2, y: r.bottom + 6, above: r.bottom + 120 > innerHeight || !!hit.closest('[role="dialog"]'), emphasizeNumbers: hit.hasAttribute('data-help-numbers') };
+        const choices = hit.closest('.choices'), r = (choices ?? hit).getBoundingClientRect();
+        tip = { text, x: r.left + r.width / 2, y: r.bottom + 6, above: !!choices || r.bottom + 120 > innerHeight || !!hit.closest('[role="dialog"]'), emphasizeNumbers: hit.hasAttribute('data-help-numbers') };
         if (tip.above) tip.y = r.top - 6;
       }, delay);
     };

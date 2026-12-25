@@ -92,8 +92,6 @@ select { appearance: none; padding-right: 26px; background-image: url("data:imag
 }
 .link-modal > .x { position: absolute; top: 14px; right: 14px; padding: 4px; background: none; color: var(--dim); line-height: 1; }
 .link-modal > .x:hover { color: var(--bright); }
-.ai-why { color: var(--ai-why); font-style: italic; }
-.ai-why::before { content: 'Reasoning'; margin-right: 1ch; font-size: 0.85em; font-style: normal; font-weight: 600; }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-variant-ligatures: none; }
 .buy { color: var(--buy-text); } .sell { color: var(--sell-text); } .dim { color: var(--dim); }
 table { width: 100%; border-collapse: collapse; }

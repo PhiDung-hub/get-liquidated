@@ -10,7 +10,7 @@
   const opened = performance.now();
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
+<div class="scrim" role="presentation" onclick={(e) => pressedOn(e, opened) && close()}></div>
 <div class="modal" role="dialog" tabindex="-1" data-sheet="" data-testid="{id}-modal" {...rest} {@attach (el) => el.focus()}>
   <button class="x" aria-label="Close" disabled={locked} onclick={close}>✕</button>
   {@render children()}

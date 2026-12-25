@@ -378,7 +378,7 @@ export function moved(was: number | undefined, now: number) {
 }
 /** Moves HL has not answered yet, by the oid they replace; `quick` is over after 5 s at most, and `late` from then on. */
 export const moving = new Map<number, { done: Promise<void>; quick: Promise<void>; late: boolean }>();
-function liveOid(oid: number): number {
+export function liveOid(oid: number): number {
   while (movedTo.has(oid)) oid = movedTo.get(oid)!;
   return oid;
 }

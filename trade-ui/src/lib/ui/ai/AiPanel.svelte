@@ -28,6 +28,7 @@
   }
   const paired = $derived(!!agent.address);
   const update = $derived(agent.status === 'live' ? connectorUpdate() : '');
+  const status = $derived(agent.status === 'live' ? 'Workspace live' : 'Reconnecting…');
   const stop = () => stopAnswers().catch((err: Error) => (agent.error = `Could not turn off answers: ${err.message}`));
   /** The persistent conversation, only from a getliq that keeps one (0.8.0). */
   const conversation = $derived(companion.session ? agent.answerer?.session : undefined);
@@ -94,28 +95,31 @@
 <svelte:document ondragover={(e) => onDock(e) && e.preventDefault()} ondrop={(e) => onDock(e) && e.preventDefault()} />
 
 {#snippet notices()}
-  {#if companion.waiting}<p class="dim" data-testid="ai-permission-hint">Allow access to apps on this device (Chrome/Edge) or local network access (Firefox).</p>{/if}
-  {#if agent.error}<p class="err" data-testid="ai-error">{agent.error}</p>{/if}
+  {#if companion.waiting}<p class="dim" data-testid="ai-permission-hint" title="Access to apps on this device (Chrome, Edge) or local network access (Firefox)">Allow access when the browser asks.</p>{/if}
+  {@render failure()}
+{/snippet}
+{#snippet failure()}
+  {#if agent.error}<p class="err" data-testid="ai-error" title={companion.why || undefined}>{agent.error}</p>{/if}
   {#if agent.error && (agent.status === 'offline' || companion.retryPair)}<button class="open" data-testid="ai-retry" onclick={tap(retryNow)}>Retry</button>{/if}
 {/snippet}
 
 <div class="ai" class:paired data-testid="ai-panel" data-status={agent.status}>
   {#if agent.address}
     <div class="head">
-      <span title="Your own AI (Claude Code, Codex or another MCP client) is paired with this browser. Drag to move the panel, double-click to put it back.">AI co-pilot{#if !update}<span class="dim"> · MCP</span>{/if}</span>
-      <span class="state" class:live={agent.status === 'live'} data-testid="ai-status">{agent.status === 'live' ? 'Workspace live' : 'reconnecting…'}</span>
+      <span title="Your own AI (Claude Code, Codex or another MCP client) is paired with this browser. Drag to move the panel, double-click to put it back.">Co-pilot</span>
+      <span class="state" class:live={agent.status === 'live'} role="status" aria-label={status} title={status} data-testid="ai-status"></span>
       {#if update || companion.waiting}
         <span class="note" data-testid="ai-notices" tabindex="0" role="button" aria-label="Notices">{update ? 'Update' : '!'}
           <span class="tip"><span class="tipbox">
             {#if update === 'restart'}
-              <p class="warn" data-testid="ai-update">getliq {CONNECTOR_VERSION} is installed. If this stays, restart Claude Code or Codex to load it.</p>
+              <p class="warn" data-testid="ai-update" title="Restart Claude Code or Codex to load it.">getliq {CONNECTOR_VERSION} is installed. Restart your AI if this stays.</p>
             {:else if update}
-              <p class="warn" data-testid="ai-update">getliq {CONNECTOR_VERSION} is out{companion.version && companion.version !== CONNECTOR_VERSION ? `; this computer runs ${companion.version}` : ''}.
+              <p class="warn" data-testid="ai-update" title={companion.version && companion.version !== CONNECTOR_VERSION ? `This computer runs ${companion.version}` : undefined}>getliq {CONNECTOR_VERSION} is out.
                 {#if update === 'update'}<button data-testid="ai-update-now" disabled={companion.updating} onclick={tap(updateConnector)}>{companion.updating ? 'Updating…' : 'Update'}</button>
                 {:else}<button data-testid="ai-update-copy" onclick={tap(copySetup)}>{copied === 'ok' ? 'Copied · run it in a terminal' : 'Copy update command'}</button>{/if}
               </p>
             {/if}
-            {#if companion.waiting}<p class="dim" data-testid="ai-permission-hint">Allow access to apps on this device (Chrome/Edge) or local network access (Firefox).</p>{/if}
+            {#if companion.waiting}<p class="dim" data-testid="ai-permission-hint" title="Access to apps on this device (Chrome, Edge) or local network access (Firefox)">Allow access when the browser asks.</p>{/if}
           </span></span>
         </span>
       {/if}
@@ -134,13 +138,13 @@
           <h5>Conversation</h5>
           <span class="k">Answers</span>
           <p data-testid="ai-answerer" title="Claude Code answers what you type here and on the chart"><span class="ok">Claude Code</span>{agent.answerer.answering.length ? ' · answering…' : ''} · <button data-testid="ai-answerer-off" onclick={pick(stop)}>Turn off</button></p>
-          <span class="k">Conversation</span>
-          <p data-testid="ai-session" title={conversation ? 'Every question here and on the chart continues one Claude Code conversation kept on this computer. /clear starts a new one.' : SESSION_NEEDS}>{conversation ? `${conversation.turns} turn${conversation.turns === 1 ? '' : 's'} · ~${thousands(conversation.tokens)} tokens` : 'Each question is a separate run'}</p>
+          <span class="k">Size</span>
+          <p data-testid="ai-session" title={conversation ? 'Turns and tokens of the one Claude Code conversation that every question here and on the chart continues, kept on this computer. /clear starts a new one.' : SESSION_NEEDS}>{conversation ? `${conversation.turns} turn${conversation.turns === 1 ? '' : 's'} · ${thousands(conversation.tokens)}` : 'Each question is a separate run'}</p>
           <span class="k">Auto-compact</span>
           <p class="auto" title={autoTitle}>
             <input type="checkbox" data-testid="ai-autocompact-on" aria-label="Auto-compact" bind:this={autoOn} disabled={!conversation} checked={autoTokens !== null} onchange={() => void autoCompact()} />
             <input type="number" inputmode="numeric" data-testid="ai-autocompact" aria-label="Auto-compact size in thousand tokens" title={autoTitle} bind:this={autoSize} min="10" max={autoMax} step="1" disabled={autoTokens === null} value={autoK} onchange={() => void autoCompact()} />
-            {#if conversation?.window}<span class="dim" data-testid="ai-autocompact-max">of {autoMax}k</span>{:else}<span>k</span>{/if}
+            {#if conversation?.window}<span class="dim" data-testid="ai-autocompact-max">of {autoMax < 1000 ? `${autoMax}k` : `${autoMax / 1000}M`}</span>{:else}<span>k</span>{/if}
           </p>
           {#if conversation}
             <span class="k">Data</span>
@@ -149,7 +153,7 @@
         {/if}
         <h5>Connection</h5>
         <span class="k">getliq</span>
-        <p>{companion.version ? `${companion.version} · ` : ''}<button data-testid="ai-open-connection" title="Which AI clients are connected and what they did" onclick={pick(openConnect)}>Connection…</button></p>
+        <p>{companion.version ? `${companion.version} · ` : ''}<button data-testid="ai-open-connection" title="Which AI clients are connected and what they did" onclick={pick(openConnect)}>Details</button></p>
         <span class="k">Terminal</span>
         <p>{#if terminalSessions().length}{terminalSessions().length} session{terminalSessions().length === 1 ? '' : 's'}{:else}<span data-testid="ai-terminal-unavailable" title="Needs getliq 0.6.0 or later. Start your AI in Agent OS and ask it to report client_session with its session ID and terminal: true.">No session yet</span>{/if}</p>
         <p class="foot dim"><button data-testid="ai-open-coach" title="Setups and live ideas beside price" onclick={pick(openCoach)}>Chart coach</button> · <button data-testid="ai-signout" onclick={pick(signOut)}>Sign out</button></p>
@@ -157,20 +161,18 @@
     {/if}
     <AiThread />
     {#if companion.updateError && update === 'update'}<p class="err" data-testid="ai-update-error" title={companion.updateError}>Update failed. <button data-testid="ai-update-fallback" onclick={tap(copySetup)}>{copied === 'ok' ? 'Copied · run it in a terminal' : 'Copy the command instead'}</button></p>{/if}
-    {#if agent.answerer?.error}<p class="err" data-testid="ai-answerer-error">{agent.answerer.error}</p>{/if}
-    {#if agent.error}<p class="err" data-testid="ai-error">{agent.error}</p>{/if}
-    {#if agent.error && (agent.status === 'offline' || companion.retryPair)}<button class="open" data-testid="ai-retry" onclick={tap(retryNow)}>Retry</button>{/if}
+    {@render failure()}
   {:else if agent.status === 'offline'}
-    <p class="dim" data-testid="ai-connecting">Reconnecting to your co-pilot… Keep your AI client running on this computer.</p>
+    <p class="dim" data-testid="ai-connecting" title="Keep your AI client running on this computer.">Reconnecting…</p>
   {:else}
     <section class="card" data-testid="ai-connect-summary">
-      <h4>AI co-pilot <span class="dim">· MCP</span></h4>
-      <p class="dim">Your own AI coaches you on this chart. Works with Claude Code, Codex or any MCP client. It never places orders.</p>
+      <h4>Co-pilot</h4>
+      <p class="dim" title="Works with Claude Code, Codex or any MCP client.">Your own AI on this chart. It never places orders.</p>
       <div class="setup">
         <button class="signin" data-testid="ai-copy-prompt" title="Paste it into Claude Code or Codex; it runs the setup and pairs this page" onclick={tap(copyPrompt)}>{copied === 'prompt' ? 'Copied · paste it to your AI' : 'Copy setup for my AI'}</button>
         <button class="signin alt" data-testid="ai-copy-command" title={SETUP_COMMAND} onclick={tap(copySetup)}>{copied === 'ok' ? 'Copied · paste it in a terminal' : 'Copy terminal command'}</button>
       </div>
-      <div class="dim">Paste it, and this page pairs itself.
+      <div class="dim">Paste it; this page pairs itself.
         <span class="more" class:shown={copied === 'failed'} tabindex="0" role="button" aria-label="What setup runs">What does it run?
           <span class="pop">
             <code class="cmd" data-testid="ai-setup-command">{SETUP_COMMAND}</code>
@@ -208,9 +210,9 @@
   .settings button { padding: 0; background: none; color: var(--accent); }
   .coach-link button, .card .dim button, .more { color: var(--accent); }
   .card .dim { position: relative; }
-  .card .dim button { padding: 0; background: none; }
+  .coach-link button, .card .dim button { padding: 0; background: none; }
   .more { cursor: pointer; }
-  .pop { display: none; position: absolute; z-index: 5; left: 0; right: 0; bottom: 100%; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--dim); cursor: auto; }
+  .pop { display: none; position: absolute; z-index: 5; left: 0; right: 0; top: 100%; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--dim); cursor: auto; }
   .more:hover .pop, .more:focus-within .pop, .more.shown .pop { display: grid; }
   .setup { display: flex; flex-wrap: wrap; gap: 8px; }
   .setup button { flex: 1 1 auto; padding: 0 12px; }
@@ -218,13 +220,14 @@
   label { display: flex; align-items: center; gap: 8px; }
   .opts { display: flex; flex-wrap: wrap; gap: 6px 14px; }
   .auto { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-  .auto input[type='number'] { width: 8ch; min-width: 0; appearance: textfield; }
+  .settings input[type='checkbox'] { accent-color: var(--accent); }
+  .auto input[type='number'] { width: calc(8ch + 14px); min-width: 0; appearance: textfield; }
   .err button { color: var(--accent); }
   .pair { display: flex; flex-direction: column; gap: 8px; }
   .pair label { flex-direction: column; align-items: stretch; gap: 4px; }
   .head { display: flex; align-items: center; gap: 8px; padding-right: calc(var(--fs) * 1.5 + 6px); color: var(--bright); }
-  .head > span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .note { color: var(--warn); font-weight: 700; padding: 0 6px; cursor: pointer; }
+  .head > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .note { color: var(--warn-text); font-weight: 700; padding: 0 6px; cursor: pointer; }
   .tip { display: none; position: absolute; z-index: 6; left: 10px; right: 10px; top: 30px; padding-top: 8px; font-weight: 400; cursor: auto; }
   .tipbox { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
   .head .tip button { padding: 2px 8px; color: var(--accent); font-size: inherit; line-height: inherit; }
@@ -232,15 +235,16 @@
   .note:hover .tip, .note:focus-within .tip, .note:focus .tip { display: block; }
   .head button { padding: 0 6px; color: var(--dim); font-size: calc(var(--fs) * 1.35); line-height: 1.2; }
   [data-testid='ai-connecting'] { padding-right: 32px; }
-  .state { color: var(--warn); font-size: max(8px, calc(var(--fs) * 0.917)); white-space: nowrap; }
-  .state.live { color: var(--buy); }
-  :global(.slim) .state.live { display: none; }
-  .ok { color: var(--buy); }
-  .warn { color: var(--warn); }
+  .state { flex: none; width: 0.5em; height: 0.5em; margin-right: auto; border-radius: 50%; background: var(--warn); animation: pulse 1.4s ease-in-out infinite; }
+  .state.live { background: var(--buy); animation: none; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .state { animation: none; } }
+  .ok { color: var(--buy-text); }
+  .warn { color: var(--warn-text); }
   .cmd { display: block; margin: 0; padding: 6px 8px; border: 1px solid var(--surface); border-radius: var(--radius); background: var(--bg); color: var(--bright); font: max(8px, calc(var(--fs) * 0.917)) / 1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
   a { color: var(--accent); }
   .open { align-self: flex-start; padding: 6px 12px; color: var(--bright); }
   .signin { height: var(--ctl); border-radius: var(--radius); background: var(--accent); color: var(--bg); }
   p { margin: 0; }
-  .err { color: var(--sell); overflow-wrap: anywhere; }
+  .err { color: var(--sell-text); overflow-wrap: anywhere; }
 </style>

@@ -33,7 +33,7 @@
 </script>
 
 <script lang="ts">
-  import { addWalletAccount, enableTrading, removeAccount, renameAccount, savedAgent, type Account, type ExtraAgent } from '$lib/session/session.svelte';
+  import { addWalletAccount, disconnect, enableTrading, removeAccount, renameAccount, savedAgent, type Account, type ExtraAgent } from '$lib/session/session.svelte';
   import { tick } from 'svelte';
   import { info } from '$lib/transport/info';
   import { fmtUsd } from '$lib/util/format';
@@ -130,17 +130,25 @@
     editing = '';
     renameAccount(address, text);
   }
-  /** Removing forgets the account's sizes, and on a linked phone its key, so it takes a second press, not a double tap. */
-  async function remove(e: MouseEvent, address: string) {
-    if (confirming === address && e.timeStamp - confirmAt < 400) return;
+  /** True on the second press of one button, not on a double tap. */
+  function sure(e: MouseEvent, what: string) {
+    if (confirming === what && e.timeStamp - confirmAt < 400) return false;
     clearTimeout(confirmTimer);
-    if (confirming !== address) {
-      confirming = address;
-      confirmAt = e.timeStamp;
-      confirmTimer = setTimeout(() => (confirming = ''), 3000);
-      return;
-    }
-    confirming = '';
+    const second = confirming === what;
+    confirming = second ? '' : what;
+    confirmAt = e.timeStamp;
+    if (!second) confirmTimer = setTimeout(() => (confirming = ''), 3000);
+    return second;
+  }
+  /** Holding Enter repeats the click, past the 400 ms above. */
+  const once = (e: KeyboardEvent) => e.repeat && e.preventDefault();
+  const leave = act(() => {
+    if (inFlight()) throw new Error('wait for chases, queued keys and orders in flight before disconnecting');
+    return disconnect();
+  });
+  /** Removing forgets the account's sizes, and on a linked phone its key. */
+  async function remove(e: MouseEvent, address: string) {
+    if (!sure(e, address)) return;
     const i = accounts.list.findIndex((a) => a.address === address);
     removeAccount(address);
     if (e.detail) return;
@@ -186,7 +194,7 @@
               <button class="enable" data-testid="account-enable" title="Needs your wallet on this address" onclick={enable(a.address)}>Enable trading</button>
             {/if}
           </span>
-          {#if on}<span class="rm"></span>{:else}<button class="rm" class:sure={confirming === a.address} data-testid="account-remove" aria-label={confirming === a.address ? 'Confirm remove from list' : 'Remove from list'} title={session.linked ? 'Remove from list (forgets its trading key and sizes)' : 'Remove from list (forgets its sizes; its trading key stays in this browser)'} onclick={(e) => remove(e, a.address)}>{confirming === a.address ? 'Remove?' : '✕'}</button>{/if}
+          {#if on}<span class="rm"></span>{:else}<button class="rm" class:sure={confirming === a.address} data-testid="account-remove" aria-label={confirming === a.address ? 'Confirm remove from list' : 'Remove from list'} title={session.linked ? 'Remove from list (forgets its trading key and sizes)' : 'Remove from list (forgets its sizes; its trading key stays in this browser)'} onkeydown={once} onclick={(e) => remove(e, a.address)}>{confirming === a.address ? 'Remove?' : '✕'}</button>{/if}
         </div>
       {/each}
       {#if session.linked}
@@ -195,6 +203,9 @@
         <button class="add" data-testid="account-add" onclick={add}>+ Add account <span class="dim">Switch your wallet to it, then Connect</span></button>
       {/if}
       {#if nextKeys && accounts.list.length > 1}<p class="dim hint" data-testid="account-hotkey"><kbd>{nextKeys}</kbd> switches to the next account</p>{/if}
+      {#if !session.linked}
+        <button class="add" class:sure={confirming === 'all'} data-testid="account-disconnect" title="Trading here again needs a new approval in your wallet. Your keys stay approved on Hyperliquid until they expire or you revoke them in Devices" onkeydown={once} onclick={(e) => sure(e, 'all') && leave(e)}>{confirming === 'all' ? 'Delete all keys?' : 'Disconnect'} <span class="dim">Deletes every trading key saved in this browser and empties this list</span></button>
+      {/if}
     </div>
   {/if}
 </div>
@@ -235,8 +246,9 @@
   .row .rm.sure { opacity: 1; color: var(--sell-text); font-weight: 600; }
   .add { display: grid; gap: 1px; margin-top: 4px; padding: 8px; border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); background: none; text-align: left; color: var(--text); }
   .add:hover { background: var(--surface); }
-  .add .dim { font-size: max(8px, 0.85em); white-space: normal; }
-  .hint { margin: 0; padding: 2px 8px 4px; font-size: max(8px, 0.85em); }
+  .add.sure { color: var(--sell-text); font-weight: 600; }
+  .add .dim { font-size: max(8px, 0.85em); font-weight: 400; white-space: normal; }
+  .hint { margin: 0; padding: 2px 8px 4px; font-size: max(8px, 0.85em); white-space: normal; }
   .hint kbd { font: inherit; padding: 0 4px; border-radius: var(--radius); background: var(--surface); color: var(--text); }
   @media (pointer: coarse) {
     .hint { display: none; }

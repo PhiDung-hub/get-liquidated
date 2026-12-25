@@ -53,7 +53,7 @@
       })
     )
   );
-  // HL pushes a bbo only when it changes: a quiet book leaves the market close to an allMids read.
+  // HL pushes a bbo only when it changes: a quiet book leaves the market close to its own book read.
   const fresh = () => (top.bid > 0 && top.ask > 0 && Date.now() - top.at < 3000 ? (long ? top.bid : top.ask) : undefined);
 
   const typed = $derived(Number(sizeText));

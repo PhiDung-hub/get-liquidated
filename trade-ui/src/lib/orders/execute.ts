@@ -204,14 +204,19 @@ export async function place(kind: OrderKind, coin: string, drafts: Draft[], grou
 export const freshRef = (coin: string, isBuy: boolean): number | undefined =>
   coin === market.coin && bbo.bid > 0 && bbo.ask > 0 && Date.now() - bbo.seen < 3000 ? (isBuy ? bbo.ask : bbo.bid) : undefined;
 
-/** Aggressor-side reference: live BBO for the selected coin, a fresh allMids read otherwise. */
-export async function aggressorRef(coin: string, isBuy: boolean): Promise<number> {
-  const fresh = freshRef(coin, isBuy);
-  if (fresh !== undefined) return fresh;
-  const dex = dexOf(coin);
-  const mids = await orderInfo<Record<string, string>>({ type: 'allMids', ...(dex ? { dex } : {}) });
-  return Number(mids[coin]);
+class EmptySide extends Error {}
+/** The best bid or ask, from one l2Book read. */
+async function touchPx(coin: string, bid: boolean, timeoutMs?: number): Promise<number> {
+  const side = (await orderInfo<any>({ type: 'l2Book', coin }, timeoutMs))?.levels?.[bid ? 0 : 1];
+  if (side?.length === 0) throw new EmptySide(`no ${bid ? 'bids' : 'asks'} in the book right now: nothing sent`);
+  const px = Number(side?.[0]?.px);
+  if (!(px > 0)) throw new Error(`no price for ${coin}`);
+  return px;
 }
+
+/** Aggressor-side reference: live BBO for the selected coin, else that side of a fresh book read. The mid would leave an IOC short of the touch on a wide spread. */
+export const aggressorRef = async (coin: string, isBuy: boolean, timeoutMs?: number): Promise<number> =>
+  freshRef(coin, isBuy) ?? touchPx(coin, !isBuy, timeoutMs);
 
 const cancelable = (c: string) => {
   const e = entryOf(c);
@@ -542,18 +547,27 @@ export async function warnIfNotFlat(coins: string[]) {
 }
 
 const fullyFilled = (e: Entry) => e.state === 'filled' && (e.filledSz ?? 0) >= e.sz - 1e-9;
-const whyNot = (r: PromiseSettledResult<Entry[]>) =>
-  r.status === 'rejected' ? (r.reason as Error)?.message || 'failed' : r.value.every(fullyFilled) ? '' : (r.value.find((e) => !fullyFilled(e))?.error ?? 'not filled');
+function whyNot(r: PromiseSettledResult<Entry[]>) {
+  if (r.status === 'rejected') return (r.reason as Error)?.message || 'failed';
+  const e = r.value.find((e) => !fullyFilled(e));
+  return !e ? '' : (e.error ?? (e.filledSz ? `only ${e.filledSz} filled` : 'not filled'));
+}
 
 /** Closes the chosen coins first, then cancels their orders only where the exchange confirms them flat: cancelling first would strip stop-losses if a close then fails. `orders` is read after the closes. `stopped`: the caller already stopped or cancelled something, so nothing left to do is no error. Returns the coins that are flat. */
 export async function flattenCoins(coins: string[], orders: () => { coin: string; oid: number }[] = () => openOrders.list, stopped = false) {
   if (!inventory.loaded) throw new Error('positions not loaded yet');
   assertOrdersLoaded();
   const dexes = dexesOf(coins);
-  const [mids, held] = await Promise.all([Promise.all(dexes.map((dex) => orderInfo<Record<string, string>>({ type: 'allMids', ...onDex(dex) }))), positionsOn(dexes)]);
-  const px: Record<string, string> = Object.assign({}, ...mids);
+  // Only for a coin whose book cannot be read: a close at the mid is better than none.
+  const mids = dexes.map((dex) => orderInfo<Record<string, string>>({ type: 'allMids', ...onDex(dex) }).catch(() => null));
+  const held = await positionsOn(dexes);
+  const refOf = (c: string) => aggressorRef(c, held.get(c)! < 0, 2000).catch(async (e) => {
+    const mid = e instanceof EmptySide ? NaN : Number((await mids[dexes.indexOf(dexOf(c))])?.[c]);
+    if (!(mid > 0)) throw e;
+    return mid;
+  });
   const open = coins.filter((c) => held.has(c));
-  const results = await Promise.allSettled(open.map(async (c) => closeAtMarket(c, held.get(c)!, Number(px[c]))));
+  const results = await Promise.allSettled(open.map(async (c) => closeAtMarket(c, held.get(c)!, await refOf(c))));
   // A coin still holding size (a close that did not fill, or a late fill) keeps its stops; so does every coin if the re-check fails.
   const left = await positionsOn(dexes).catch(() => held);
   const failed = new Map(open.map((c, i) => [c, whyNot(results[i])] as const).filter(([c, why]) => why && left.has(c)));
@@ -571,13 +585,7 @@ export async function flattenCoins(coins: string[], orders: () => { coin: string
 }
 
 /** The best price on the passive side for a reduce-only ALO: this market's live book, else one l2Book read. */
-async function passivePx(coin: string, isBuy: boolean): Promise<number> {
-  if (coin === market.coin) return bestPx(isBuy);
-  const book = await orderInfo<any>({ type: 'l2Book', coin });
-  const px = num(arr<any>(arr<any>(book?.levels, 'levels')[isBuy ? 0 : 1], 'book side')[0]?.px, 'best price');
-  if (!(px > 0)) throw new Error('no book');
-  return px;
-}
+const passivePx = async (coin: string, isBuy: boolean): Promise<number> => (coin === market.coin ? bestPx(isBuy) : touchPx(coin, isBuy));
 
 /** Perp coins this tab may hold before the position feed lists them: their last fill, or market order not answered yet, was an entry. Only for a list the exchange's own positions then cut down. */
 export function justOpened(): string[] {

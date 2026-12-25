@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { createSubscriber } from 'svelte/reactivity';
 import { clickedWallet, discoverWallets, selectedWallet, parseAccounts, rememberWallet, walletChoices, wallets, type WalletProvider } from './wallet.svelte';
 import { ENDPOINTS, net, type Network } from '$lib/transport/network';
@@ -108,6 +109,8 @@ export function removeAccount(address: string) {
   saveAccounts();
   forgetSizes(address);
 }
+/** Storage keys of every agent key saved on this network, also of accounts taken off the list. */
+const savedKeys = () => { try { return Object.keys(localStorage).filter((k) => k.startsWith(storeKey(''))); } catch { return []; } };
 export const savedAgent = (master: string) => storedAgent(master)?.address ?? null;
 
 /**
@@ -162,6 +165,8 @@ function dropSigner() {
   Object.assign(session, { holdsSigner: false, readOnlyReason: session.master ? 'read-only: in the background' : '' });
 }
 
+/** Another tab disconnected this browser: this one still holds the key in memory, until nothing it started is in flight. */
+let left = $state(false);
 /** A page in the background hands the signer on once nothing it started is in flight, so another tab or the installed app can trade. */
 export const inFlight = () => busy() || placing.busy || closing.n > 0 || sweep.busy || sweep.late > 0 || queued();
 const syncSigner = () => (session.master && (visible || inFlight() || cutting()) ? claimSigner() : dropSigner());
@@ -385,9 +390,14 @@ export function startRecheck() {
     if (session.linked) recheckAgent();
   };
   const follow = (e: StorageEvent) => {
+    // The approval ended in another tab after this one took the signer.
+    if (session.master && !session.agent && e.key === storeKey(session.master)) return adoptStored();
     if (e.key !== (session.linked ? linkedKey(net.current) : accountsKey)) return;
     const next = session.linked ? linkedAccounts() : load<SavedAccounts | null>(accountsKey, null);
-    if (next) accounts.list = parseList(next);
+    if (!next) return;
+    accounts.list = parseList(next);
+    // Only Disconnect saves no active account: a removal keeps its own tab's.
+    left = !!session.master && !session.linked && next.active === null && !accounts.list.length;
   };
   seen();
   addEventListener('storage', follow);
@@ -396,6 +406,7 @@ export function startRecheck() {
   addEventListener('pageshow', seen);
   const stop = $effect.root(() => {
     $effect(() => void syncSigner());
+    $effect(() => { if (left && !inFlight()) untrack(() => void disconnect()); });
   });
   return () => {
     stop();
@@ -463,6 +474,8 @@ export async function enableTrading() {
     if (unproven(e)) void doubtAgent();
     throw e;
   });
+  // Disconnected while the approval was on its way: its key must not be stored after all.
+  if (!session.master) return;
   const kept = storeAgent(master, { key: keyToHex(key), address });
   if (g !== gen) return;
   agentKey = key;
@@ -536,7 +549,8 @@ export async function adoptLinked(p: LinkPayload): Promise<void> {
   const known = list.some((a) => a.address === p.master);
   // A wallet browser trades with its own agent, which a phone key must never overwrite.
   const own = !known && storedAgent(p.master, p.net);
-  if (own || (!session.linked && session.master) || (walletChoices().some((c) => c.id === wallets.selected) && (await walletAccounts()).length)) throw new Error('this browser already trades with a wallet; disconnect it first');
+  if (own || (!session.linked && session.master)) throw new Error('this browser already trades with a wallet; disconnect it first');
+  if (walletChoices().some((c) => c.id === wallets.selected) && (await walletAccounts()).length) throw new Error('your wallet is still connected to this site; disconnect the site in your wallet, then tap Link again');
   const agents = await agentsOn(p.net, p.master);
   if (!agents.some((a) => String(a?.address).toLowerCase() === p.agentAddr)) throw new Error('this phone key is no longer approved — make a new link on the desktop');
   if (!storeAgent(p.master, { key: p.agentKey, address: p.agentAddr }, p.net)) throw new Error('This browser would not store the phone key — free up site storage or leave private browsing, then tap Link again');
@@ -546,10 +560,12 @@ export async function adoptLinked(p: LinkPayload): Promise<void> {
   location.reload();
 }
 
-/** A linked phone forgets the current account's key and moves to its next linked account, if it has one. */
+/** A linked phone forgets the current account's key and moves to its next linked account, if it has one; a wallet browser forgets every account and key. */
 export async function disconnect() {
   const master = session.master;
   const rest = session.linked ? accounts.list.filter((a) => a.address !== master) : [];
+  if (!session.linked) for (const k of savedKeys()) save(k, null);
+  left = false;
   dropOffer();
   dropMoved();
   gen++;
@@ -560,7 +576,7 @@ export async function disconnect() {
     return useMaster(rest[0].address);
   }
   save(linkedKey(net.current), null);
-  if (session.linked) accounts.list = parseList(load<SavedAccounts>(accountsKey, {}));
+  accounts.list = session.linked ? parseList(load<SavedAccounts>(accountsKey, {})) : [];
   Object.assign(session, { master: null, agent: null, linked: false });
   useSizes(null);
   saveAccounts();

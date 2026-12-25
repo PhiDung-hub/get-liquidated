@@ -2,21 +2,17 @@ import { SvelteSet } from 'svelte/reactivity';
 import { market, selectCoin } from '$lib/market/market.svelte';
 import { listed, meta } from '$lib/market/meta.svelte';
 import { openSweep, type SweepKind } from '$lib/orders/sweep.svelte';
-import { persist, settings } from '$lib/settings/settings.svelte';
 import { toast } from './toast.svelte';
 import { phone } from './touch';
 
 /** Cards instead of tables, on the phone layout. */
 export const cards = phone;
 
-/** A ticker tap: the chart and ticket follow, and a phone comes back to the top, off the Account tab, which shows no market. */
+/** A ticker tap: the chart and ticket follow, and a phone comes back to the top. */
 export function openMarket(coin: string) {
   if (!listed(coin)) return toast.error(`${coin} is not in the market list yet`);
   selectCoin(coin);
-  const phone = document.querySelector('[data-testid="phone"]');
-  if (!phone) return;
-  if (settings.display.phoneTab === 'account') (settings.display.phoneTab = 'market'), persist();
-  phone.scrollTo({ top: 0 });
+  document.querySelector('[data-testid="phone"]')?.scrollTo({ top: 0 });
 }
 
 export type AccountSide = 'all' | 'long' | 'short';

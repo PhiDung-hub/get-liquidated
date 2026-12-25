@@ -243,7 +243,7 @@
     <figure>
       {#if now && graph && point}
         {@const [x, y] = [graph.x(point.t), graph.y(amount)]}
-        <div class="graph" role="slider" tabindex="0" aria-label="Summary chart time" aria-valuemin={1} aria-valuemax={end + 1} aria-valuenow={at + 1}
+        <div class="graph" role="slider" tabindex="0" aria-label="Portfolio chart time" aria-valuemin={1} aria-valuemax={end + 1} aria-valuenow={at + 1}
              aria-valuetext={`${time}. ${VIEWS.find(([id]) => id === view)![1]} ${sign}${fmtUsd(amount)}${share && `, ${share}`}.`}
              bind:this={slider} onpointerdown={(e) => pick(e, now.rows)} onpointermove={(e) => pick(e, now.rows)} onpointerup={(e) => pick(e, now.rows)}
              onpointercancel={(e) => { if (e.isPrimary) clear(); }} onpointerleave={(e) => { if (e.pointerType === 'mouse') clear(); }}

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
   import { inventory, summary, usdValue } from '$lib/account/inventory.svelte';
   import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
   import { agentDays, session, viewAddress } from '$lib/session/session.svelte';
@@ -89,7 +88,7 @@
     <div class="rows">
       {#each groups as group (group.title)}
         <section class="wide group" aria-label={group.title}>
-          <h4 data-tone={group.tone}>{group.title}{#if group.title === 'Balance' && !phone.current}<button data-testid="summary-open" aria-haspopup="dialog" onclick={(e) => ((ui.overlay = 'summary'), e.detail && e.currentTarget.blur())}>Summary</button>{/if}</h4>
+          <h4 data-tone={group.tone}>{group.title}{#if group.title === 'Balance' && !phone.current}<button data-testid="summary-open" aria-haspopup="dialog" onclick={(e) => ((ui.overlay = 'summary'), e.detail && e.currentTarget.blur())}>Portfolio</button>{/if}</h4>
           {#each group.rows as r (r.id)}
             {#if r.title}<abbr class="dim" title={r.title}>{r.label}</abbr>{:else}<span class="dim">{r.label}</span>{/if}
             <span class="v {tone(r)}" data-testid={r.id} class:key={group.title === 'Margin' || r.id === 'inv-upnl'}>{r.value}</span>
@@ -106,47 +105,44 @@
       </section>
     </div>
 
-    {#snippet fold(title: string, tone: string, n: number, body: Snippet)}
-      {#if phone.current}
-        <details data-testid="fold-{title.toLowerCase()}"><summary data-tone={tone}>{title} ({n})</summary>{@render body()}</details>
-      {:else}
-        <div><h4>{title}</h4>{@render body()}</div>
-      {/if}
-    {/snippet}
-    {#snippet exposureTable()}
-      <table>
-        <thead><tr><th>Coin</th><th>Position</th><th class="buy">Buys</th><th class="sell">Sells</th></tr></thead>
-        <tbody>
-          {#each exposure as x (x.coin)}
-            <tr data-testid="exposure-row">
-              <td><Coin coin={x.coin} /></td>
-              <td class:buy={x.szi > 0} class:sell={x.szi < 0}>{usd(x.posNtl)}</td>
-              <td class="buy">{usd(x.buyNtl)}</td>
-              <td class="sell">{usd(x.sellNtl)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    {/snippet}
-    {#snippet balanceTable()}
-      <table class="balances">
-        <thead><tr><th>Coin</th><th>Total</th><th><abbr title="Amount Hyperliquid reports as held, such as funds reserved for orders or margin.">Reserved</abbr></th><th><abbr title="Total balance minus the reserved amount.">Available</abbr></th><th>USD Value</th></tr></thead>
-        <tbody>
-          {#each balances as b (b.coin)}
-            <tr data-testid="balance-row">
-              <td title={b.coin}>{b.coin}</td>
-              <td data-help title={`Total: ${fmtNum(b.total, 8)} ${b.coin}`}>{amt(b.total)}</td>
-              <td data-help title={`Reserved: ${fmtNum(b.spotHold ?? b.hold, 8)} ${b.coin}`}>{amt(b.spotHold ?? b.hold)}</td>
-              <td data-help title={`Available: ${fmtNum(b.total - (b.spotHold ?? b.hold), 8)} ${b.coin}`}>{amt(b.total - (b.spotHold ?? b.hold))}</td>
-              <td data-help title={`USD value: ${Number.isFinite(usdValue(b)) ? `${usdValue(b) < 0 ? '-' : ''}$${fmtNum(Math.abs(usdValue(b)), 8)}` : '—'}`}>{usd(usdValue(b))}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    {/snippet}
     <div class="detail-groups">
-      {#if balances.length}{@render fold('Balances', 'funds', balances.length, balanceTable)}{/if}
-      {#if exposure.length}{@render fold('Exposure', 'risk', exposure.length, exposureTable)}{/if}
+      {#if balances.length}
+        <section aria-label="Balances">
+          <h4 data-tone="funds">Balances</h4>
+          <table class="balances">
+            <thead><tr><th>Coin</th><th>Total</th><th><abbr title="Amount Hyperliquid reports as held, such as funds reserved for orders or margin.">Reserved</abbr></th><th><abbr title="Total balance minus the reserved amount.">Available</abbr></th><th>USD Value</th></tr></thead>
+            <tbody>
+              {#each balances as b (b.coin)}
+                <tr data-testid="balance-row">
+                  <td title={b.coin}>{b.coin}</td>
+                  <td data-help title={`Total: ${fmtNum(b.total, 8)} ${b.coin}`}>{amt(b.total)}</td>
+                  <td data-help title={`Reserved: ${fmtNum(b.spotHold ?? b.hold, 8)} ${b.coin}`}>{amt(b.spotHold ?? b.hold)}</td>
+                  <td data-help title={`Available: ${fmtNum(b.total - (b.spotHold ?? b.hold), 8)} ${b.coin}`}>{amt(b.total - (b.spotHold ?? b.hold))}</td>
+                  <td data-help title={`USD value: ${Number.isFinite(usdValue(b)) ? `${usdValue(b) < 0 ? '-' : ''}$${fmtNum(Math.abs(usdValue(b)), 8)}` : '—'}`}>{usd(usdValue(b))}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {/if}
+      {#if exposure.length}
+        <section aria-label="Exposure">
+          <h4 data-tone="risk">Exposure</h4>
+          <table>
+            <thead><tr><th>Coin</th><th>Position</th><th class="buy">Buys</th><th class="sell">Sells</th></tr></thead>
+            <tbody>
+              {#each exposure as x (x.coin)}
+                <tr data-testid="exposure-row">
+                  <td><Coin coin={x.coin} /></td>
+                  <td class:buy={x.szi > 0} class:sell={x.szi < 0}>{usd(x.posNtl)}</td>
+                  <td class="buy">{usd(x.buyNtl)}</td>
+                  <td class="sell">{usd(x.sellNtl)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {/if}
       <IdleYield />
     </div>
   {/if}
@@ -159,7 +155,6 @@
   }
   h4 { margin: 8px 0 4px; font-size: var(--fs); font-weight: 500; color: var(--bright); }
   .account-block > h4:first-child { margin-top: 0; }
-  summary { margin: 8px 0 4px; color: var(--bright); cursor: pointer; }
   p { margin: 0; }
   .rows, .detail-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items: start; gap: 12px 16px; }
   .rows { line-height: calc(var(--fs) * 1.25); }

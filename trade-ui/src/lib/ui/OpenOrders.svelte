@@ -2,9 +2,7 @@
   import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
   import { orderMargin, type OrderMargin } from '$lib/account/orderMargin.svelte';
   import { chases, stopChase } from '$lib/orders/chase.svelte';
-  import { inventory } from '$lib/account/inventory.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
-  import { settings } from '$lib/settings/settings.svelte';
   import { isSpot, nameOf } from '$lib/market/meta.svelte';
   import { fmtIn, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtWhen } from '$lib/util/format';
   import { market } from '$lib/market/market.svelte';
@@ -86,13 +84,6 @@
   $effect(() => {
     void [list, chaseList];
     for (const [row, top] of tops()) if (before.size && Math.abs(top - (before.get(row) ?? Infinity)) > 4) movedAt.set(row, performance.now());
-  });
-  // On a phone's Account tab the position totals above the list come and go, moving every row.
-  const totals = $derived(cards.current && settings.display.phoneTab === 'account' && inventory.positions.some((p) => p.szi !== 0));
-  let had: boolean | undefined;
-  $effect(() => {
-    if (had === !totals) for (const row of tops().keys()) movedAt.set(row, performance.now());
-    had = totals;
   });
   // A row that has just moved under the pointer ignores a press: it was aimed at the row that was there. A key stays on its own row.
   const act = (f: () => unknown) => async (e: MouseEvent) => {

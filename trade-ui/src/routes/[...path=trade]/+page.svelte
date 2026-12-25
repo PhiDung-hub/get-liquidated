@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { browser } from '$app/environment';
+  import { browser, version } from '$app/environment';
   import { pushState, replaceState } from '$app/navigation';
   import { updated } from '$app/state';
   import { onMount, untrack, type Component } from 'svelte';
@@ -364,7 +364,7 @@
   $effect(() => {
     if (tab === 'market' && ui.marketTab === 'chart' && accountFirst) phoneChart = true;
   });
-  const PHONE_TABS: [PhoneTab, string][] = [['market', 'Market'], ['trade', 'Trade'], ['summary', 'Summary'], ['account', 'Account']];
+  const PHONE_TABS: [PhoneTab, string][] = [['market', 'Market'], ['trade', 'Trade'], ['summary', 'Portfolio'], ['account', 'Account']];
   const SEGMENTS: [typeof ui.marketTab, string][] = [['chart', 'Chart'], ['book', 'Book'], ['trades', 'Trades'], ['funding', 'Funding']];
   function pickPhoneTab(e: MouseEvent, t: PhoneTab) {
     if (e.detail) (e.currentTarget as HTMLElement).blur();
@@ -498,7 +498,7 @@
       {#if tab === 'market'}<section class="positions" data-testid="phone-positions" class:minimized={settings.display.minimized.positions}><AccountTabs /></section>{/if}
       {#if tab === 'summary'}<section class="summary-tab" data-testid="phone-summary">{#await lazy.summary() then Summary}{#key viewAddress()}<Summary />{/key}{:catch}{/await}</section>{/if}
       {#if tab === 'account'}
-        <section class="me" data-testid="phone-account"><Connection />{#if viewAddress()}<Account /><Positions totalsOnly /><div class="positions" class:minimized={settings.display.minimized.positions}><AccountTabs /></div><div class="devices"><Devices /></div>{/if}<StatusBar /></section>
+        <section class="me" data-testid="phone-account"><Connection />{#if viewAddress()}<Account /><Positions totalsOnly /><div class="devices"><Devices /></div>{/if}<StatusBar /></section>
       {/if}
       <!-- One panel stays mounted on every tab: its coin-switch clear and typed scale/chase/TP-SL text live in the component. -->
       <div class="mobile-trade" class:shown={tab === 'trade'}>
@@ -513,6 +513,7 @@
           {label}
         </button>
       {/each}
+      <span class="version num" title={version} data-testid="phone-version">v{version.split(' · ')[0]}</span>
     </nav>
   {:else}
     <main
@@ -572,11 +573,11 @@
     </dialog>
   {/if}
   {#if ui.overlay === 'summary'}{#await lazy.summary() then Summary}
-    <dialog class="data-dialog flush" aria-label="Summary"
+    <dialog class="data-dialog flush" aria-label="Portfolio"
       {@attach (dialog) => { dialog.showModal(); return () => dialog.close(); }}
       onkeydown={(e) => { if (e.key === 'Escape') e.stopPropagation(); }}
       onclose={() => { if (ui.overlay === 'summary') ui.overlay = null; }}>
-      <header><strong>Summary</strong><button class="ui-tab" aria-label="Close summary" onclick={(e) => e.currentTarget.closest('dialog')?.close()}>✕</button></header>
+      <header><strong>Portfolio</strong><button class="ui-tab" aria-label="Close portfolio" onclick={(e) => e.currentTarget.closest('dialog')?.close()}>✕</button></header>
       {#key viewAddress()}<Summary />{/key}
     </dialog>
   {:catch}{/await}{/if}
@@ -663,7 +664,6 @@
   .market .pane.scrolls { overflow-y: auto; }
   .market[hidden], .market .pane[hidden] { display: none; }
   .positions { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 220px; background: var(--panel); }
-  .me .positions { flex: none; border-top: .5px solid var(--line); }
   .positions.minimized { min-height: 34px; }
   .positions :global(.tabs) { height: auto; }
   .positions :global(.body) { flex: none; }
@@ -678,6 +678,8 @@
   .devices :global([data-tone]) { margin-inline: -8px; }
   .tabbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line); }
   .tabbar button { height: 48px; padding-inline: 0; font-size: min(1em, 4.4vw); }
+  .version { display: none; align-self: center; padding-inline: 12px; color: var(--dim); font-size: max(8px, .857em); }
+  @media (min-width: 600px) { .tabbar { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; } .version { display: block; } .me :global([data-testid='build-version']) { display: none; } }
   .app.zen { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
   .zen > .topbar, .zen > :global(footer), .grid > .shut { display: none; }
 </style>

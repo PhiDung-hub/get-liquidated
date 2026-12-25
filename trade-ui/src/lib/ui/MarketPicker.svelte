@@ -252,7 +252,7 @@
     .mobile-sort button { padding: 5px 8px; }
     .wide { display: none; }
     .line2 { display: block; }
-    table { font-size: min(calc(var(--fs) * 1.167), 6vw); }
+    table { font-size: min(calc(var(--fs) * 1.167), 5.4vw); }
     .line2 { font-size: min(var(--fs), 3.7vw); }
     th, td { padding: 8px 4px; }
     td { white-space: normal; }

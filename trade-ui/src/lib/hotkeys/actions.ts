@@ -9,7 +9,7 @@ import { marketBuyPx, resolveSize, refPx } from '$lib/orders/size';
 import { limitDraft, bestPx } from '$lib/orders/limit';
 import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
 import { marketEntry, withExits } from '$lib/orders/entry';
-import { place, cancelCloids, closePosition, closeAll, assertPerp, REDUCE_SPOT } from '$lib/orders/execute';
+import { place, cancelCloids, closePosition, closeAll, assertPerp, assertPositionsLoaded, REDUCE_SPOT } from '$lib/orders/execute';
 import { startChase, stopChase, chaseOwning, capFromPct } from '$lib/orders/chase.svelte';
 import { openSweep, stopThenCancel } from '$lib/orders/sweep.svelte';
 import { ticket, nudgeSize } from '$lib/orders/ticket.svelte';
@@ -103,6 +103,7 @@ async function cancelSide(isBuy: boolean) {
 function closeLimit(held?: number) {
   assertPerp(coin());
   if (settings.closeMode === 'limit') return closePosition(coin(), 'limit', undefined, held);
+  assertPositionsLoaded();
   const p = positionOf(coin());
   if (!p || p.szi === 0) throw new Error(`no ${coin()} position`);
   return chase(p.szi < 0, Math.abs(p.szi), true);
@@ -111,6 +112,7 @@ function closeLimit(held?: number) {
 function positionExit(kind: 'TP' | 'SL') {
   const c = coin();
   assertPerp(c);
+  assertPositionsLoaded();
   if (!positionOf(c)?.szi) throw new Error(`no ${c} position`);
   if (!listed(c)) throw new Error(`${c} is not in the market list yet`);
   ui.overlay = { kind: 'positionTpsl', coin: c, focus: kind };

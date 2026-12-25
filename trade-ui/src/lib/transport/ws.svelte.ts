@@ -69,7 +69,7 @@ export class Socket {
   private holdUntil = 0;
   private holdMs = 0;
   private ws: WebSocket | null = null;
-  private subs = new Map<string, { sub: Sub; handlers: Set<(d: any) => void>; acks: Set<() => void>; fails: Set<() => void>; unacked: boolean }>();
+  private subs = new Map<string, { sub: Sub; handlers: Set<(d: any) => void>; acks: Set<() => void>; fails: Set<(closed?: boolean) => void>; unacked: boolean }>();
   private pending = new Map<number, Pending>();
   private nextId = 1;
   private backoff = RECONNECT_MIN_MS;
@@ -115,9 +115,9 @@ export class Socket {
 
   /**
    * `onAck` runs on each subscribe ack from HL for this subscription, including the ones a reconnect brings.
-   * `onFail` runs when HL refuses it: an error frame echoing it, or the socket closing before its ack (HL drops the whole socket on an unknown dex).
+   * `onFail` runs when HL refuses it: an error frame echoing it, or, with `closed`, the socket closing before its ack (HL drops the whole socket on an unknown dex).
    */
-  subscribe(sub: Sub, handler: (data: any) => void, onAck?: () => void, onFail?: () => void): () => void {
+  subscribe(sub: Sub, handler: (data: any) => void, onAck?: () => void, onFail?: (closed?: boolean) => void): () => void {
     const key = subKey(sub);
     let entry = this.subs.get(key);
     if (!entry) {
@@ -347,7 +347,7 @@ export class Socket {
     for (const e of this.subs.values()) {
       if (!e.unacked) continue;
       e.unacked = false;
-      e.fails.forEach((f) => f());
+      e.fails.forEach((f) => f(true));
     }
     const stable = this.openedAt > 0 && performance.now() - this.openedAt >= STABLE_MS;
     this.openedAt = 0;

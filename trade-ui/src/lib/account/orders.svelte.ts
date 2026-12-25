@@ -68,10 +68,17 @@ export const isTrailing = (o: { oid: number; orderType?: string }) => o.orderTyp
 const parts = new Map<string, OpenOrder[]>();
 let feeds = 1;
 
-export function resetOrders(n = 1) {
+export function resetOrders() {
   parts.clear();
-  feeds = n;
+  feeds = 1;
   Object.assign(openOrders, { list: [], loaded: false });
+}
+/** One feed per dex from here on. What is listed stays until each answers: the switch can come in the middle of an outage. */
+export function splitOrders(dexes: string[]) {
+  parts.clear();
+  feeds = dexes.length;
+  if (openOrders.loaded) for (const dex of dexes) parts.set(dex, openOrders.list.filter((o) => dexOf(o.coin) === dex));
+  listOrders();
 }
 
 export function applyOpenOrders(d: any) {
@@ -82,6 +89,8 @@ export function applyOpenOrders(d: any) {
 /** One dex read over REST; the others stay as they are. `at` stays too, so that an order on another dex is still known to be unlisted. */
 export function mergeOpenOrders(dex: string, orders: any) {
   const [part, rows] = [feeds === 1 ? '' : dex, arr<any>(orders, 'orders').map(order)];
+  // No feed would ever take these rows away again.
+  if (!parts.has(part)) return;
   parts.set(part, [...rows, ...(parts.get(part) ?? []).filter((o) => dexOf(o.coin) !== dex)]);
   listOrders();
 }

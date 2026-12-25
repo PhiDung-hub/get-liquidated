@@ -13,7 +13,7 @@ import type { Action } from '$lib/exchange/actions';
 import { LAST_ANSWER_MS } from '$lib/transport/clock';
 import { chases } from '$lib/orders/chase.svelte';
 import { applyClearinghouse, applySpot, inventory, mergeClearinghouse, spotCoins } from './inventory.svelte';
-import { applyOpenOrders, applyOrderUpdates, mergeOpenOrders, openOrders, resetOrders } from './orders.svelte';
+import { applyOpenOrders, applyOrderUpdates, mergeOpenOrders, openOrders, resetOrders, splitOrders } from './orders.svelte';
 import { fills, liveFills, mergeFills, seedFills } from './fills.svelte';
 import { applyFundings, funding } from './funding.svelte';
 import { applyAssetData, assetData } from './assetData.svelte';
@@ -76,7 +76,7 @@ function reader(user: string) {
     if (!dex) proveEnded(got[1].status === 'fulfilled'), got.push(...(await Promise.allSettled([get({ type: 'spotClearinghouseState' }, (d) => applySpot({ spotState: d }, true))])));
     const failed = got.find((r) => r.status === 'rejected');
     if (failed) throw failed.reason;
-    if (at > until && due.get(dex) === until) due.delete(dex);
+    if (at >= until && due.get(dex) === until) due.delete(dex);
   };
   const round = async () => {
     [timer, busy, began] = [undefined, true, performance.now()];
@@ -158,7 +158,11 @@ function userFeeds(user: string, pm: boolean) {
     })),
     socket.subscribe({ type: 'userFundings', user }, safe('userFundings', applyFundings))
   ];
-  const timer = setInterval(() => pollRate(user), 30_000);
+  const timer = setInterval(() => {
+    void pollRate(user);
+    // With no live socket, only a read tells that a resting order filled.
+    if (!socket.live) rest.ask([...new Set(['', ...inventory.positions.map((p) => p.dex), ...openOrders.list.map((o) => dexOf(o.coin))])], 0);
+  }, 30_000);
   void pollRate(user);
   return () => {
     clearInterval(timer);
@@ -171,18 +175,22 @@ function userFeeds(user: string, pm: boolean) {
 
 let feedUser: string | null = null;
 const orderFeed = $state({ perDex: false });
+// ALL_DEXS was acked in this session, and how many sockets in a row closed before acking it since.
+let [served, flaps] = [false, 0];
 
 /** HL's own UI reads every dex's orders through the undocumented ALL_DEXS; if HL refuses it, one feed per listed dex takes over for the session. */
 function orderFeeds(user: string, perDex: boolean, dexes: string[]): () => void {
   const onOrders = safe('openOrders', (d) => (applyOpenOrders(d), proved(prove())));
   if (!perDex) {
-    resetOrders(1);
-    return socket.subscribe({ type: 'openOrders', user, dex: 'ALL_DEXS' }, onOrders, undefined, () => {
+    resetOrders();
+    return socket.subscribe({ type: 'openOrders', user, dex: 'ALL_DEXS' }, onOrders, () => void ([served, flaps] = [true, 0]), (closed) => {
+      // A connection that comes and goes at once refused nothing.
+      if (closed && served && ++flaps < 3) return;
       console.warn('openOrders ALL_DEXS refused, subscribing per dex');
       orderFeed.perDex = true;
     });
   }
-  resetOrders(dexes.length);
+  splitOrders(dexes);
   const offs = dexes.map((dex) => socket.subscribe({ type: 'openOrders', user, dex }, onOrders));
   return () => offs.forEach((off) => off());
 }

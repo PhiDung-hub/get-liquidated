@@ -7,7 +7,7 @@ import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { LAST_ANSWER_MS } from '$lib/transport/clock';
 import { orderInfo } from '$lib/transport/info';
-import { noAnswer } from '$lib/transport/ws.svelte';
+import { noAnswer, socket } from '$lib/transport/ws.svelte';
 import { inventory, positionOf } from '$lib/account/inventory.svelte';
 import { filledSizeOf, fillEvents, fills } from '$lib/account/fills.svelte';
 import { isTrailing, openCount, openOrders, unlisted, type OpenOrder } from '$lib/account/orders.svelte';
@@ -430,8 +430,12 @@ export async function cancelOrders(all: { coin: string; oid: number; cloid?: str
 export const cancelEverything = () => cancelOrders(openOrders.list);
 
 /** `held` is the signed position, the feed's unless the exchange just reported it. */
-export async function closePosition(coin: string, mode: 'market' | 'limit', ref?: number, held = positionOf(coin)?.szi ?? 0): Promise<Entry[]> {
+export async function closePosition(coin: string, mode: 'market' | 'limit', ref?: number, held = positionOf(coin)?.szi): Promise<Entry[]> {
   assertPerp(coin);
+  if (held === undefined) {
+    assertPositionsLoaded();
+    if (!socket.live) throw new Error(`could not read the ${coin} position from Hyperliquid: try again`);
+  }
   if (!held) throw new Error(`no ${coin} position`);
   if (mode === 'limit' && coin !== market.coin) throw new Error(`select ${coin} to close at limit`);
   return closePart(coin, Math.abs(held), mode === 'limit' ? bestPx(held < 0) : undefined, ref, held, 'Alo');
@@ -575,16 +579,27 @@ export function justOpened(): string[] {
   return [...[...last.values()].filter((e) => !e.reduceOnly).map((e) => e.coin), ...left];
 }
 
+/** With no live socket an order may have filled unseen: every position on the dexes in use, and the dexes that could not be read. */
+async function positionsUnseen(coins: string[]): Promise<[Map<string, number>, string[]]> {
+  const dexes = [...new Set(['', ...dexesOf([...coins, ...openOrders.list.map((o) => o.coin)])])];
+  const reads = await Promise.allSettled(dexes.map((dex) => positionsOn([dex])));
+  const lost = dexes.filter((_, i) => reads[i].status === 'rejected');
+  if (lost.length === dexes.length) throw (reads[0] as PromiseRejectedResult).reason;
+  return [new Map(reads.flatMap((r) => (r.status === 'fulfilled' ? [...r.value] : []))), lost];
+}
+
 /** Every perp position closed at once as `c` (market) or Shift+C (reduce-only ALO at its best price) would close it; orders are left alone. */
 export async function closeAll(mode: 'market' | 'limit') {
   if (!inventory.loaded) throw new Error('positions not loaded yet');
+  const live = socket.live;
   const coins = [...new Set([...inventory.positions.filter((p) => p.szi !== 0 && !isSpot(p.coin)).map((p) => p.coin), ...justOpened()])];
-  if (!coins.length) return void toast.error('no positions to close');
+  if (live && !coins.length) return void toast.error('no positions to close');
   closing.n++;
   try {
-    const held = await positionsOn(dexesOf(coins));
-    const open = coins.filter((c) => held.has(c));
-    if (!open.length) return void toast.error('no positions to close');
+    const [held, lost] = live ? [await positionsOn(dexesOf(coins)), []] : await positionsUnseen(coins);
+    const open = live ? coins.filter((c) => held.has(c)) : [...held.keys()];
+    const unread = lost.length ? `could not read ${lost.map((d) => d || 'the main markets').join(', ')}: try again` : '';
+    if (!open.length) return void toast.error(unread || 'no positions to close');
     const results = await Promise.allSettled(open.map(async (c) => {
       const szi = held.get(c)!;
       return closePart(c, Math.abs(szi), mode === 'limit' ? await passivePx(c, szi < 0) : undefined, undefined, szi, 'Alo');
@@ -592,7 +607,8 @@ export async function closeAll(mode: 'market' | 'limit') {
     const failed = open.map((c, i) => [c, results[i].status === 'rejected' ? (results[i].reason as Error)?.message || 'failed' : ''] as const).filter(([, why]) => why);
     const sent = open.length - failed.length;
     const head = `Close all ${mode === 'market' ? 'at market' : 'with ALO'}: ${sent} of ${open.length} sent`;
-    if (failed.length) toast.error(`${head} · failed ${failed.map(([c, why]) => `${nameOf(c)} (${readable(c, why)})`).join(', ')}`);
+    const refused = failed.length ? `failed ${failed.map(([c, why]) => `${nameOf(c)} (${readable(c, why)})`).join(', ')}` : '';
+    if (refused || unread) toast.error([head, refused, unread].filter(Boolean).join(' · '));
   } finally {
     closing.n--;
   }

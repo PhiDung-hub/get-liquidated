@@ -121,7 +121,7 @@ td { padding: 3px 8px; white-space: nowrap; }
   html [role='dialog'][data-sheet] {
     --clear: max(var(--kb, 0px), env(safe-area-inset-bottom));
     top: auto; right: max(8px, env(safe-area-inset-right)); bottom: calc(8px + var(--clear)); left: max(8px, env(safe-area-inset-left));
-    width: auto; max-width: 560px; max-height: min(90dvh, calc(100dvh - 16px - var(--clear))); margin-inline: auto; padding: 16px 12px 12px;
+    width: auto; max-width: 560px; max-height: min(90dvh, calc(100dvh - 16px - env(safe-area-inset-top) - var(--clear))); margin-inline: auto; padding: 16px 12px 12px;
     transform: none; overflow-y: auto; scroll-padding-bottom: 80px;
   }
   /* Sticky insets count from inside the card's padding; the spread paints the row's opaque band over that padding. */

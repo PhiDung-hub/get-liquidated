@@ -18,10 +18,10 @@ const bar = (c: any): Bar => ({
   time: num(c.t, 't'), open: num(c.o, 'o'), high: num(c.h, 'h'), low: num(c.l, 'l'), close: num(c.c, 'c'), volume: num(c.v, 'v')
 });
 
-/** 500 bars back, and at least back to 00:00 UTC so today's VWAP starts at the reset (1m reaches 1,440 bars, under HL's 5,000 cap). */
+/** 1,000 bars back, as EMA 200 needs about 800 to settle, and at least back to 00:00 UTC so today's VWAP starts at the reset (1m reaches 1,440 bars, under HL's 5,000 cap). */
 export const snapshotFrom = (interval: Interval, now: number) => dailySource(interval)
-  ? Math.max(barOffset(barStart(now, MS[interval]), MS[interval], -500), barStart(now - 4999 * MS['1d'], MS[interval]))
-  : Math.min(now - 500 * MS[interval], now - (now % 864e5));
+  ? Math.max(barOffset(barStart(now, MS[interval]), MS[interval], -1000), barStart(now - 4999 * MS['1d'], MS[interval]))
+  : Math.min(now - 1000 * MS[interval], now - (now % 864e5));
 
 async function sourceSnapshot(coin: string, interval: Interval, startTime: number, endTime = Date.now()): Promise<Bar[]> {
   const req = candleRequest(coin, interval, startTime, endTime);

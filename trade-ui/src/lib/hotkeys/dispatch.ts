@@ -8,6 +8,7 @@ import { balanceOf, nextFeed, positionOf } from '$lib/account/inventory.svelte';
 import { fills } from '$lib/account/fills.svelte';
 import { openOrders } from '$lib/account/orders.svelte';
 import { balanceOn, positionsOn } from '$lib/orders/execute';
+import { socket } from '$lib/transport/ws.svelte';
 import { viewAddress } from '$lib/session/session.svelte';
 import { toast } from '$lib/ui/toast.svelte';
 import { enter, ui } from '$lib/ui/state.svelte';
@@ -135,16 +136,17 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function caughtUp(coin: string, read: boolean): Promise<number | undefined> {
   const from = since.get(coin) ?? 0, recent = Date.now() - CATCH_UP_MS;
   const done = ledger.entries.filter((e) => e.coin === coin && (e.t >= from || (e.movedAt ?? e.t) >= recent));
-  // An order placed elsewhere or before a reload is not in the ledger, so the fill feed counts too.
+  // An order placed elsewhere or before a reload is not in the ledger, so the fill feed counts too; with no live socket neither can tell.
   const own = done.some((e) => e.state === 'filled' || (e.filledSz ?? 0) > 0);
-  const filled = own || (fills.list.find((f) => f.coin === coin)?.time ?? 0) >= Date.now() - FILL_MS;
+  const filled = own || !socket.live || (fills.list.find((f) => f.coin === coin)?.time ?? 0) >= Date.now() - FILL_MS;
   // On spot the size is the base token's balance.
   const base = meta.byName.get(coin)?.spot ? meta.byName.get(coin)!.base : '';
   const szi = () => (base ? balanceOf(base) : (positionOf(coin)?.szi ?? 0)), was = szi();
   // A refused read (a 429) leaves only the feed: wait, up to the cap, for it to move. When only the fill feed asked, the feed may already show it, so a slow or refused read never holds the key.
   const reported = () => (base ? balanceOn(base) : positionsOn([dexOf(coin)]).then((m) => m.get(coin) ?? 0));
   const asked = filled ? reported().then((n) => n, () => undefined) : null;
-  const want = own ? await asked : asked && ((await Promise.race([asked, sleep(CATCH_UP_MS)])) as number | undefined ?? null);
+  // With no live socket and no position on screen, only the answer can tell.
+  const want = own || (!socket.live && !was) ? await asked : asked && ((await Promise.race([asked, sleep(CATCH_UP_MS)])) as number | undefined ?? null);
   if (read && typeof want === 'number') return want;
   const sized = () => want === null || (want === undefined ? szi() !== was : Math.abs(szi() - want) < 1e-9);
   const listed = () => done.every((e) => e.state !== 'resting' || !e.oid || openOrders.list.some((o) => o.oid === e.oid));

@@ -751,6 +751,9 @@
 
   /** lightweight-charts pans price on a drag only while auto-scale is off, so a press in the price plot turns it off and a release that moved less than 4px vertically turns it back on. */
   function pressPlot(e: MouseEvent) {
+    // A pan let go outside the chart would leave the crosshair, and with it the legend, on an old bar.
+    const leave = (u: MouseEvent) => u.target !== e.target && e.target!.dispatchEvent(new MouseEvent('mouseleave'));
+    if (e.button === 0) window.addEventListener('mouseup', leave, { once: true });
     const ps = chart!.priceScale('right');
     const r = el.getBoundingClientRect();
     if (e.button !== 0 || e.clientX >= r.right - ps.width() || e.clientX < r.left + leftWidth(chart!) || e.clientY >= r.top + chart!.panes()[0].getHeight()) return;
@@ -1108,6 +1111,7 @@
       let loadingOlder = false;
       let exhausted = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let reformat = 0;
       retrying = false;
       const retry = (e: unknown) => {
         if (!live) return;
@@ -1213,7 +1217,7 @@
         // Before the candle, so the studies are drawn before the chart's own frame and share its paint.
         drawSoon();
         // A price that loses a digit has one more decimal. In the frame, after the studies are drawn, for the reason show() formats last.
-        if (pxDecimals(b.close, meta.byName.get(coin)?.szDecimals ?? 0, meta.byName.get(coin)?.spot) > decimals) requestAnimationFrame(() => live && format(bars.at(-1)!.close));
+        if (pxDecimals(b.close, meta.byName.get(coin)?.szDecimals ?? 0, meta.byName.get(coin)?.spot) > decimals) reformat ||= requestAnimationFrame(() => ((reformat = 0), live && format(bars.at(-1)!.close)));
         if (b.time !== bars.at(-1)?.time) drawFlowSoon();
         candles.update(toCandle(b));
         volume.update(toVol(b));

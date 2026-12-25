@@ -685,6 +685,7 @@
     .form { gap: 4px; }
     .acct .gear { font-size: 1.3em; }
     .size-field :global(input) { flex: 1 1 calc(var(--chars) * 1ch + 1ch); width: auto; }
+    .size-field :global([data-testid='panel-unit']) { font-size: min(1em, 6.6cqi); }
     .two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15em), 1fr)); }
     .two.scale-options { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
     .scale-options :global(.label) { font-size: max(10px, calc(var(--fs) * 0.857)); }

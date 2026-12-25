@@ -492,7 +492,7 @@
           {/each}
         </nav>
         <div class="pane" hidden={ui.marketTab !== 'chart'}>{#if phoneChart}<Chart />{/if}</div>
-        {#if tab === 'market' && ui.marketTab !== 'chart'}<div class="pane" class:trades={ui.marketTab === 'trades'}>{#if ui.marketTab === 'book'}<OrderBook totals onpick={() => { settings.display.phoneTab = 'trade'; persist(); }} />{:else if ui.marketTab === 'funding'}<MarketFunding />{:else}<Trades />{/if}</div>{/if}
+        {#if tab === 'market' && ui.marketTab !== 'chart'}{#key ui.marketTab}<div class="pane" class:scrolls={ui.marketTab !== 'funding'}>{#if ui.marketTab === 'book'}<OrderBook totals onpick={() => { settings.display.phoneTab = 'trade'; persist(); }} />{:else if ui.marketTab === 'funding'}<MarketFunding />{:else}<Trades />{/if}</div>{/key}{/if}
       </section>
       {#if tab === 'market'}<section class="positions" data-testid="phone-positions" class:minimized={settings.display.minimized.positions}><AccountTabs /></section>{/if}
       {#if tab === 'account'}
@@ -647,7 +647,7 @@
   .market.full + .positions { flex: none; min-height: 0; }
   @media (pointer: coarse) and (max-height: 500px) { .market:not(.full) { flex-basis: max(160px, calc(100% - 38px)); } .app:has(.market.full:not([hidden])) > :is(.topbar, .tabbar) { height: 0; padding: 0; border: 0; overflow: hidden; } }
   .market .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  .market .pane.trades { overflow-y: auto; }
+  .market .pane.scrolls { overflow-y: auto; }
   .market[hidden], .market .pane[hidden] { display: none; }
   .positions { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 220px; background: var(--panel); }
   .me .positions { flex: none; border-top: .5px solid var(--line); }

@@ -173,6 +173,8 @@
     .ob { font-size: max(8px, calc(var(--fs) * 0.833)); }
     .cols, .row { column-gap: 6px; padding-inline: 4px; }
     .bins { padding: 0 4px; }
+    .ob.full { flex: 1 0 auto; }
+    .full .ladder { min-height: calc(7 * (1.4em + 2px) + 6px); }
     .spread > :first-child { display: none; }
     .spread { gap: 8px; }
   }

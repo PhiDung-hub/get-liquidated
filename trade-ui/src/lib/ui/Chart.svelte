@@ -788,7 +788,7 @@
   const drawSoon = () => (frame ||= requestAnimationFrame(() => ((frame = 0), draw())));
   let flowFrame = 0;
   const drawFlowSoon = () => {
-    if (flowFrame || document.hidden || !chart || !insts.some((k) => k.def.flow && !k.study.hidden)) return;
+    if (flowFrame || document.hidden || !chart || !chartWidth || !insts.some((k) => k.def.flow && !k.study.hidden)) return;
     flowFrame = requestAnimationFrame(() => {
       flowFrame = 0;
       if (chart && !document.hidden) drawFlow();
@@ -1060,11 +1060,15 @@
   });
 
   let heal = () => {};
+  let redraw = () => {};
   let older = (_: { from: number }) => {};
   let goal: { coin: string; from: number; to: number } | null = null;
   let reveal = () => {};
   $effect(() => {
     if (socket.reconnects) untrack(heal);
+  });
+  $effect(() => {
+    if (chartWidth) untrack(redraw);
   });
 
   $effect(() => {
@@ -1092,6 +1096,7 @@
       let loaded = false;
       let loadingOlder = false;
       let exhausted = false;
+      let behind = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let reformat = 0;
       retrying = false;
@@ -1129,6 +1134,12 @@
         reveal();
       };
       load();
+      // Bars that came while another phone tab hid the chart.
+      redraw = () => {
+        if (behind) show(bars);
+        else drawFlowSoon();
+        behind = false;
+      };
       // Bars the live feed missed while the socket was down, asked again from the newest bar a snapshot answered; live bars since stay.
       heal = () => {
         if (!bars.length) return;
@@ -1192,6 +1203,11 @@
       const off = feed.watch((b) => {
         // A late frame for an older bar: update() would throw on it.
         if (!live || b.time < (bars.at(-1)?.time ?? 0)) return;
+        if (loaded && bars.length && !chartWidth) {
+          behind = true;
+          addBar(b);
+          return feed.keep(bars);
+        }
         if (!bars.length) {
           format(b.close);
           empty = false;

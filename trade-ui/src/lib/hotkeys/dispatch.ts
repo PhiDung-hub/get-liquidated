@@ -2,7 +2,7 @@ import { ticketText } from '$lib/ui/order/OrderPanel.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { dexOf, isSpot, meta, nameOf } from '$lib/market/meta.svelte';
-import { lastGroup, ledger } from '$lib/exchange/ledger.svelte';
+import { lastGroup, ledger, type Entry } from '$lib/exchange/ledger.svelte';
 import { BATCH } from '$lib/exchange/send';
 import { balanceOf, nextFeed, positionOf } from '$lib/account/inventory.svelte';
 import { fills } from '$lib/account/fills.svelte';
@@ -53,9 +53,9 @@ const ofPosition = (a: ActionDef) => {
   const t = SIZED[a.id];
   return !!t && settings.hotkeySizes[t].unit === 'pct' && settings.hotkeySizes[t].basis === 'position';
 };
-// A market or limit close and a key sized at a % of the position size from the position read when it succeeds, not the feed.
+// A close and a key sized at a % of the position size from the position read when it succeeds, not the feed.
 const fromRead = (a: ActionDef) =>
-  a.id === 'close' || (a.id === 'closeLimit' && settings.closeMode === 'limit') || (ofPosition(a) && SIZED[a.id] !== 'chase' && !(SIZED[a.id] === 'scale' && scaleFromTicket(a.id === 'scaleBuy')));
+  a.id === 'close' || a.id === 'closeLimit' || (ofPosition(a) && SIZED[a.id] !== 'chase' && !(SIZED[a.id] === 'scale' && scaleFromTicket(a.id === 'scaleBuy')));
 // On spot these are refused before any read: there is no position to close or size from.
 const spotRefused = (a: ActionDef) => isSpot(market.coin) && (a.id === 'close' || a.id === 'closeLimit' || ofPosition(a));
 /** The one press ahead is a scale of several batches, all in the ledger: its cancel takes each batch once it is acked, so one nobody answers holds nothing back. */
@@ -160,8 +160,13 @@ async function caughtUp(coin: string, read: boolean, closing: boolean): Promise<
   const from = since.get(coin) ?? 0, recent = Date.now() - CATCH_UP_MS;
   const done = ledger.entries.filter((e) => e.coin === coin && (e.t >= from || (e.movedAt ?? e.t) >= recent));
   // An order placed elsewhere or before a reload is not in the ledger, so the fill feed counts too; with no live socket neither can tell.
-  const own = done.some((e) => e.state === 'filled' || (e.filledSz ?? 0) > 0);
-  const filled = own || !socket.live || (fills.list.find((f) => f.coin === coin)?.time ?? 0) >= Date.now() - FILL_MS;
+  const hit = (e: Entry) => e.state === 'filled' || (e.filledSz ?? 0) > 0;
+  const own = done.some(hit);
+  // For a close, one the fill feed has not listed yet counts longer than the 2s.
+  const unfed = (e: Entry) => e.coin === coin && (e.movedAt ?? e.t) >= Date.now() - FILL_MS && !fills.list.some((f) => f.oid === e.oid);
+  const late = closing && !own && ledger.entries.some((e) => hit(e) && unfed(e));
+  const fed = (fills.list.find((f) => f.coin === coin)?.time ?? 0) >= Date.now() - FILL_MS;
+  const filled = own || late || !socket.live || fed;
   // On spot the size is the base token's balance.
   const base = meta.byName.get(coin)?.spot ? meta.byName.get(coin)!.base : '';
   const szi = () => (base ? balanceOf(base) : (positionOf(coin)?.szi ?? 0)), was = szi();
@@ -171,7 +176,7 @@ async function caughtUp(coin: string, read: boolean, closing: boolean): Promise<
   let want: number | null | undefined = asked && ((await Promise.race([asked, sleep(CATCH_UP_MS)])) as number | undefined ?? null);
   // Only the answer can tell after this tab's own fill, or with no live socket and nothing on screen. A close may go at the screen's size unless that may be short, as it is reduce-only.
   // Refused with no live socket, the feed cannot move either: the size on screen is all there is.
-  if (asked && want === null && (closing && was ? screenShort(coin) : own || (!socket.live && !was))) want = (await asked) ?? (socket.live || !was ? undefined : null);
+  if (asked && want === null && (closing && was ? (fed || !late) && screenShort(coin) : own || late || (!socket.live && !was))) want = (await asked) ?? (socket.live || !was ? undefined : null);
   if (read && typeof want === 'number') return want;
   const sized = () => want === null || (want === undefined ? szi() !== was : Math.abs(szi() - want) < 1e-9);
   const listed = () => done.every((e) => e.state !== 'resting' || !e.oid || openOrders.list.some((o) => o.oid === e.oid));

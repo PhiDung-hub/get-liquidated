@@ -76,6 +76,11 @@ select { appearance: none; padding-right: 26px; background-image: url("data:imag
 .ui-tab:is(.on, [aria-pressed='true'], [aria-selected='true']) { background: var(--selected-bg); color: var(--selected-text); }
 .ui-tabs > .ui-tab { border-radius: 0; }
 .ui-tabs > .ui-tab:is(.on, [aria-pressed='true'], [aria-selected='true']) { background: none; box-shadow: inset 0 -1px 0 var(--accent); }
+/* A contrast theme drops backgrounds and shadows, and with them which choice is on. */
+@media (forced-colors: active) {
+  button:is([aria-pressed='true'], [aria-checked='true'], [aria-selected='true']) { forced-color-adjust: none; background: Highlight !important; }
+  button:is([aria-pressed='true'], [aria-checked='true'], [aria-selected='true']), button:is([aria-pressed='true'], [aria-checked='true'], [aria-selected='true']) * { color: HighlightText !important; }
+}
 .ui-menu { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--menu-shadow); }
 .ui-menu:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ui-field { border: 1px solid var(--surface); border-radius: var(--radius); }

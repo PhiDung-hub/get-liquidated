@@ -277,11 +277,17 @@ async function modify(c: Chase, rt: Runtime, px: number) {
 
 const adopt = (c: Chase, o: Pick<OrderState, 'px' | 'origSz' | 'oid'>) => void (moved(c.oids.at(-1), o.oid), (c.px = o.px), (c.live = o.origSz), c.oids.includes(o.oid) || c.oids.push(o.oid));
 
+/** Told to the ledger too, so the close keys know of the position before the feeds show it. */
+function filled(c: Chase, o: OrderState) {
+  applyOrderUpdate(c.cloid, o.status, o.oid, o);
+  void stopChase(c.id, 'filled');
+}
+
 /** After a definite rejection the modify placed nothing new, but its cancel half may have run. Ask, never resend blind. */
 async function resync(c: Chase, rt: Runtime, why: string) {
   const o = await chasedOrder(c);
   if (!o) return void stopChase(c.id, `lost track of order: ${why}`);
-  if (o.status === 'filled') return void stopChase(c.id, 'filled');
+  if (o.status === 'filled') return filled(c, o);
   if (o.status === 'open') return adopt(c, o);
   if (/cannot modify/i.test(why)) return void stopChase(c.id, 'cancelled elsewhere');
   if (c.state === 'chasing') await replace(c, rt, why, o.sz);
@@ -298,7 +304,7 @@ async function unsure(c: Chase, rt: Runtime, until: number | null) {
     for (;;) {
       const final = cancelsFirst(c) || past(20_000) || (until === null ? past(7000) : expired(until, socket.state === 'open'));
       const o = await orderState(c.cloid);
-      if (o?.status === 'filled') return void stopChase(c.id, 'filled');
+      if (o?.status === 'filled') return filled(c, o);
       if (o?.status === 'open' && (final || o.oid !== was)) return adopt(c, o);
       if (final || (o && o.status !== 'open')) break;
       await new Promise((r) => setTimeout(r, 500));

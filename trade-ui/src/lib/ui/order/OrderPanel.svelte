@@ -650,6 +650,7 @@
   }
   .check input:checked { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 3px var(--panel); }
   .check input:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+  @media (forced-colors: active) { .check input { appearance: auto; } }
   .tif { position: relative; display: flex; align-items: center; gap: 6px; margin-left: auto; }
   .tif-help { display: inline-flex; }
   .help { padding: 0; background: none; color: var(--dim); }

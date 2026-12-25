@@ -492,6 +492,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     raf ||= requestAnimationFrame(loop);
   };
   const kick = () => {
+    if (!width) return;
     lineLabels.size = Math.round(parseFloat(getComputedStyle(el).getPropertyValue('--fs')) * 1.4);
     wake();
   };

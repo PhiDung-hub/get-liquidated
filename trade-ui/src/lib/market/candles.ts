@@ -90,7 +90,7 @@ function saveLater(key: string, read: () => Cached | null) {
 }
 
 /** The newest KEPT coin and interval pairs stay cached, so the store does not grow with every market ever opened. */
-const KEPT = 12;
+const KEPT = 20;
 
 const subscribe = (coin: string, interval: Interval, f: (b: Bar) => void) =>
   socket.subscribe({ type: 'candle', coin, interval: dailySource(interval) ? '1d' : interval }, (c) => {

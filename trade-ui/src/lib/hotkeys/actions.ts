@@ -109,9 +109,9 @@ function closeLimit(held?: number) {
   assertPerp(coin());
   if (settings.closeMode === 'limit') return closePosition(coin(), 'limit', undefined, held);
   assertPositionsLoaded();
-  const p = positionOf(coin());
-  if (!p || p.szi === 0) throw new Error(`no ${coin()} position`);
-  return chase(p.szi < 0, Math.abs(p.szi), true);
+  const szi = held ?? positionOf(coin())?.szi;
+  if (!szi) throw new Error(`no ${coin()} position`);
+  return chase(szi < 0, Math.abs(szi), true);
 }
 
 function positionExit(kind: 'TP' | 'SL') {

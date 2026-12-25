@@ -181,7 +181,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     const l: Line = { coin, interval, from: Math.min(from, had[0]?.time ?? from), have: Math.min(from, had[0]?.time ?? from), s, bars: [], pts: [], dec: 2, off: () => {} };
     lines.set(coin, l);
     const feed = candleFeed(coin, interval);
-    const load = () => feed.load(since);
+    const load = () => feed.load(since, true);
     // One retry 1–3 s later: HL refuses a snapshot over the per-IP weight (a 429 post error frame), as on a reload right after another.
     const again = () => new Promise((r) => setTimeout(r, 1000 + Math.random() * 2000)).then(() => (lines.get(coin) === l ? load() : []));
     const fetched = !dailySource(interval) && since >= barStart(now, MS[interval]) ? Promise.resolve([]) : load().catch(again);

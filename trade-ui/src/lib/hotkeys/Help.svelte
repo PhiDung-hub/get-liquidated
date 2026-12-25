@@ -9,6 +9,7 @@
   let { activate }: { activate: (a: ActionDef) => boolean } = $props();
   // Handled by the chart itself, not the keymap: the dispatcher drops Ctrl, and mouse gestures have no binding.
   const FIXED = [['Shift+drag', 'Measure (also 📏)'], ['Del / Backspace', 'Delete selected drawing'], ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / redo drawing']];
+  const placeKey = $derived(bindingsFor('placeTicket').map(keyLabel).join(' or '));
   let query = $state('');
   let group = $state<Group>('Navigation');
   let selected = $state(0);
@@ -109,7 +110,7 @@
   </div>
   <footer>
     {#if migrationMatch}<button onclick={() => (ui.overlay = 'migration')}>Move from Hyperliquid</button>{/if}
-    <p class="dim">Ignored while typing, with Ctrl or Cmd held, with Alt held unless the combo is bound, or on key repeat. Every page load starts disarmed; blur, a hidden tab or idle time disarms.</p>
+    <p class="dim">Ignored while typing{placeKey ? `, except ${placeKey} in the order form, which places the ticket while armed` : ''}, with Ctrl or Cmd held, with Alt held unless the combo is bound, or on key repeat. Every page load starts disarmed; blur, a hidden tab or idle time disarms.</p>
   </footer>
 </div>
 

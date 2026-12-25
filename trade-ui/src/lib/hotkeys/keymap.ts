@@ -87,8 +87,8 @@ export const ACTIONS: ActionDef[] = [
   // Last, so a user who had bound Alt+Q keeps it.
   chart('askAi', 'Ask AI about a chart point or zone', [alt('KeyQ')]),
   // Last, so a user who had bound T or Shift+T keeps it. They only open the TP/SL dialog, which places nothing until confirmed.
-  { id: 'positionTp', label: 'TP for this position (full size, price you type)', group: 'Risk-reducing', gate: 'A', keys: [k('KeyT')] },
-  { id: 'positionSl', label: 'SL for this position (full size, price you type)', group: 'Risk-reducing', gate: 'A', keys: [k('KeyT', true)] },
+  { id: 'positionTp', label: 'TP for this position (price you type)', group: 'Risk-reducing', gate: 'A', keys: [k('KeyT')] },
+  { id: 'positionSl', label: 'SL for this position (price you type)', group: 'Risk-reducing', gate: 'A', keys: [k('KeyT', true)] },
   chart('toggleFills', 'Show / hide buy/sell markers', [alt('KeyM')]),
   chart('chartZoomInBoth', 'Zoom time and price in', [{ code: 'Equal', shift: true, alt: true }]),
   chart('chartZoomOutBoth', 'Zoom time and price out', [{ code: 'Minus', shift: true, alt: true }]),

@@ -120,13 +120,12 @@ async function flatten(coins: string[]) {
   const taken = new Set(entries.flat().map((e) => e.cloid));
   cancelGroups(entries);
   // The exits sent with an entry stay: they are its stop should it fill, and go with it if it is cancelled.
-  let late: Entry[] = [];
-  // Read together, so an order that settles meanwhile is in one list or the other.
-  const flat = await flattenCoins(coins, () => {
-    late = unsure().filter((e) => coins.includes(e.coin) && !taken.has(e.cloid) && !exitOfEntry(e));
-    return restingOrders().filter((o) => !o.cloid || !taken.has(o.cloid));
+  await flattenCoins(coins, (flat, unchecked) => {
+    // Read together, so an order that settles meanwhile is in one list or the other.
+    const late = unsure().filter((e) => !taken.has(e.cloid) && !exitOfEntry(e)), resting = restingOrders();
+    cancelGroups([...flat, ...unchecked].map((c) => late.filter((e) => e.coin === c && (!e.reduceOnly || flat.includes(c)))).filter((g) => g.length));
+    return resting.filter((o) => !o.cloid || !taken.has(o.cloid));
   }, any);
-  cancelGroups(flat.map((c) => late.filter((e) => e.coin === c)).filter((g) => g.length));
 }
 
 /** Flatten closes first and cancels only where flat; cancel-all cancels every order of the ticked coins, TP/SL included. */

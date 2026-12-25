@@ -53,11 +53,25 @@
     return v;
   }
   const typedSize = () => { try { return sizeOf(); } catch { return null; } };
-  const exitQuantity = (kind: 'TP' | 'SL') => Math.min(typedSize() ?? (orders[kind === 'TP' ? 0 : 1][0]?.sz || quantity), quantity);
+  /** Still what its exit says: blank, the same price, or that price shown in another unit. */
+  function untouched(i: number): boolean {
+    const kind = kinds[i], text = (i ? sl : tp).trim(), was = orders[i][0]?.triggerPx;
+    return !text || (was !== undefined && (units[kind] === 'price' ? Number(text) === was : kept[kind]?.text === text && kept[kind]!.unit === units[kind] && kept[kind]!.price === was));
+  }
+  /** A typed size is for the leg being changed: the other exit, or a whole-position one beside a sized one, stays as it is. */
+  const keeps = (i: number) => !!orders[i][0] && untouched(i) && (!untouched(1 - i) || (!orders[i][0].sz && !!orders[1 - i][0]?.sz));
+  function exitQuantity(kind: 'TP' | 'SL') {
+    const i = kind === 'TP' ? 0 : 1, own = orders[i][0]?.sz || quantity;
+    return Math.min(keeps(i) ? own : (typedSize() ?? own), quantity);
+  }
+  const partial = kinds.map((_, i) => orders[i].length === 1 && orders[i][0].sz > 0 && orders[i][0].sz < quantity);
+  const covers = (verb: string) => kinds.flatMap((kind, i) => (partial[i] && (!amount.trim() || keeps(i)) ? [`${kind} ${verb} ${fmtSz(orders[i][0].sz)} of ${fmtSz(quantity)}`] : []));
   function trigger(kind: 'TP' | 'SL', text: string, unit = units[kind]): number | null {
     const value = unit === 'price' ? optPx(text, kind) : text.trim() ? Number(text) : null;
     if (value !== null && !Number.isFinite(value)) throw new Error(`Invalid ${kind} amount.`);
     if (value === null || unit === 'price') return value;
+    const i = kind === 'TP' ? 0 : 1;
+    if (untouched(i)) return orders[i][0].triggerPx;
     const k = kept[kind];
     if (k && k.unit === unit && k.text === text && (unit === 'percent' || k.quantity === exitQuantity(kind))) return k.price;
     if (!(entry && entry > 0 && quantity > 0 && leverage > 0)) throw new Error('Position basis unavailable.');
@@ -68,6 +82,8 @@
   const typed = (unit: Unit) => (v: string) => (unit === 'price' ? cutPx(v, t) : cutDecimals(v, 2, true));
   // A 2-place ROE % or PnL cannot hold every tick, so a converted value remembers its exact price until it is retyped.
   const kept: Record<'TP' | 'SL', { text: string; unit: Unit; quantity: number; price: number } | null> = { TP: null, SL: null };
+  /** Another box changed: a figure this one no longer shows was for another size. */
+  const forget = (from = -1) => kinds.forEach((kind, i) => { if (i !== from && (i ? sl : tp).trim() !== kept[kind]?.text) kept[kind] = null; });
   function changeUnit(kind: 'TP' | 'SL', unit: Unit) {
     const oldText = kind === 'TP' ? tp : sl;
     let text = oldText;
@@ -82,7 +98,12 @@
     } catch { text = ''; }
     units[kind] = unit;
     if (kind === 'TP') tp = text; else sl = text;
+    forget(kinds.indexOf(kind));
   }
+  // An untouched exit shown as PnL follows the size it will have.
+  $effect(() => {
+    for (const [i, kind] of kinds.entries()) if (units[kind] === 'amount' && (i ? sl : tp).trim() && untouched(i) && kept[kind]!.quantity !== exitQuantity(kind)) changeUnit(kind, 'amount');
+  });
   function estimate(kind: 'TP' | 'SL') {
     try {
       const price = trigger(kind, kind === 'TP' ? tp : sl);
@@ -113,10 +134,11 @@
       if (orders[i].length > 1) throw new Error(`Multiple ${kind} orders: manage them in Open orders.`);
       const typed = trigger(kind, i === 0 ? tp : sl);
       const order = orders[i][0];
+      if (size !== null && keeps(i)) return [];
       // A blank price leaves an exit as it is, unless a size is set for an exit that already has its own.
       if (typed === null && !(order?.sz && size !== null)) return [];
       if (order && !order.sz && size !== null) throw new Error(`${kind} covers the whole position: cancel it in Open orders to give it a size.`);
-      const px = typed === null ? order!.triggerPx : roundPx(typed, t, !long);
+      const px = typed === null || untouched(i) ? order!.triggerPx : roundPx(typed, t, !long);
       if (!(Number.isFinite(px) && px > 0)) throw new Error(`Invalid ${kind} price after rounding.`);
       const sz = size ?? order?.sz ?? 0;
       if (order && px === order.triggerPx && sz === order.sz) return [];
@@ -188,23 +210,24 @@
 
 <div class="scrim" role="presentation" onclick={close}></div>
 <div class="modal" role="dialog" data-sheet aria-modal="true" aria-label="Position TP/SL" data-testid="position-tpsl-modal">
-  <header><h3>Take Profit / Stop Loss</h3><span class="how" data-help data-testid="position-tpsl-how" title={`Exits are reduce-only trigger market orders. With Size blank a new exit covers the whole position and follows it as it changes; a size places it for that much only, and resizes an exit that already has its own size. Existing exits keep their order type. A blank price leaves an exit unchanged; remove exits in Open orders.\n\nPositive values mean profit for TP and loss for SL; negative values reverse that direction. ROE uses entry margin at ${leverage}× leverage. PnL targets are before fees; the preview subtracts closing fees. Funding and slippage are excluded.`}>How it works</span><button class="x" aria-label="Close TP/SL" disabled={busy} onclick={close}>✕</button></header>
+  <header><h3>Take Profit / Stop Loss</h3><span class="how" data-help data-testid="position-tpsl-how" title={`Exits are reduce-only trigger market orders. With Size blank a new exit covers the whole position and follows it as it changes; a size places it for that much only, or resizes exits that have their own size. Changing one price with a size leaves the other exit as it is. Existing exits keep their order type. A blank price leaves an exit unchanged; remove exits in Open orders.\n\nPositive values mean profit for TP and loss for SL; negative values reverse that direction. ROE uses entry margin at ${leverage}× leverage. PnL targets are before fees; the preview subtracts closing fees. Funding and slippage are excluded.`}>How it works</span><button class="x" aria-label="Close TP/SL" disabled={busy} onclick={close}>✕</button></header>
   <div class="position"><Coin {coin} /><span class:buy={long} class:sell={!long}>{long ? 'Long' : 'Short'} {Math.abs(size)}</span></div>
   {#if plain}<p class="warn" data-testid="position-tpsl-plain">{plain}</p>{/if}
   <div class="prices">
     <span class="dim">Entry price</span><span>{entry ? fmtPx(entry, d) : '—'}</span>
     <span class="dim">Mark price</span><span data-testid="position-tpsl-mark" data-price={Number.isFinite(mark) && mark > 0 ? mark : undefined}>{Number.isFinite(mark) && mark > 0 ? fmtPx(mark, d) : '—'}</span>
   </div>
-  <Field label="Size" bind:value={amount} cut={(v) => cutSz(v, d)} testid="position-tpsl-size" placeholder="Whole position">
+  <Field label="Size" bind:value={() => amount, (v) => { amount = v; forget(); }} cut={(v) => cutSz(v, d)} testid="position-tpsl-size" placeholder={partial.some(Boolean) ? 'Unchanged' : 'Whole position'}>
     {#snippet suffix()}{symOf(coin)}{/snippet}
   </Field>
+  {#if covers('covers').length}<p class="warn" data-testid="position-tpsl-partial">{#if amount.trim()}{covers('stays at').join(', ')}.{:else}{covers('covers').join(', ')}. Type a size to change {covers('covers').length > 1 ? 'them' : 'it'}.{/if}</p>{/if}
   {#each kinds as kind, i}
     {@const est = estimate(kind)}
     <section class="leg">
       <div class="unit"><h4 class:buy={kind === 'TP'} class:sell={kind === 'SL'}>{kind === 'TP' ? 'Take Profit' : 'Stop Loss'}</h4>
-        <Menu ariaLabel={`${kind} input mode`} testid={`position-${kind.toLowerCase()}-unit`} value={units[kind]} options={inputModes} onpick={(value) => changeUnit(kind, value as Unit)} />
+        <Menu ariaLabel={`${kind} input mode`} testid={`position-${kind.toLowerCase()}-unit`} value={units[kind]} options={inputModes} onpick={(value) => { if (value !== units[kind]) changeUnit(kind, value as Unit); }} />
       </div>
-      <Field label={units[kind] === 'price' ? 'Trigger price' : units[kind] === 'percent' ? 'Return on margin' : kind === 'TP' ? 'Profit' : 'Loss'} short={units[kind] === 'price' ? 'Price' : units[kind] === 'percent' ? 'ROE' : undefined} bind:value={() => kind === 'TP' ? tp : sl, (v) => { if (kind === 'TP') tp = v; else sl = v; }} cut={typed(units[kind])} grouped={units[kind] !== 'percent'} near={units[kind] === 'price' ? mark : 0} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
+      <Field label={units[kind] === 'price' ? 'Trigger price' : units[kind] === 'percent' ? 'Return on margin' : kind === 'TP' ? 'Profit' : 'Loss'} short={units[kind] === 'price' ? 'Price' : units[kind] === 'percent' ? 'ROE' : undefined} bind:value={() => kind === 'TP' ? tp : sl, (v) => { if (kind === 'TP') tp = v; else sl = v; forget(i); }} cut={typed(units[kind])} grouped={units[kind] !== 'percent'} near={units[kind] === 'price' ? mark : 0} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
         {#snippet suffix()}{units[kind] === 'percent' ? '%' : quote}{/snippet}
       </Field>
       {#if est}<div class="estimate" data-testid={`position-${kind.toLowerCase()}-estimate`}>

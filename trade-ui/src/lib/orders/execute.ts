@@ -206,8 +206,8 @@ export const freshRef = (coin: string, isBuy: boolean): number | undefined =>
 
 class EmptySide extends Error {}
 /** The best bid or ask, from one l2Book read. */
-async function touchPx(coin: string, bid: boolean, timeoutMs?: number): Promise<number> {
-  const side = (await orderInfo<any>({ type: 'l2Book', coin }, timeoutMs))?.levels?.[bid ? 0 : 1];
+async function touchPx(coin: string, bid: boolean): Promise<number> {
+  const side = (await orderInfo<any>({ type: 'l2Book', coin }))?.levels?.[bid ? 0 : 1];
   if (side?.length === 0) throw new EmptySide(`no ${bid ? 'bids' : 'asks'} in the book right now: nothing sent`);
   const px = Number(side?.[0]?.px);
   if (!(px > 0)) throw new Error(`no price for ${coin}`);
@@ -215,8 +215,7 @@ async function touchPx(coin: string, bid: boolean, timeoutMs?: number): Promise<
 }
 
 /** Aggressor-side reference: live BBO for the selected coin, else that side of a fresh book read. The mid would leave an IOC short of the touch on a wide spread. */
-export const aggressorRef = async (coin: string, isBuy: boolean, timeoutMs?: number): Promise<number> =>
-  freshRef(coin, isBuy) ?? touchPx(coin, !isBuy, timeoutMs);
+export const aggressorRef = async (coin: string, isBuy: boolean): Promise<number> => freshRef(coin, isBuy) ?? touchPx(coin, !isBuy);
 
 const cancelable = (c: string) => {
   const e = entryOf(c);
@@ -230,8 +229,10 @@ const lostText = (errors: string[]) => `${errors.length} cancel(s) ${errors[0]}.
 function leftBy(coin: string): number {
   const last = fills.list.find((f) => f.coin === coin);
   if (!last || Date.now() - last.time > 10_000) return 0;
-  const after = fills.list.filter((f) => f.coin === coin && f.time === last.time).map((f) => (f.startPosition ?? 0) + (f.side === 'B' ? f.sz : -f.sz));
-  return after.every((x) => Math.abs(x) > 1e-9) ? after[0] : 0;
+  // One order's parts share a millisecond in no sure order: the last is the one no other part started from.
+  const parts = fills.list.filter((f) => f.coin === coin && f.time === last.time).map((f) => ({ was: f.startPosition ?? 0, now: (f.startPosition ?? 0) + (f.side === 'B' ? f.sz : -f.sz) }));
+  const end = parts.find((p) => !parts.some((x) => x !== p && Math.abs(x.was - p.now) < 1e-9))?.now ?? 0;
+  return Math.abs(end) > 1e-9 ? end : 0;
 }
 type Part = Pick<OpenOrder, 'coin' | 'side' | 'oid' | 'sz' | 'origSz' | 'tp' | 'sl'>;
 /** What filled of it, before and after any move, which gives an order a new oid. */
@@ -481,6 +482,36 @@ export async function positionsOn(dexes: string[]): Promise<Map<string, number>>
   return new Map(sizes.filter(([, szi]) => szi !== 0));
 }
 
+/** Whether the screen may show less than `coin` holds, or the other side: no live socket, or an entry of the last 10 s that the position feed does not show yet. */
+export function screenShort(coin: string): boolean {
+  const recent = Date.now() - 10_000;
+  const fed = fills.list.filter((f) => f.coin === coin && f.time >= recent);
+  const entered = (e: Entry) => ((e.state === 'filled' || (e.filledSz ?? 0) > 0) && (e.movedAt ?? e.t) >= recent && !fed.some((f) => f.oid === e.oid)) || (e.ioc && unsettled(e) && !e.stale);
+  const opened = (f: (typeof fed)[number]) => f.startPosition === null || (f.side === 'B' ? f.startPosition + f.sz : f.sz - f.startPosition) > 1e-9;
+  if (!socket.live || ledger.entries.some((e) => e.coin === coin && !e.reduceOnly && entered(e))) return true;
+  return fed.some(opened) && Math.abs((positionOf(coin)?.szi ?? 0) - leftBy(coin)) > 1e-9;
+}
+
+/** What each coin holds, for a reduce-only close: the exchange's answer, or the size on screen once that is refused or 2 s late. Where the screen may be short, or lists nothing, only a refusal lets it stand in. `unread`: coins whose read was refused; `shown`: what stood in for a late answer. */
+function heldNow(dexes: string[]) {
+  const reads = dexes.map((dex) => positionsOn([dex]).catch((e) => e as Error));
+  const early = reads.map((read) => Promise.race([read, sleep(2000)]));
+  const unread: string[] = [], shown = new Map<string, number>();
+  const sizeOf = async (coin: string): Promise<number> => {
+    const i = dexes.indexOf(dexOf(coin));
+    const soon = await early[i], here = positionOf(coin)?.szi;
+    if (!soon && here && !screenShort(coin)) return shown.set(coin, here), here;
+    const answer = soon ?? (await reads[i]);
+    if (answer instanceof Map) return answer.get(coin) ?? 0;
+    // Of two sizes on one side the larger: a reduce-only close may be too large, not too small.
+    const row = positionOf(coin)?.szi ?? 0, left = leftBy(coin);
+    const best = row * left > 0 && Math.abs(row) > Math.abs(left) ? row : left || row;
+    if (!best) throw new Error(`could not read its position: ${(answer as Error).message}`);
+    return unread.push(coin), best;
+  };
+  return { reads, sizeOf, unread, shown };
+}
+
 /** An order that may still land can change the position after the read below. The caller's own send is one of `closing`. */
 function assertSettled(coin: string) {
   if (closing.n > 1) throw new Error('Another send is still in flight: nothing sent, wait for it to finish');
@@ -553,35 +584,59 @@ function whyNot(r: PromiseSettledResult<Entry[]>) {
   return !e ? '' : (e.error ?? (e.filledSz ? `only ${e.filledSz} filled` : 'not filled'));
 }
 
-/** Closes the chosen coins first, then cancels their orders only where the exchange confirms them flat: cancelling first would strip stop-losses if a close then fails. `orders` is read after the closes. `stopped`: the caller already stopped or cancelled something, so nothing left to do is no error. Returns the coins that are flat. */
-export async function flattenCoins(coins: string[], orders: () => { coin: string; oid: number }[] = () => openOrders.list, stopped = false) {
+/** Closes the chosen coins first, then cancels their orders only where the exchange confirms them flat: cancelling first would strip stop-losses if a close then fails. `orders` is read after a dex's closes, with its coins that are flat and those that could not be checked. `stopped`: the caller already stopped or cancelled something, so nothing left to do is no error. */
+export async function flattenCoins(coins: string[], orders: (flat: string[], unsure: string[]) => { coin: string; oid: number; cloid?: string; reduceOnly: boolean }[] = () => openOrders.list, stopped = false) {
   if (!inventory.loaded) throw new Error('positions not loaded yet');
   assertOrdersLoaded();
   const dexes = dexesOf(coins);
-  // Only for a coin whose book cannot be read: a close at the mid is better than none.
-  const mids = dexes.map((dex) => orderInfo<Record<string, string>>({ type: 'allMids', ...onDex(dex) }).catch(() => null));
-  const held = await positionsOn(dexes);
-  const refOf = (c: string) => aggressorRef(c, held.get(c)! < 0, 2000).catch(async (e) => {
-    const mid = e instanceof EmptySide ? NaN : Number((await mids[dexes.indexOf(dexOf(c))])?.[c]);
-    if (!(mid > 0)) throw e;
-    return mid;
-  });
-  const open = coins.filter((c) => held.has(c));
-  const results = await Promise.allSettled(open.map(async (c) => closeAtMarket(c, held.get(c)!, await refOf(c))));
-  // A coin still holding size (a close that did not fill, or a late fill) keeps its stops; so does every coin if the re-check fails.
-  const left = await positionsOn(dexes).catch(() => held);
-  const failed = new Map(open.map((c, i) => [c, whyNot(results[i])] as const).filter(([c, why]) => why && left.has(c)));
-  for (const c of coins) if (left.has(c) && !failed.has(c)) failed.set(c, 'still open');
-  const cancel = await cancelOrders(orders().filter((o) => coins.includes(o.coin) && !failed.has(o.coin)), true);
-  const closed = open.filter((c) => !failed.has(c));
+  const { sizeOf } = heldNow(dexes);
+  const closed: string[] = [], unsure: string[] = [], failed = new Map<string, string>(), errors: string[] = [];
+  let cancelled = 0, kept = 0;
+  // Each dex runs on its own from close to cancel: a wait for another would leave its check out of date.
+  await Promise.all(dexes.map(async (dex) => {
+    const own = coins.filter((c) => dexOf(c) === dex);
+    // Only for a coin whose book cannot be read: a close at the mid is better than none.
+    const mids = orderInfo<Record<string, string>>({ type: 'allMids', ...onDex(dex) }).catch(() => null);
+    const refOf = (c: string, isBuy: boolean) => aggressorRef(c, isBuy).catch(async (e) => {
+      const mid = e instanceof EmptySide ? NaN : Number((await mids)?.[c]);
+      if (!(mid > 0)) throw e;
+      return mid;
+    });
+    const held: string[] = [];
+    const results = await Promise.allSettled(own.map(async (c) => {
+      const szi = await sizeOf(c);
+      if (!szi) return [];
+      held.push(c);
+      return closeAtMarket(c, szi, await refOf(c, szi < 0));
+    }));
+    const newest = (c: string) => fills.list.find((f) => f.coin === c)?.tid;
+    const before = own.map(newest);
+    const left = await positionsOn([dex]).catch(() => null);
+    for (const [i, c] of own.entries()) {
+      const why = whyNot(results[i]);
+      // A coin still holding size (a close that did not fill, or a fill after it, even while the answer was on its way) keeps its orders.
+      if (left ? left.has(c) || (newest(c) !== before[i] && leftBy(c)) : why && (positionOf(c) || screenShort(c))) failed.set(c, why || 'still open');
+      else if (!left) unsure.push(c);
+      else if (held.includes(c)) closed.push(c);
+    }
+    const done = own.filter((c) => !failed.has(c));
+    const resting = orders(left ? done : [], left ? [] : done).filter((o) => done.includes(o.coin));
+    // Unchecked, a coin may be open again: its entries go, as they could only add to it. Its stops stay, and so does an entry with a TP/SL, which would take that along.
+    const going = left ? resting : resting.filter((o) => !o.reduceOnly && !partOf(o).some((p) => p.tp || p.sl));
+    kept += resting.length - going.length;
+    const cancel = await cancelOrders(going, true);
+    cancelled += cancel.n;
+    if (cancel.error) errors.push(cancel.error);
+  }));
+  const named = (some: string[]) => coins.filter((c) => some.includes(c)).join(', ');
   const parts = [
-    closed.length ? `closed ${closed.join(', ')}` : '',
-    cancel.n ? `cancelled ${cancel.n} order(s)` : '',
-    failed.size ? `not flat on ${[...failed].map(([c, why]) => `${c} (${readable(c, why)})`).join(', ')} — their orders left in place` : '',
-    cancel.error
+    closed.length ? `closed ${named(closed)}` : '',
+    cancelled ? `cancelled ${cancelled} order(s)` : '',
+    failed.size ? `not flat on ${coins.filter((c) => failed.has(c)).map((c) => `${c} (${readable(c, failed.get(c)!)})`).join(', ')} — their orders left in place` : '',
+    unsure.length ? `could not check ${named(unsure)}, see Positions${kept ? ' — stops and orders with a TP/SL left in place' : ''}` : '',
+    ...errors
   ].filter(Boolean);
-  if (failed.size || cancel.error || (!parts.length && !stopped)) toast.error(`Flatten: ${parts.join(' · ') || 'nothing to do'}`);
-  return coins.filter((c) => !failed.has(c));
+  if (failed.size || unsure.length || errors.length || (!parts.length && !stopped)) toast.error(`Flatten: ${parts.join(' · ') || 'nothing to do'}`);
 }
 
 /** The best price on the passive side for a reduce-only ALO: this market's live book, else one l2Book read. */
@@ -598,15 +653,6 @@ export function justOpened(): string[] {
   return [...[...last.values()].filter((e) => !e.reduceOnly).map((e) => e.coin), ...left];
 }
 
-/** With no live socket an order may have filled unseen: every position on the dexes in use, and the dexes that could not be read. */
-async function positionsUnseen(coins: string[]): Promise<[Map<string, number>, string[]]> {
-  const dexes = [...new Set(['', ...dexesOf([...coins, ...openOrders.list.map((o) => o.coin)])])];
-  const reads = await Promise.allSettled(dexes.map((dex) => positionsOn([dex])));
-  const lost = dexes.filter((_, i) => reads[i].status === 'rejected');
-  if (lost.length === dexes.length) throw (reads[0] as PromiseRejectedResult).reason;
-  return [new Map(reads.flatMap((r) => (r.status === 'fulfilled' ? [...r.value] : []))), lost];
-}
-
 /** Every perp position closed at once as `c` (market) or Shift+C (reduce-only ALO at its best price) would close it; orders are left alone. */
 export async function closeAll(mode: 'market' | 'limit') {
   if (!inventory.loaded) throw new Error('positions not loaded yet');
@@ -615,19 +661,35 @@ export async function closeAll(mode: 'market' | 'limit') {
   if (live && !coins.length) return void toast.error('no positions to close');
   closing.n++;
   try {
-    const [held, lost] = live ? [await positionsOn(dexesOf(coins)), []] : await positionsUnseen(coins);
-    const open = live ? coins.filter((c) => held.has(c)) : [...held.keys()];
-    const unread = lost.length ? `could not read ${lost.map((d) => d || 'the main markets').join(', ')}: try again` : '';
-    if (!open.length) return void toast.error(unread || 'no positions to close');
-    const results = await Promise.allSettled(open.map(async (c) => {
-      const szi = held.get(c)!;
-      return closePart(c, Math.abs(szi), mode === 'limit' ? await passivePx(c, szi < 0) : undefined, undefined, szi, 'Alo');
-    }));
-    const failed = open.map((c, i) => [c, results[i].status === 'rejected' ? (results[i].reason as Error)?.message || 'failed' : ''] as const).filter(([, why]) => why);
+    // With no live socket an order may have filled unseen, so whatever the dexes in use list is closed too.
+    const dexes = live ? dexesOf(coins) : [...new Set(['', ...dexesOf([...coins, ...openOrders.list.map((o) => o.coin)])])];
+    const { reads, sizeOf, unread, shown } = heldNow(dexes);
+    /** True once sent, false with nothing held, else why not. */
+    const shut = async (c: string): Promise<boolean | string> => {
+      try {
+        const szi = await sizeOf(c);
+        if (szi) await closePart(c, Math.abs(szi), mode === 'limit' ? await passivePx(c, szi < 0) : undefined, undefined, szi, 'Alo');
+        return szi !== 0;
+      } catch (e) { return (e as Error)?.message || 'failed'; }
+    };
+    const closes = new Map(coins.map((c) => [c, shut(c)]));
+    const answers = live ? [] : await Promise.all(reads);
+    for (const c of answers.flatMap((r) => (r instanceof Map ? [...r.keys()] : []))) if (!closes.has(c)) closes.set(c, shut(c));
+    const lost = dexes.filter((_, i) => answers[i] instanceof Error);
+    const missed = lost.length ? `could not read ${lost.map((d) => d || 'the main markets').join(', ')}: try again` : '';
+    const open = (await Promise.all([...closes].map(async ([c, done]) => [c, await done] as const))).filter(([, done]) => done);
+    if (!open.length) return void toast.error(missed || 'no positions to close');
+    for (const [c, done] of open) if (done === true && shown.has(c)) void reads[dexes.indexOf(dexOf(c))].then((late) => {
+      const sent = shown.get(c)!, now = late instanceof Map ? (late.get(c) ?? 0) : null;
+      if (now === null) toast.error(`could not read ${nameOf(c)}: check Positions`);
+      else if (Math.abs(now) > Math.abs(sent) + 1e-9 || now * sent < 0) toast.error(`${nameOf(c)}: Hyperliquid reported ${fmtSz(now)}, a close for ${fmtSz(Math.abs(sent))} was sent. Check Positions`);
+    });
+    const blind = unread.length ? `could not read ${unread.map(nameOf).join(', ')}: check Positions` : '';
+    const failed = open.flatMap(([c, done]) => (typeof done === 'string' ? [[c, done] as const] : []));
     const sent = open.length - failed.length;
     const head = `Close all ${mode === 'market' ? 'at market' : 'with ALO'}: ${sent} of ${open.length} sent`;
     const refused = failed.length ? `failed ${failed.map(([c, why]) => `${nameOf(c)} (${readable(c, why)})`).join(', ')}` : '';
-    if (refused || unread) toast.error([head, refused, unread].filter(Boolean).join(' · '));
+    if (refused || missed || blind) toast.error([head, refused, missed, blind].filter(Boolean).join(' · '));
   } finally {
     closing.n--;
   }

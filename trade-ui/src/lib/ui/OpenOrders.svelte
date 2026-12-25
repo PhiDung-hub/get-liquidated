@@ -119,7 +119,7 @@
           <div class="field"><span class="label">Filled</span><span class="value num">{fmtSz(c.filled, dec(c.coin))} / {fmtSz(c.sz, dec(c.coin))}</span></div>
         </div>
         <div class:warn={c.state === 'chasing'}>{c.state}{c.reason ? `: ${c.reason}` : ''}</div>
-        {#if canTrade && c.state === 'chasing'}<div class="actions"><button class="cancel" onclick={act(() => stopChase(c.id, 'cancelled'))}>Stop</button></div>{/if}
+        {#if canTrade && c.state === 'chasing'}<div class="actions"><button class="cancel" title="Stops the chase and cancels its order" onclick={act(() => stopChase(c.id, 'cancelled'))}>Stop</button></div>{/if}
       </div>
     {/each}
   </div>
@@ -135,7 +135,7 @@
           <td class="num">{px(c.coin, c.cap)}</td>
           <td class="num">{fmtSz(c.filled, dec(c.coin))} / {fmtSz(c.sz, dec(c.coin))}</td>
           <td class:warn={c.state === 'chasing'}>{c.state}{c.reason ? `: ${c.reason}` : ''}</td>
-          <td>{#if canTrade && c.state === 'chasing'}<button onclick={act(() => stopChase(c.id, 'cancelled'))}>Stop</button>{/if}</td>
+          <td>{#if canTrade && c.state === 'chasing'}<button title="Stops the chase and cancels its order" onclick={act(() => stopChase(c.id, 'cancelled'))}>Stop</button>{/if}</td>
         </tr>
       {/each}
     </tbody>

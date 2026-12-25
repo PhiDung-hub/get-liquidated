@@ -126,7 +126,7 @@
         {/if}
       </div>
     {/each}
-    {#if rows.length > cardsShown}<button class="more" data-testid="fills-more" onclick={() => (cardsShown += CARD_STEP)}>Show more</button>{/if}
+    {#if rows.length > cardsShown}<button class="more" data-testid="fills-more" onclick={() => (cardsShown += CARD_STEP)}>Show more</button>{:else}{@render rest()}{/if}
   </div>
 {:else}
   <table class="fills-table">
@@ -181,7 +181,10 @@
       {/each}
     </tbody>
   </table>
+  {@render rest()}
 {/if}
+
+{#snippet rest()}{#if orders.length > rows.length}<p class="dim" data-testid="fills-rest">First {rows.length} of {orders.length.toLocaleString('en-US')} orders in this sort. Filter by coin or side, or reverse the sort, for the rest.</p>{/if}{/snippet}
 
 <style>
   .fills-table { table-layout: fixed; min-width: 100em; }

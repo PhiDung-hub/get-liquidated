@@ -7,7 +7,7 @@ import { BATCH } from '$lib/exchange/send';
 import { balanceOf, nextFeed, positionOf } from '$lib/account/inventory.svelte';
 import { fills } from '$lib/account/fills.svelte';
 import { openOrders } from '$lib/account/orders.svelte';
-import { balanceOn, positionsOn } from '$lib/orders/execute';
+import { balanceOn, positionsOn, screenShort } from '$lib/orders/execute';
 import { socket } from '$lib/transport/ws.svelte';
 import { viewAddress } from '$lib/session/session.svelte';
 import { toast } from '$lib/ui/toast.svelte';
@@ -70,12 +70,14 @@ const barrierOf = (a: ActionDef): Barrier =>
 // `since` is when the coin's queue last started from empty.
 const since = new Map<string, number>();
 
-/** A focused select swallows letters (and type-ahead would change its value), so say why an R or X key did nothing. */
+const inTicket = (t: EventTarget | null) => t instanceof HTMLInputElement && isTyping(t) && !!t.closest('[data-testid="panel"]');
+/** A focused select swallows letters (and type-ahead would change its value) and a ticket box takes only numbers, so say why an R or X key did nothing. */
 function swallowed(e: KeyboardEvent) {
-  const a = lookup(codeOf(e), e.shiftKey);
-  if (!a || a.gate === 'A' || !(e.target instanceof HTMLSelectElement)) return;
+  const box = inTicket(e.target);
+  const a = lookup(codeOf(e), e.shiftKey, box && e.altKey);
+  if (!a || a.gate === 'A' || !(box ? /^(Key|F\d)/.test(codeOf(e)) : e.target instanceof HTMLSelectElement)) return;
   e.preventDefault();
-  toast.error(`focus is in a form field (${a.label})`, SIDE[a.id]);
+  toast.error(box ? `focus is in the ticket: press Esc first (${a.label})` : `focus is in a form field (${a.label})`, SIDE[a.id]);
 }
 
 const ACTIVATE = new Set(['Enter', 'NumpadEnter', 'Space']);
@@ -93,7 +95,7 @@ const noteChange = (e: Event) => void (e.target instanceof HTMLSelectElement && 
 function resolve(e: KeyboardEvent): ActionDef | undefined {
   if (e.code === 'Escape' && isTyping(e.target)) return escape;
   // In an order-panel text box, the Place ticket key places as it does on the page; numpad Enter counts as Enter.
-  if (e.target instanceof HTMLInputElement && isTyping(e.target) && e.target.closest('[data-testid="panel"]'))
+  if (inTicket(e.target))
     return lookup(e.code === 'NumpadEnter' ? 'Enter' : codeOf(e), e.shiftKey, e.altKey) === placeTicketAction ? placeTicketAction : void swallowed(e);
   if (isTyping(e.target)) return void swallowed(e);
   // Enter and Space belong to a focused button or link; only on the page itself are they hotkeys.
@@ -141,7 +143,7 @@ async function run(a: ActionDef, held?: number) {
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Waits, at most 2s, until the feeds show what the coin's queue did and anything acked on it in the last 2s: each resting order listed and, after a fill, the size the exchange reports. With `read`, a size the exchange reported is returned at once instead. */
-async function caughtUp(coin: string, read: boolean): Promise<number | undefined> {
+async function caughtUp(coin: string, read: boolean, closing: boolean): Promise<number | undefined> {
   const from = since.get(coin) ?? 0, recent = Date.now() - CATCH_UP_MS;
   const done = ledger.entries.filter((e) => e.coin === coin && (e.t >= from || (e.movedAt ?? e.t) >= recent));
   // An order placed elsewhere or before a reload is not in the ledger, so the fill feed counts too; with no live socket neither can tell.
@@ -153,8 +155,10 @@ async function caughtUp(coin: string, read: boolean): Promise<number | undefined
   // A refused read (a 429) leaves only the feed: wait, up to the cap, for it to move. When only the fill feed asked, the feed may already show it, so a slow or refused read never holds the key.
   const reported = () => (base ? balanceOn(base) : positionsOn([dexOf(coin)]).then((m) => m.get(coin) ?? 0));
   const asked = filled ? reported().then((n) => n, () => undefined) : null;
-  // With no live socket and no position on screen, only the answer can tell.
-  const want = own || (!socket.live && !was) ? await asked : asked && ((await Promise.race([asked, sleep(CATCH_UP_MS)])) as number | undefined ?? null);
+  let want: number | null | undefined = asked && ((await Promise.race([asked, sleep(CATCH_UP_MS)])) as number | undefined ?? null);
+  // Only the answer can tell after this tab's own fill, or with no live socket and nothing on screen. A close may go at the screen's size unless that may be short, as it is reduce-only.
+  // Refused with no live socket, the feed cannot move either: the size on screen is all there is.
+  if (asked && want === null && (closing && was ? screenShort(coin) : own || (!socket.live && !was))) want = (await asked) ?? (socket.live || !was ? undefined : null);
   if (read && typeof want === 'number') return want;
   const sized = () => want === null || (want === undefined ? szi() !== was : Math.abs(szi() - want) < 1e-9);
   const listed = () => done.every((e) => e.state !== 'resting' || !e.oid || openOrders.list.some((o) => o.oid === e.oid));
@@ -182,7 +186,7 @@ const changed = (q: Queued) => q.a.gate === 'X' && q.ticket !== uses(q.a);
 
 async function start(q: Queued) {
   q.started = true;
-  const held = q.barrier === 'read' || q.barrier === 'sized' ? await caughtUp(q.coin, q.barrier === 'read') : undefined;
+  const held = q.barrier === 'read' || q.barrier === 'sized' ? await caughtUp(q.coin, q.barrier === 'read', q.a.id === 'close' || q.a.id === 'closeLimit') : undefined;
   if (!queues.get(q.coin)?.includes(q)) return;
   q.running = true;
   const why = q.coin !== market.coin ? 'market switched' : q.user !== viewAddress() ? 'account switched' : changed(q) ? 'ticket changed' : blocked(q.a);
@@ -253,8 +257,10 @@ function onKeyDown(e: KeyboardEvent) {
     }
   }
   // An Alt combo no binding claims stays the browser's or the OS's.
-  if (e.altKey && (isTyping(e.target) || !lookup(codeOf(e), e.shiftKey, true))) return;
+  if (e.altKey && ((isTyping(e.target) && !inTicket(e.target)) || !lookup(codeOf(e), e.shiftKey, true))) return;
   const a = resolve(e);
+  // Alt+1 to Alt+8 would switch the browser's tab on Linux.
+  if (e.altKey) e.preventDefault();
   if (!a || ((ui.overlay || (menus.open && !e.altKey)) && a.gate === 'A' && !OVER.has(a.id))) return;
   e.preventDefault();
   activateAction(a);

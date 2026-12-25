@@ -242,7 +242,7 @@
         <section>
           <h4>TP/SL</h4>
           {#each [['positionTp', 'Take profit'], ['positionSl', 'Stop loss']] as [id, label] (id)}
-            <div class="keyrow" data-testid="exec-key-{id}"><span class="keys">{keysOf(id as ActionId)}</span><span>{label} · full position, price you type</span></div>
+            <div class="keyrow" data-testid="exec-key-{id}"><span class="keys">{keysOf(id as ActionId)}</span><span>{label} · price you type</span></div>
           {/each}
           <label>Worst-fill slippage <span class="u"><input type="number" {...bound('tpsl.slippage', 100)} step="0.5" bind:value={() => pct(settings.tpsl.slippage), (v) => (settings.tpsl.slippage = share(v))} /><i>%</i></span></label>
         </section>
@@ -252,7 +252,7 @@
           <h4>Chase</h4>
           <label>Cap <span class="u"><input type="number" {...bound('chase.capPct')} step="0.05" bind:value={settings.chase.capPct} /><i>%</i></span></label>
           <label>Timeout <span class="u"><input type="number" {...bound('chase.timeoutSec')} placeholder="0 = none" title="0 = no timeout" bind:value={settings.chase.timeoutSec} /><i>s</i></span></label>
-          <label>On stop <select bind:value={settings.chase.onStop}><option value="rest">leave resting</option><option value="market">market the rest</option></select></label>
+          <label>At cap or timeout <select bind:value={settings.chase.onStop}><option value="rest">leave resting</option><option value="market">market the rest</option></select></label>
           <label>Min gap between modifies <span class="u"><input type="number" {...bound('chase.throttleMs')} step="100" bind:value={settings.chase.throttleMs} /><i>ms</i></span></label>
         </section>
         <section>

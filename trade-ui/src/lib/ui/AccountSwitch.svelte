@@ -48,6 +48,7 @@
   let at = $state('');
   let editing = $state('');
   let confirming = $state('');
+  let confirmAt = 0;
   let confirmTimer: ReturnType<typeof setTimeout> | undefined;
   const values = $state<Record<string, number>>({});
   const valid = $state<Record<string, boolean>>({});
@@ -129,11 +130,13 @@
     editing = '';
     renameAccount(address, text);
   }
-  /** Removing forgets the account's sizes, and on a linked phone its key, so it takes a second press. */
+  /** Removing forgets the account's sizes, and on a linked phone its key, so it takes a second press, not a double tap. */
   async function remove(e: MouseEvent, address: string) {
+    if (confirming === address && e.timeStamp - confirmAt < 400) return;
     clearTimeout(confirmTimer);
     if (confirming !== address) {
       confirming = address;
+      confirmAt = e.timeStamp;
       confirmTimer = setTimeout(() => (confirming = ''), 3000);
       return;
     }

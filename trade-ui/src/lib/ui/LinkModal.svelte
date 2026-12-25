@@ -38,7 +38,7 @@
 <div class="link-scrim" role="presentation" onclick={close}></div>
 <div class="link-modal" role="dialog" aria-label="Devices" data-testid="link-modal">
   <button class="x" aria-label="Close" onclick={close}>✕</button>
-  <Devices />
+  {#if !qr}<Devices />{/if}
   {#if session.master && !session.linked}
     <h4>Link a new phone (replaces the current one)</h4>
     {#if qr}
@@ -63,6 +63,7 @@
   .link-modal { --width: 440px; --max-height: 80vh; }
   form { display: flex; flex-direction: column; gap: 12px; }
   h4 { margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs); font-weight: 500; color: var(--bright); }
+  .x + h4 { margin: 0; padding-top: 0; border: 0; }
   p { margin: 0; text-align: center; }
   .warn { color: var(--warn); }
   input { height: var(--ctl); padding: 0 12px; font-size: calc(var(--fs) * 1.333); letter-spacing: 0.3em; text-align: center; }

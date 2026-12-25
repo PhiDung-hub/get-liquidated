@@ -23,7 +23,7 @@
         { id: 'inv-equity', label: 'Portfolio Value', value: usdOf(s.equity) },
         upnl,
         { id: 'inv-available', label: 'Available', value: usdOf(s.available), title: 'free USDC: total − spot hold' },
-        { id: 'inv-ratio', label: pm ? 'Portfolio Margin Ratio' : 'Unified Account Ratio', value: pct(s.ratio) },
+        { id: 'inv-ratio', label: pm ? 'Portfolio Margin Ratio' : 'Unified Account Ratio', value: pct(s.ratio), title: pm ? 'Hyperliquid can liquidate from 95%' : undefined },
         ...(pm ? [{ id: 'inv-borrow', label: 'Borrow Cap Used', value: pct(s.borrow) }] : []),
         { id: 'inv-mm', label: 'Perps Maintenance Margin', value: usdOf(s.mm) }
       ];
@@ -52,7 +52,8 @@
     if (!loaded) return '';
     if (r.id === 'inv-upnl') return s.uPnl > 0 ? 'buy' : s.uPnl < 0 ? 'sell' : '';
     const ratio = r.id === 'inv-ratio' ? s.ratio : r.id === 'inv-borrow' ? s.borrow : NaN;
-    return Number.isFinite(ratio) ? ratio >= 1 ? 'sell' : ratio >= 0.8 ? 'warn' : ratio > 0 ? 'accent' : '' : '';
+    const limit = r.id === 'inv-ratio' && s.mode === 'portfolioMargin' ? 0.95 : 1;
+    return Number.isFinite(ratio) ? ratio >= limit ? 'sell' : ratio >= 0.8 ? 'warn' : ratio > 0 ? 'accent' : '' : '';
   }
   const keyDays = $derived(agentDays());
   const balances = $derived(inventory.balances.filter((b) => { const v = Math.abs(usdValue(b)); return v >= 0.1 || (Number.isNaN(v) && meta.spotState !== 'loading'); }));

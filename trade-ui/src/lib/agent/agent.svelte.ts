@@ -46,7 +46,7 @@ export const agent = $state({
 
 const RETRY_MIN_MS = 1000;
 const RETRY_MAX_MS = 30_000;
-const MAX_TIMER_MS = 2 ** 31 - 1;
+const RECHECK_MS = 10_000;
 const CALL_TIMEOUT_MS = 10_000;
 const DAY_MS = 86_400_000;
 const PORT = import.meta.env.VITE_GETLIQ_PORT ?? '28657';
@@ -340,7 +340,9 @@ function apply(s: State) {
   agent.marks = s.marks.filter((m) => m.expires > now);
   clearTimeout(expiry);
   const next = Math.min(...agent.suggestions.map((x) => x.expires), ...agent.marks.map((m) => m.expires), ...agent.advice.map((entry) => entry.expires), ...agent.chats.map(chatEnd), ...agent.commands.map((c) => c.created + DAY_MS));
-  if (next < Infinity) expiry = setTimeout(() => apply({ suggestions: agent.suggestions, marks: agent.marks, advice: agent.advice, chats: agent.chats, commands: agent.commands, ...(agent.answerer ? { answerer: agent.answerer } : {}) }), Math.min(next - now, MAX_TIMER_MS));
+  // A sleeping computer stops the timer, not the clock, so the clock is read again every few seconds.
+  const tick = () => void (Date.now() < next ? (expiry = setTimeout(tick, Math.min(next - Date.now(), RECHECK_MS))) : apply({ suggestions: agent.suggestions, marks: agent.marks, advice: agent.advice, chats: agent.chats, commands: agent.commands, ...(agent.answerer ? { answerer: agent.answerer } : {}) }));
+  if (next < Infinity) tick();
 }
 
 function stopLive() {

@@ -503,6 +503,7 @@ export async function placeTrailing(coin: string, shown: number, sz: number, ret
   const isBuy = shown < 0;
   const what = `${side(isBuy)} ${sz} ${nameOf(coin)} trailing stop`;
   const had = new Set(openOrders.list.map((o) => o.oid));
+  const user = viewAddress();
   let st;
   try {
     const sent = once(`trailing ${coin}`, async () => sendAction(signer(), trailingStopAction(asset(coin).index, isBuy, sz, retracement, activationPx), LAST_ANSWER_MS));
@@ -517,9 +518,13 @@ export async function placeTrailing(coin: string, shown: number, sz: number, ret
   }
   const err = st === undefined ? null : statusError(st);
   if (err) throw new Error(`${what} refused: ${readable(coin, err)}`);
-  setTimeout(() => {
-    if (!openOrders.list.some((o) => o.coin === coin && isTrailing(o) && !had.has(o.oid))) toast.error(`${what}: no row in Open orders yet, check before retrying`, sideOf(isBuy));
-  }, 5000);
+  void (async () => {
+    const end = Date.now() + 5000;
+    while (viewAddress() === user && !openOrders.list.some((o) => o.coin === coin && isTrailing(o) && !had.has(o.oid))) {
+      if (Date.now() >= end) return toast.error(`${what}: no row in Open orders yet, check before retrying`, sideOf(isBuy));
+      await sleep(250);
+    }
+  })();
 }
 
 /** A chase fill can land after flatten's re-check; say so rather than report flat. */

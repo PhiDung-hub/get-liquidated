@@ -6,6 +6,7 @@
   import { cutPx, roundSz } from '$lib/signing/wire';
   import { persist, settings } from '$lib/settings/settings.svelte';
   import { autoPx, ticket } from '$lib/orders/ticket.svelte';
+  import { toast } from '$lib/ui/toast.svelte';
   import { inZen } from '$lib/ui/zen';
   import { fmtSz } from '$lib/util/format';
   import { detail, refers } from './AiMessage.svelte';
@@ -26,6 +27,7 @@
 
   async function useSuggestion(s: Suggestion) {
     if (unusable(s.coin)) return;
+    if (s.expires <= Date.now()) return void toast.error('This suggestion has expired');
     selectCoin(s.coin);
     // The order panel clears typed prices on a coin switch; that runs on this tick, so the ticket is filled after it.
     await tick();

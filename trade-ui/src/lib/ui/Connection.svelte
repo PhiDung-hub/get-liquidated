@@ -12,8 +12,21 @@
     (e.currentTarget as HTMLElement).blur();
     f().catch((err) => toast.error(err.message));
   };
+  let sure = $state('');
+  let sureAt = 0;
+  let sureTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The only copy of a linked phone's key goes with it, so it takes a second press, not a double tap. */
   function unlink(e: MouseEvent) {
     (e.currentTarget as HTMLElement).blur();
+    if (sure === session.master && e.timeStamp - sureAt < 400) return;
+    clearTimeout(sureTimer);
+    if (sure !== session.master) {
+      sure = session.master!;
+      sureAt = e.timeStamp;
+      sureTimer = setTimeout(() => (sure = ''), 3000);
+      return;
+    }
+    sure = '';
     if (inFlight()) return toast.error('wait for chases, queued keys and orders in flight before disconnecting');
     disconnect().catch((err) => toast.error(err.message));
   }
@@ -33,7 +46,7 @@
     <AccountSwitch />
   {/if}
   {#if session.linked}
-    <button data-testid="disconnect" onclick={unlink}>Disconnect</button>
+    <button class:danger={sure === session.master} data-testid="disconnect" title="Deletes this device's trading key; only a new link from the desktop brings it back" onclick={unlink}>{sure === session.master ? 'Delete key?' : 'Disconnect'}</button>
   {:else if session.master || (session.watch && !phone.current)}
     <button data-testid="devices" title="Trading keys approved for this account; link a phone (QR + PIN)" onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'link'))}>Devices</button>
   {/if}
@@ -46,6 +59,7 @@
 
 <style>
   .conn { display: contents; }
+  .danger { color: var(--sell-text); font-weight: 600; }
   .accent { background: var(--accent); color: var(--bg); font-weight: 600; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .conn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border-bottom: 1px solid var(--line); }

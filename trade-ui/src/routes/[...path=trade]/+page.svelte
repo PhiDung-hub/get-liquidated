@@ -82,7 +82,8 @@
     linkScan: later(() => import('$lib/ui/LinkScan.svelte')),
     linkImport: later(() => import('$lib/ui/LinkImport.svelte')),
     sweep: later(() => import('$lib/ui/Sweep.svelte')),
-    aiConnect: later(() => import('$lib/ui/ai/AiConnectModal.svelte'))
+    aiConnect: later(() => import('$lib/ui/ai/AiConnectModal.svelte')),
+    summary: later(() => import('$lib/ui/Summary.svelte'))
   };
 
   // A link opened in a tab already on the app is a same-document hash change, not a load.
@@ -363,7 +364,7 @@
   $effect(() => {
     if (tab === 'market' && ui.marketTab === 'chart' && accountFirst) phoneChart = true;
   });
-  const PHONE_TABS: [PhoneTab, string][] = [['market', 'Market'], ['trade', 'Trade'], ['account', 'Account']];
+  const PHONE_TABS: [PhoneTab, string][] = [['market', 'Market'], ['trade', 'Trade'], ['summary', 'Summary'], ['account', 'Account']];
   const SEGMENTS: [typeof ui.marketTab, string][] = [['chart', 'Chart'], ['book', 'Book'], ['trades', 'Trades'], ['funding', 'Funding']];
   function pickPhoneTab(e: MouseEvent, t: PhoneTab) {
     if (e.detail) (e.currentTarget as HTMLElement).blur();
@@ -495,6 +496,7 @@
         {#if tab === 'market' && ui.marketTab !== 'chart'}{#key ui.marketTab}<div class="pane" class:scrolls={ui.marketTab !== 'funding'}>{#if ui.marketTab === 'book'}<OrderBook totals onpick={() => { settings.display.phoneTab = 'trade'; persist(); }} />{:else if ui.marketTab === 'funding'}<MarketFunding />{:else}<Trades />{/if}</div>{/key}{/if}
       </section>
       {#if tab === 'market'}<section class="positions" data-testid="phone-positions" class:minimized={settings.display.minimized.positions}><AccountTabs /></section>{/if}
+      {#if tab === 'summary'}<section class="summary-tab" data-testid="phone-summary">{#await lazy.summary() then Summary}{#key viewAddress()}<Summary />{/key}{:catch}{/await}</section>{/if}
       {#if tab === 'account'}
         <section class="me" data-testid="phone-account"><Connection />{#if viewAddress()}<Account /><Positions totalsOnly /><div class="positions" class:minimized={settings.display.minimized.positions}><AccountTabs /></div><div class="devices"><Devices /></div>{/if}<StatusBar /></section>
       {/if}
@@ -561,7 +563,7 @@
   {#if ui.overlay === 'interval'}<IntervalPicker />{/if}
   {#if ui.overlay === 'quick'}<QuickPicker />{/if}
   {#if ui.overlay === 'marketFunding'}
-    <dialog class="market-funding-dialog" aria-label="{nameOf(market.coin)} funding history"
+    <dialog class="data-dialog" aria-label="{nameOf(market.coin)} funding history"
       {@attach (dialog) => { dialog.showModal(); return () => dialog.close(); }}
       onkeydown={(e) => { if (e.key === 'Escape') e.stopPropagation(); }}
       onclose={() => { if (ui.overlay === 'marketFunding') ui.overlay = null; }}>
@@ -569,6 +571,15 @@
       <MarketFunding />
     </dialog>
   {/if}
+  {#if ui.overlay === 'summary'}{#await lazy.summary() then Summary}
+    <dialog class="data-dialog flush" aria-label="Summary"
+      {@attach (dialog) => { dialog.showModal(); return () => dialog.close(); }}
+      onkeydown={(e) => { if (e.key === 'Escape') e.stopPropagation(); }}
+      onclose={() => { if (ui.overlay === 'summary') ui.overlay = null; }}>
+      <header><strong>Summary</strong><button class="ui-tab" aria-label="Close summary" onclick={(e) => e.currentTarget.closest('dialog')?.close()}>✕</button></header>
+      {#key viewAddress()}<Summary />{/key}
+    </dialog>
+  {:catch}{/await}{/if}
   {#if ui.overlay === 'help'}{#await lazy.help() then Help}<Help activate={activateAction} />{:catch}{/await}{/if}
   {#if ui.overlay === 'migration'}{#await lazy.migration() then Migration}<Migration />{:catch}{/await}{/if}
   {#if ui.overlay === 'settings'}{#await lazy.settings() then Settings}<Settings />{:catch}{/await}{/if}
@@ -589,9 +600,11 @@
 </div>
 
 <style>
-  .market-funding-dialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
-  .market-funding-dialog::backdrop { background: #0009; }
-  .market-funding-dialog > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 8px 6px; }
+  .data-dialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+  .data-dialog::backdrop { background: #0009; }
+  .data-dialog > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 8px 6px; }
+  .data-dialog.flush { padding: 0; }
+  .data-dialog.flush > header { padding: 10px 12px 2px; }
   .app {
     display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100vh;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -659,11 +672,12 @@
   .trade-form { overflow: clip visible; }
   .mobile-trade { flex: none; display: grid; grid-template-columns: minmax(0, 58fr) minmax(0, 42fr); gap: 1px; }
   .trade-book { display: flex; flex-direction: column; contain: size; overflow: hidden; }
-  .me { flex: 1 0 auto; }
+  .me, .summary-tab { flex: 1 0 auto; }
+  .summary-tab { display: grid; grid-template-columns: minmax(0, 1fr); }
   .devices { padding: 0 8px 12px; }
   .devices :global([data-tone]) { margin-inline: -8px; }
-  .tabbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line); }
-  .tabbar button { height: 48px; }
+  .tabbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line); }
+  .tabbar button { height: 48px; padding-inline: 0; font-size: min(1em, 4.4vw); }
   .app.zen { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
   .zen > .topbar, .zen > :global(footer), .grid > .shut { display: none; }
 </style>

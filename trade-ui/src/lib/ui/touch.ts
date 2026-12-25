@@ -14,6 +14,36 @@ export function watchBack(close: () => void) {
   return () => watcher.destroy();
 }
 
+/** Tells a finger reading a chart inside a page that scrolls from one scrolling past it: a sideways drag or a tap reads, an up or down drag runs `clear`. */
+export function chartTouch(clear: () => void) {
+  let touch: { x: number; y: number; horizontal: boolean } | undefined;
+  const stop = () => {
+    touch = undefined;
+    clear();
+  };
+  function reads(event: PointerEvent) {
+    if (event.type === 'pointerdown') {
+      touch = { x: event.clientX, y: event.clientY, horizontal: false };
+      return false;
+    }
+    if (!touch) return false;
+    if (event.type === 'pointerup') {
+      touch = undefined;
+      return true;
+    }
+    if (touch.horizontal) return true;
+    const dx = Math.abs(event.clientX - touch.x), dy = Math.abs(event.clientY - touch.y);
+    if (Math.max(dx, dy) < 6) return false;
+    if (dy > dx) {
+      stop();
+      return false;
+    }
+    touch.horizontal = true;
+    return true;
+  }
+  return { reads, stop };
+}
+
 const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'password', 'tel', 'url', 'range', 'date', 'time']);
 
 export const isTyping = (t: EventTarget | null) =>

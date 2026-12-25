@@ -5,6 +5,7 @@
   import { settings } from '$lib/settings/settings.svelte';
   import { fmtNum, fmtTime } from '$lib/util/format';
   import FundingRate from './FundingRate.svelte';
+  import { chartTouch } from './touch';
 
   const ranges = [
     { label: '24h', hours: 24, tickHours: [3, 6, 12] },
@@ -18,7 +19,6 @@
   let graphWidth = $state(0);
   let tipHeight = $state(0);
   let slider = $state<HTMLDivElement>();
-  let touch: { x: number; y: number; horizontal: boolean } | undefined;
   let now = $state(Date.now());
   $effect(() => {
     const timer = setInterval(() => now = Date.now(), 60_000);
@@ -79,34 +79,10 @@
     return { points, rate, total, line, zero: rate.y(0), barWidth: 80 / hours };
   }
 
-  function clearInspection() {
-    touch = undefined;
-    selectedTime = pointerY = undefined;
-  }
-
-  function touchSelects(event: PointerEvent) {
-    if (event.type === 'pointerdown') {
-      touch = { x: event.clientX, y: event.clientY, horizontal: false };
-      return false;
-    }
-    if (!touch) return false;
-    if (event.type === 'pointerup') {
-      touch = undefined;
-      return true;
-    }
-    if (touch.horizontal) return true;
-    const dx = Math.abs(event.clientX - touch.x), dy = Math.abs(event.clientY - touch.y);
-    if (Math.max(dx, dy) < 6) return false;
-    if (dy > dx) {
-      clearInspection();
-      return false;
-    }
-    touch.horizontal = true;
-    return true;
-  }
+  const { reads, stop: clearInspection } = chartTouch(() => (selectedTime = pointerY = undefined));
 
   function selectPoint(event: PointerEvent, points: Point[]) {
-    if (!event.isPrimary || (event.pointerType === 'touch' && !touchSelects(event))) return;
+    if (!event.isPrimary || (event.pointerType === 'touch' && !reads(event))) return;
     const { left, top, width, height } = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const x = (event.clientX - left) * 100 / width;
     selectedTime = points.reduce((best, p) => Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best).time;

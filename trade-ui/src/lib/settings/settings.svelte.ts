@@ -14,7 +14,7 @@ export const HOTKEY_TYPES: HotkeyType[] = ['market', 'alo', 'chase', 'scale'];
 export interface Binding { code: string; shift: boolean; alt?: boolean }
 /** Sizes in px; zero uses the automatic size. The tall* sizes apply to tall portrait screens. */
 export interface Layout { book: number; panel: number; bottom: number; sidebarTrade: number; tallPanel: number; tallMid: number; tallBottom: number }
-export type PhoneTab = 'market' | 'trade' | 'account';
+export type PhoneTab = 'market' | 'trade' | 'summary' | 'account';
 export const TICKET_KINDS = ['market', 'limit', 'scale', 'chase', 'stopLimit', 'stopMarket', 'takeLimit', 'takeMarket'] as const;
 type TicketKind = (typeof TICKET_KINDS)[number];
 export interface ZenOpen { order: boolean; positions: boolean; book: boolean }
@@ -70,7 +70,7 @@ const clone = <T>(v: T): T => structuredClone(v);
 // Enum leaves, keyed by the last path segment.
 const ENUMS: Record<string, string[]> = {
   interval: ALL_INTERVALS, unit: ['coin', 'usd', 'pct'], basis: ['balance', 'position'], closeMode: ['limit', 'chase'], shape: ['linear', 'exp'], onStop: ['rest', 'market'],
-  theme: THEMES.map((t) => t.id), kind: [...TICKET_KINDS], sizeUnit: ['coin', 'usd'], phoneTab: ['market', 'trade', 'account'], scaleMode: ['normal', 'log', 'percent']
+  theme: THEMES.map((t) => t.id), kind: [...TICKET_KINDS], sizeUnit: ['coin', 'usd'], phoneTab: ['market', 'trade', 'summary', 'account'], scaleMode: ['normal', 'log', 'percent']
 };
 // [min, max] per numeric leaf in stored units (fractions, not %); the Settings panel reads its input bounds from it.
 export const RANGES: Record<string, [number, number]> = {

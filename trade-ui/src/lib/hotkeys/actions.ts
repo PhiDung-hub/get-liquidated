@@ -9,7 +9,7 @@ import { marketBuyPx, resolveSize, refPx } from '$lib/orders/size';
 import { limitDraft, bestPx } from '$lib/orders/limit';
 import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
 import { marketEntry, withExits } from '$lib/orders/entry';
-import { place, cancelCloids, closePosition, closeAll, assertPerp, assertPositionsLoaded, REDUCE_SPOT } from '$lib/orders/execute';
+import { place, cancelCloids, closePosition, closeAll, assertPerp, assertPositionsLoaded, sizeShown, REDUCE_SPOT } from '$lib/orders/execute';
 import { startChase, stopChase, chaseHolding, capFromPct } from '$lib/orders/chase.svelte';
 import { openSweep, stopThenCancel } from '$lib/orders/sweep.svelte';
 import { ticket, nudgeSize } from '$lib/orders/ticket.svelte';
@@ -75,17 +75,27 @@ const chase = (isBuy: boolean, sz: number, reduceOnly: boolean) =>
     timeoutSec: settings.chase.timeoutSec, onStop: settings.chase.onStop
   });
 
+/** The keys that rest several orders or follow the price carry no exits, whatever the ticket shows. */
+function bare(what: string) {
+  if (!isSpot(coin()) && !ticket.reduceOnly && ticket.tpsl && (ticket.tp || ticket.sl)) toast.error(`${what} sent without the ticket's TP/SL`, undefined, true);
+}
+async function chaseKey(isBuy: boolean, sz: number) {
+  const c = await chase(isBuy, sz, ticket.reduceOnly);
+  if (c.oids.length) bare('Chase');
+}
+
 /** A sized Scale ticket on the key's side is placed as staged, with its own size and range; otherwise the key uses its hotkey size. */
 export const scaleFromTicket = (isBuy: boolean) => ticket.kind === 'scale' && ticket.isBuy === isBuy && ticket.size > 0 && ticketOpen();
 
-function scale(isBuy: boolean, held?: number) {
+async function scale(isBuy: boolean, held?: number) {
   if (scaleFromTicket(isBuy)) return placeTicket();
   const ref = isBuy ? bbo.bid : bbo.ask;
   const { count, skew, shape, rangePct, offsetPct } = settings.scale;
   const ladder = { ...scaleRange(isBuy, ref, rangePct, offsetPct), count, skew, shape };
   const avg = scaleAvg(ladder);
   const totalSz = size(isBuy, 'scale', held, isSpot(coin()) ? undefined : avg, avg);
-  return place('scale', coin(), scaleDrafts({ coin: coin(), isBuy, ...ladder, totalSz, reduceOnly: ticket.reduceOnly }));
+  const sent = await place('scale', coin(), scaleDrafts({ coin: coin(), isBuy, ...ladder, totalSz, reduceOnly: ticket.reduceOnly }));
+  if (sent.some((e) => e.state !== 'error')) bare('Scale');
 }
 
 /** A live chase is stopped (it cancels its own order); a stopped chase's resting order or any other group is cancelled by cloid. An entry goes alone: Hyperliquid cancels an unfilled one's TP/SL with it, and a filled one's guard the position. */
@@ -109,7 +119,7 @@ function closeLimit(held?: number) {
   assertPerp(coin());
   if (settings.closeMode === 'limit') return closePosition(coin(), 'limit', undefined, held);
   assertPositionsLoaded();
-  const szi = held ?? positionOf(coin())?.szi;
+  const szi = held ?? sizeShown(coin());
   if (!szi) throw new Error(`no ${coin()} position`);
   return chase(szi < 0, Math.abs(szi), true);
 }
@@ -175,8 +185,8 @@ export const HANDLERS: Record<ActionId, (held?: number) => unknown> = {
   sellMkt: (held) => entry('market', false, held),
   bidAlo: (held) => entry('limit', true, held),
   askAlo: (held) => entry('limit', false, held),
-  chaseBuy: () => chase(true, size(true, 'chase', undefined, chaseCap(true)), ticket.reduceOnly),
-  chaseSell: () => chase(false, size(false, 'chase'), ticket.reduceOnly),
+  chaseBuy: () => chaseKey(true, size(true, 'chase', undefined, chaseCap(true))),
+  chaseSell: () => chaseKey(false, size(false, 'chase')),
   scaleBuy: (held) => scale(true, held),
   scaleSell: (held) => scale(false, held),
   closeLimit,

@@ -453,7 +453,7 @@ export async function cancelOrders(all: { coin: string; oid: number; cloid?: str
 export const cancelEverything = () => cancelOrders(openOrders.list);
 
 /** `held` is the signed position, the feed's unless the exchange just reported it. */
-export async function closePosition(coin: string, mode: 'market' | 'limit', ref?: number, held = positionOf(coin)?.szi): Promise<Entry[]> {
+export async function closePosition(coin: string, mode: 'market' | 'limit', ref?: number, held: number | undefined = sizeShown(coin) || undefined): Promise<Entry[]> {
   assertPerp(coin);
   if (held === undefined) {
     assertPositionsLoaded();
@@ -503,20 +503,37 @@ export function screenShort(coin: string): boolean {
   return fed.some(opened) && Math.abs((positionOf(coin)?.szi ?? 0) - leftBy(coin)) > 1e-9;
 }
 
+/** Of the size on screen and what the newest fill left, two on one side give the larger: a reduce-only close may be too large, not too small. */
+export function sizeShown(coin: string): number {
+  const row = positionOf(coin)?.szi ?? 0, recent = Date.now() - 10_000;
+  const near = (fills.list.find((f) => f.coin === coin)?.time ?? 0) >= recent;
+  // This tab's own fills can be newer than the last one listed; a reprice gives an order a new oid and keeps its cloid.
+  const unlisted = (e: Entry) => Math.max(0, (e.filledSz ?? e.sz) - fills.list.reduce((t, f) => (f.oid === e.oid || (f.cloid && f.cloid === e.cloid) ? t + f.sz : t), 0));
+  const own = near ? ledger.entries.filter((e) => e.coin === coin && (e.state === 'filled' || e.filledSz) && (e.movedAt ?? e.t) >= recent) : [];
+  const left = +own.reduce((t, e) => t + (e.isBuy ? 1 : -1) * unlisted(e), leftBy(coin)).toFixed(8);
+  return row * left > 0 && Math.abs(row) > Math.abs(left) ? row : left || row;
+}
+
+/** `coin`'s market entries still unanswered, once each is answered or after 2 s: one can open or add to a position that no read shows yet. */
+export async function landed(coin: string): Promise<Entry[]> {
+  const sent = ledger.entries.filter((e) => e.coin === coin && e.ioc && !e.reduceOnly && unsettled(e) && !e.stale);
+  const out = sent.filter((e) => e.state === 'pending');
+  if (out.length) await Promise.race([Promise.allSettled(out.map((e) => waitAck(e.cloid))), sleep(2000)]);
+  return sent;
+}
+
 /** What each coin holds, for a reduce-only close: the exchange's answer, or the size on screen once that is refused or 2 s late. Where the screen may be short, or lists nothing, only a refusal lets it stand in. `unread`: coins whose read was refused; `shown`: what stood in for a late answer. */
 function heldNow(dexes: string[]) {
-  const reads = dexes.map((dex) => positionsOn([dex]).catch((e) => e as Error));
-  const early = reads.map((read) => Promise.race([read, sleep(2000)]));
+  const readDex = (dex: string) => positionsOn([dex]).catch((e) => e as Error);
+  const reads = dexes.map(readDex);
   const unread: string[] = [], shown = new Map<string, number>();
   const sizeOf = async (coin: string): Promise<number> => {
-    const i = dexes.indexOf(dexOf(coin));
-    const soon = await early[i], here = positionOf(coin)?.szi;
+    const read = (await landed(coin)).length ? readDex(dexOf(coin)) : reads[dexes.indexOf(dexOf(coin))];
+    const soon = await Promise.race([read, sleep(2000)]), here = positionOf(coin)?.szi;
     if (!soon && here && !screenShort(coin)) return shown.set(coin, here), here;
-    const answer = soon ?? (await reads[i]);
+    const answer = soon ?? (await read);
     if (answer instanceof Map) return answer.get(coin) ?? 0;
-    // Of two sizes on one side the larger: a reduce-only close may be too large, not too small.
-    const row = positionOf(coin)?.szi ?? 0, left = leftBy(coin);
-    const best = row * left > 0 && Math.abs(row) > Math.abs(left) ? row : left || row;
+    const best = sizeShown(coin);
     if (!best) throw new Error(`could not read its position: ${(answer as Error).message}`);
     return unread.push(coin), best;
   };
@@ -650,7 +667,7 @@ const passivePx = async (coin: string, isBuy: boolean): Promise<number> => (coin
 export function justOpened(): string[] {
   const last = new Map<string, Entry>();
   for (const e of ledger.entries) {
-    const moved = e.state === 'filled' ? Date.now() - (e.movedAt ?? e.t) < 10_000 : e.ioc && unsettled(e) && !e.stale;
+    const moved = e.state === 'filled' || e.filledSz ? Date.now() - (e.movedAt ?? e.t) < 10_000 : e.ioc && unsettled(e) && !e.stale;
     if (moved && e.user === session.master && !isSpot(e.coin) && !last.has(e.coin)) last.set(e.coin, e);
   }
   const left = [...new Set(fills.list.slice(0, 200).map((f) => f.coin))].filter((c) => !isSpot(c) && leftBy(c));

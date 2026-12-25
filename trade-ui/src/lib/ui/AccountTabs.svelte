@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { settings, persist } from '$lib/settings/settings.svelte';
   import { inventory } from '$lib/account/inventory.svelte';
   import { fills } from '$lib/account/fills.svelte';
@@ -77,7 +78,7 @@
         </span>
       </div>
     {/if}
-    <button class="minimize" data-testid="minimize-positions" aria-label={settings.display.minimized.positions ? 'Expand positions panel' : 'Minimize positions panel'} aria-expanded={!settings.display.minimized.positions} onclick={() => { settings.display.minimized.positions = !settings.display.minimized.positions; persist(); }}>{settings.display.minimized.positions ? '+' : '−'}</button>
+    <button class="minimize" data-testid="minimize-positions" aria-label={settings.display.minimized.positions ? 'Expand positions panel' : 'Minimize positions panel'} aria-expanded={!settings.display.minimized.positions} onclick={async (e) => { const bar = e.currentTarget; settings.display.minimized.positions = !settings.display.minimized.positions; persist(); await tick(); if (!settings.display.minimized.positions) bar.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }}>{settings.display.minimized.positions ? '+' : '−'}</button>
   </div>
   <div class="body" hidden={settings.display.minimized.positions}>
     {#if !viewAddress()}

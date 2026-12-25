@@ -406,7 +406,8 @@
     const sidebarTrade = sidebarH ? Math.floor(clamp(l.sidebarTrade || sidebarTradeH, sidebarMin, sidebarH - sidebarMin)) : l.sidebarTrade;
     const phoneReserve = phoneH < 400 ? 38 : Math.min(160, phoneH * 0.22);
     // The phone chart is fixed at its largest, leaving the account tabs and a first row below; nothing resizes it.
-    const phone = phoneH ? Math.floor(Math.max(Math.min(300, Math.max(140, phoneH * 0.55)), phoneH - phoneReserve)) : 0;
+    // Under 240px its own bars leave no candles, so a phone held sideways scrolls to those tabs instead.
+    const phone = phoneH ? Math.floor(Math.max(Math.min(300, Math.max(240, phoneH * 0.55)), phoneH - phoneReserve)) : 0;
     return { panel, book, bottom, sidebarTrade, phone, tallPanel, tallMid, tallBottom };
   }
   const lay = $derived(fit(settings.display.layout));

@@ -116,8 +116,11 @@ export function applyOrderUpdate(cloid: string | undefined, status: string, oid:
   const state = refused && e.state === 'resting' && e.oid === oid ? 'canceled' : toState(status);
   // The cancel half of a modify named the oid it replaced; the order itself went on.
   if (status === 'filled' && e.state === 'canceled' && e.oid !== oid) e.state = 'resting';
-  const done = RANK[e.state] === 3 ? undefined : status === 'filled' ? e.sz : o && state === 'canceled' ? +(Number(o.origSz) - Number(o.sz)).toFixed(8) : undefined;
-  const size = done === undefined || Math.abs(done - (e.filledSz ?? -1)) < 1e-9 ? {} : { filledSz: done, avgPx: undefined };
+  const got = o && state === 'canceled' ? +(Number(o.origSz) - Number(o.sz)).toFixed(8) : undefined;
+  // A cancel's own answer, or the reprice before it, ended the entry before this told what had filled.
+  const late = !!got && e.state === 'canceled' && (e.oid !== oid || !e.filledSz);
+  const done = late ? +(got + (e.oid !== oid ? (e.filledSz ?? 0) : 0)).toFixed(8) : RANK[e.state] === 3 ? undefined : status === 'filled' ? e.sz : got;
+  const size = done === undefined || Math.abs(done - (e.filledSz ?? -1)) < 1e-9 ? {} : { filledSz: done, avgPx: undefined, ...(late && { movedAt: Date.now() }) };
   // HL names its own cancels (marginCanceled, …); a user's is plain 'canceled'.
   const theirs = state === 'canceled' && status !== 'canceled' ? { ownCancel: false } : {};
   settle(e, { state, oid, ...size, ...theirs, error: refused ? status : undefined });

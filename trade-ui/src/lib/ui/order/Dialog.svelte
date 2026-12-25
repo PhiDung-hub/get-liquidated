@@ -8,10 +8,12 @@
     id: string; sell: boolean; busy: boolean; locked?: boolean; blocked: string; close: () => void; confirm: () => void; children: Snippet;
   } & HTMLAttributes<HTMLDivElement> = $props();
   const opened = performance.now();
+  // The second press of a double click that opened it would take the focus from the field to type in.
+  const hold = (e: MouseEvent) => performance.now() - opened < 350 && e.preventDefault();
 </script>
 
-<div class="scrim" role="presentation" onclick={(e) => pressedOn(e, opened) && close()}></div>
-<div class="modal" role="dialog" tabindex="-1" data-sheet="" data-testid="{id}-modal" {...rest} {@attach (el) => el.focus()}>
+<div class="scrim" role="presentation" onmousedown={hold} onclick={(e) => pressedOn(e, opened) && close()}></div>
+<div class="modal" role="dialog" tabindex="-1" data-sheet="" data-testid="{id}-modal" onmousedown={hold} {...rest} {@attach (el) => el.focus()}>
   <button class="x" aria-label="Close" disabled={locked} onclick={close}>✕</button>
   {@render children()}
   <div class="actions">

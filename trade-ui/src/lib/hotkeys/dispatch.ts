@@ -2,12 +2,12 @@ import { ticketText } from '$lib/ui/order/OrderPanel.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { dexOf, isSpot, meta, nameOf } from '$lib/market/meta.svelte';
-import { lastGroup, ledger, type Entry } from '$lib/exchange/ledger.svelte';
+import { lastGroup, ledger, unsettled, type Entry } from '$lib/exchange/ledger.svelte';
 import { BATCH } from '$lib/exchange/send';
 import { balanceOf, nextFeed, positionOf } from '$lib/account/inventory.svelte';
 import { fills } from '$lib/account/fills.svelte';
 import { openOrders } from '$lib/account/orders.svelte';
-import { balanceOn, positionsOn, screenShort } from '$lib/orders/execute';
+import { balanceOn, landed, positionsOn, screenShort } from '$lib/orders/execute';
 import { socket } from '$lib/transport/ws.svelte';
 import { viewAddress } from '$lib/session/session.svelte';
 import { toast } from '$lib/ui/toast.svelte';
@@ -156,27 +156,28 @@ async function run(a: ActionDef, held?: number) {
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Waits, at most 2s, until the feeds show what the coin's queue did and anything acked on it in the last 2s: each resting order listed and, after a fill, the size the exchange reports. With `read`, a size the exchange reported is returned at once instead. */
-async function caughtUp(coin: string, read: boolean, closing: boolean): Promise<number | undefined> {
+async function caughtUp(coin: string, read: boolean, closing: boolean, sent: Entry[]): Promise<number | undefined> {
   const from = since.get(coin) ?? 0, recent = Date.now() - CATCH_UP_MS;
   const done = ledger.entries.filter((e) => e.coin === coin && (e.t >= from || (e.movedAt ?? e.t) >= recent));
   // An order placed elsewhere or before a reload is not in the ledger, so the fill feed counts too; with no live socket neither can tell.
   const hit = (e: Entry) => e.state === 'filled' || (e.filledSz ?? 0) > 0;
-  const own = done.some(hit);
+  const own = done.some(hit), unsure = sent.some(unsettled);
   // For a close, one the fill feed has not listed yet counts longer than the 2s.
   const unfed = (e: Entry) => e.coin === coin && (e.movedAt ?? e.t) >= Date.now() - FILL_MS && !fills.list.some((f) => f.oid === e.oid);
   const late = closing && !own && ledger.entries.some((e) => hit(e) && unfed(e));
   const fed = (fills.list.find((f) => f.coin === coin)?.time ?? 0) >= Date.now() - FILL_MS;
-  const filled = own || late || !socket.live || fed;
   // On spot the size is the base token's balance.
   const base = meta.byName.get(coin)?.spot ? meta.byName.get(coin)!.base : '';
   const szi = () => (base ? balanceOf(base) : (positionOf(coin)?.szi ?? 0)), was = szi();
+  // Nothing on screen to close: ask before saying so.
+  const filled = own || unsure || late || !socket.live || fed || (closing && !was);
   // A refused read (a 429) leaves only the feed: wait, up to the cap, for it to move. When only the fill feed asked, the feed may already show it, so a slow or refused read never holds the key.
   const reported = () => (base ? balanceOn(base) : positionsOn([dexOf(coin)]).then((m) => m.get(coin) ?? 0));
   const asked = filled ? reported().then((n) => n, () => undefined) : null;
   let want: number | null | undefined = asked && ((await Promise.race([asked, sleep(CATCH_UP_MS)])) as number | undefined ?? null);
   // Only the answer can tell after this tab's own fill, or with no live socket and nothing on screen. A close may go at the screen's size unless that may be short, as it is reduce-only.
   // Refused with no live socket, the feed cannot move either: the size on screen is all there is.
-  if (asked && want === null && (closing && was ? (fed || !late) && screenShort(coin) : own || late || (!socket.live && !was))) want = (await asked) ?? (socket.live || !was ? undefined : null);
+  if (asked && want === null && (closing && was ? (own || fed || !(late || unsure)) && screenShort(coin) : own || late || (!socket.live && !was))) want = (await asked) ?? (socket.live || !was ? undefined : null);
   if (read && typeof want === 'number') return want;
   const sized = () => want === null || (want === undefined ? szi() !== was : Math.abs(szi() - want) < 1e-9);
   const listed = () => done.every((e) => e.state !== 'resting' || !e.oid || openOrders.list.some((o) => o.oid === e.oid));
@@ -204,7 +205,10 @@ const changed = (q: Queued) => q.a.gate === 'X' && q.ticket !== uses(q.a);
 
 async function start(q: Queued) {
   q.started = true;
-  const held = q.barrier === 'read' || q.barrier === 'sized' ? await caughtUp(q.coin, q.barrier === 'read', q.a.id === 'close' || q.a.id === 'closeLimit') : undefined;
+  const closing = q.a.id === 'close' || q.a.id === 'closeLimit';
+  // A market order sent by a click is in no queue.
+  const sent = closing || ofPosition(q.a) ? await landed(q.coin) : [];
+  const held = q.barrier === 'read' || q.barrier === 'sized' ? await caughtUp(q.coin, q.barrier === 'read', closing, sent) : undefined;
   if (!queues.get(q.coin)?.includes(q)) return;
   q.running = true;
   const why = q.coin !== market.coin ? 'market switched' : q.user !== viewAddress() ? 'account switched' : changed(q) ? 'ticket changed' : blocked(q.a);

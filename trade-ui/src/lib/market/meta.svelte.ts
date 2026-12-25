@@ -179,7 +179,8 @@ let askedAt = 0;
 /** True, at most once per FRESH_MS, when the loaded perp and HIP-3 lists are due another read: over FRESH_MS old, or `missing` a market. */
 export function listsOld(missing = false): boolean {
   if (!meta.loaded || meta.hip3 === 'loading' || recent(askedAt)) return false;
-  if (!missing && recent(stored.mainAt) && recent(stored.hip3At)) return false;
+  // A HIP-3 list that never loaded has its own retries.
+  if (!missing && recent(stored.mainAt) && (recent(stored.hip3At) || meta.hip3 === 'off')) return false;
   askedAt = Date.now();
   return true;
 }

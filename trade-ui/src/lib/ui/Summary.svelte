@@ -395,7 +395,7 @@
     dl > div:last-child { border-bottom: 0; }
     dd { text-align: right; }
   }
-  @media (pointer: coarse) and (max-height: 500px) {
+  @media (pointer: coarse) and (min-width: 600px) and (max-height: 500px) {
     .summary { grid-template: 'nav nav' 'now chart' 'figures chart' 1fr / minmax(0, 5fr) minmax(0, 7fr); }
     .now { padding-block: 0 4px; }
     figure { grid-template-rows: minmax(130px, 1fr) auto; padding-top: 10px; }

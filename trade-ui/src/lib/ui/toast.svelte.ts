@@ -19,15 +19,17 @@ function arm(id: number, ms: number) {
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => timers.forEach(({ ms }, id) => arm(id, ms)));
 
-/** The cap counts timed toasts; persistent warnings take no room from a new failure and stay until dismissed or their cause clears. */
+/** The cap counts timed toasts and drops plain notices before errors; persistent warnings take no room from a new failure and stay until dismissed or their cause clears. */
 function capped(list: Toast[]) {
-  const timed = list.filter((t) => timers.has(t.id));
-  if (timed.length >= 4) {
-    clearTimeout(timers.get(timed[0].id)?.timer);
-    timers.delete(timed[0].id);
-    list.splice(list.indexOf(timed[0]), 1);
+  const plain = (t: Toast) => t.kind === 'info' && !t.action;
+  for (;;) {
+    const timed = list.filter((t) => timers.has(t.id));
+    const out = timed.find(plain) ?? (plain(list.at(-1)!) ? undefined : timed[0]);
+    if (timed.length < 4 || !out) return list;
+    clearTimeout(timers.get(out.id)?.timer);
+    timers.delete(out.id);
+    list.splice(list.indexOf(out), 1);
   }
-  return list;
 }
 
 /** A `key` already shown is replaced in place, its timer re-armed. */

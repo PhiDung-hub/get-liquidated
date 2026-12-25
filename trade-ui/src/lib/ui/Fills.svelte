@@ -10,9 +10,9 @@
     { key: 'entry', label: 'Entry', value: (f) => known(f.entry), title: 'What an opening order paid, or the average entry of the size a close took off' },
     { key: 'exit', label: 'Exit', value: (f) => known(f.exit), title: 'What a close got' },
     { key: 'size', label: 'Size', value: (f) => f.sz },
+    { key: 'pnl', label: 'PnL (net of fee)', value: (f) => f.pnl, title: 'Net of fees; a fee paid in the coin is valued at the fill price' },
     { key: 'value', label: 'Value', value: (f) => f.value },
-    { key: 'fee', label: 'Fee', value: (f) => f.fee },
-    { key: 'pnl', label: 'PnL (net of fee)', value: (f) => f.pnl, title: 'Net of fees; a fee paid in the coin is valued at the fill price' }
+    { key: 'fee', label: 'Fee', value: (f) => f.fee }
   ], 'time', (a, b) => b.time - a.time);
 </script>
 
@@ -137,9 +137,9 @@
       <col style:width="8%" />
       <col style:width="8%" />
       <col style:width="9%" />
+      <col style:width="10%" />
       <col style:width="8%" />
       <col style:width="9%" />
-      <col style:width="10%" />
       <col style:width="5%" />
       <col style:width="4%" />
     </colgroup>
@@ -155,9 +155,9 @@
           <td class="num">{@render entry(f)}</td>
           <td class="num">{@render exit(f)}</td>
           <td class="num">{fmtSz(f.sz, dec(f.coin))}</td>
+          <td class="num" class:buy={f.pnl >= 0} class:sell={f.pnl < 0}>{fmtUsd(f.pnl)}</td>
           <td class="num quote">{@render value(f, f.value)}</td>
           <td class="num dim quote">{feesOf(f)}</td>
-          <td class="num" class:buy={f.pnl >= 0} class:sell={f.pnl < 0}>{fmtUsd(f.pnl)}</td>
           <td class="dim fill-type">{placed.get(f.cloid ?? '')?.kind ?? '—'}</td>
           <td class="dim">{roleOf(f)}</td>
         </tr>
@@ -170,9 +170,9 @@
               <td class="num">{Number.isNaN(p.exit) ? px(p, p.entry) : ''}</td>
               <td class="num">{#if !Number.isNaN(p.exit)}{@render paid(p, p.exit)}{/if}</td>
               <td class="num">{fmtSz(p.sz, dec(p.coin))}</td>
+              <td class="num">{fmtUsd(p.pnl)}</td>
               <td class="num quote">{@render value(p, p.value)}</td>
               <td class="num quote">{feesOf(p)}</td>
-              <td class="num">{fmtUsd(p.pnl)}</td>
               <td></td>
               <td>{roleOf(p)}</td>
             </tr>

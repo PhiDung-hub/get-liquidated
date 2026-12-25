@@ -36,6 +36,10 @@
     }
     focusSearch();
     void loadNotes();
+  });
+  // A feed's whole frame counts only for pairs already listed, so a list that arrives later starts them again.
+  $effect(() => {
+    void meta.spotState;
     return watchPickerPrices();
   });
 

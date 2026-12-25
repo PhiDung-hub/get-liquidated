@@ -411,10 +411,10 @@ export class Socket {
 
   /**
    * True when the error frame is about a subscription, never a post: a refused subscribe fails only its own subscription.
-   * Unsubscribing one HL never held (a refused one) answers "Already unsubscribed: {subscription}".
+   * Unsubscribing one HL never held (a refused one) answers "Already unsubscribed: {subscription}"; subscribing to a coin it no longer lists, "Invalid subscription {subscription}".
    */
   private refused(raw: string): boolean {
-    if (raw.startsWith('Already unsubscribed')) return true;
+    if (/^(Already unsubscribed|Invalid subscription)/.test(raw)) return true;
     let echo: any;
     try {
       echo = JSON.parse(raw.slice(raw.indexOf('{')));

@@ -20,8 +20,8 @@
     const t = setInterval(() => (now = Date.now()), 15_000);
     return () => clearInterval(t);
   });
-  const read = (i: number) => view(choices[i], coin, seen, (text) => use(`${id}:${i}`, text));
   const live = $derived(newest && now - at < HOUR);
+  const read = (i: number) => view(choices[i], coin, seen, (text) => use(`${id}:${i}`, text), live);
   const rows = $derived(choices.map((c, i) => {
     const v = read(i), was = used.list[`${id}:${i}`];
     return { c, i, v, done: v.done ?? was?.text, was };

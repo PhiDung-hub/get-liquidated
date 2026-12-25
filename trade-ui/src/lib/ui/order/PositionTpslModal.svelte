@@ -234,6 +234,7 @@
         <span>Net PnL</span><span class:buy={est.net >= 0} class:sell={est.net < 0}>{fmtNum(est.net, 2)} {quote}</span>
         <span>Close fee</span><span>{fmtNum(est.fee, 4)} {quote}</span>
       </div>{/if}
+      {#if kind === 'SL' && est && p?.liqPx && (long ? est.price <= p.liqPx : est.price >= p.liqPx)}<p class="warn" data-testid="position-sl-beyond">Beyond liquidation at {fmtPx(p.liqPx, d)}, which comes first.</p>{/if}
     </section>
   {/each}
   {#if previewed.changes.length}<div class="changes">

@@ -136,8 +136,13 @@
   /** `message` is a chat message of `coin`, with what else came with it; `why` folds away under the text; `end` closes a question's last line. */
   let { at, ai = false, system = false, kind, text, title, message, why = message?.reasoning, coin = '', testid, end, children }: { at: number; ai?: boolean; system?: boolean; kind?: 'term' | 'mark' | 'ticket' | 'advice'; text?: string; title?: string; message?: Message; why?: string; coin?: string; testid?: string; end?: Snippet; children?: Snippet } = $props();
   const role = $derived(system ? 'system' : ai ? 'assistant' : 'user');
-  const asked = $derived(role === 'user' && text !== undefined);
-  const when = $derived(new Date(at).toLocaleString());
+  // getliq replaces every row with each message it sends; what is worked out from these two then stays.
+  const words = $derived(text);
+  const time = $derived(at);
+  const parsed = $derived(ai && words !== undefined ? blocks(words) : []);
+  const asked = $derived(role === 'user' && words !== undefined);
+  const when = $derived(new Date(time).toLocaleString());
+  const [iso, short] = $derived([new Date(time).toISOString(), clock(time)]);
   const run = $derived(message?.run);
   let open = $state(false);
 </script>
@@ -150,12 +155,12 @@
     {#if ai && STOPPED.test(text ?? '')}<p class="text dim">{text}</p>
     {:else if text !== undefined && ai}
       <div class="text" data-testid={testid}>
-        {#each blocks(text) as b}
+        {#each parsed as b}
           {#if b.kind === 'pre'}<pre class:gap={b.gap}><code>{b.text}</code></pre>
           {:else}<div class="ln" class:gap={b.gap} class:li={!!b.marker}>{#if b.marker}<span class="mk">{b.marker}</span>{/if}<span>{#if b.lead}<span class="lead">{@render written(b.lead)}</span>{/if}{@render written(b.parts)}</span></div>{/if}
         {/each}
       </div>
-    {:else if text !== undefined}<p class="text" data-testid={system ? 'ai-system' : testid}>{text}{#if asked}<span class="end" title={when}><time datetime={new Date(at).toISOString()}>{clock(at)}</time>{' '}{@render end?.()}</span>{/if}</p>{/if}
+    {:else if text !== undefined}<p class="text" data-testid={system ? 'ai-system' : testid}>{text}{#if asked}<span class="end" title={when}><time datetime={iso}>{short}</time>{' '}{@render end?.()}</span>{/if}</p>{/if}
     {@render children?.()}
     {#if message?.choices && message.seen}<Choices id={message.id} {coin} {at} seen={message.seen} choices={message.choices} newest={at >= newestOf(coin)} />{/if}
     {#if why || run?.steps.length}

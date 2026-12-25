@@ -250,40 +250,42 @@ export async function loadHip3() {
   }
 }
 
-/** Handles HL's compressed frames in order, as each unpacks on its own time. */
-function unpacked(type: string, apply: (data: unknown) => void, lost?: () => void) {
+/** One of HL's compressed feeds: whole after each subscribe, then only what changed. Its frames are handled in order, as each unpacks on its own time. */
+function watchPacked(type: string, apply: (data: unknown) => void): () => void {
   let queued = Promise.resolve();
+  let closed = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   const read = async (data: unknown) => {
     const bytes = Uint8Array.from(atob(str(data, type)), (c) => c.charCodeAt(0));
-    apply(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).json());
+    const frame = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).json();
+    if (!closed) apply(frame);
   };
-  return (data: unknown) => void (queued = queued.then(() => read(data)).catch((e) => (console.warn(`dropped ${type} message`, e), lost?.())));
+  // A lost frame's changes never come again, so the whole is asked for.
+  const lost = (e: unknown) => {
+    console.warn(`dropped ${type} message`, e);
+    if (!closed) retry ??= setTimeout(() => ((retry = undefined), socket.refresh({ type })), 30_000);
+  };
+  const off = socket.subscribe({ type }, (data) => void (queued = queued.then(() => read(data)).catch(lost)));
+  return () => ((closed = true), clearTimeout(retry), off());
 }
 
-/** Every dex's contexts: whole after each subscribe, then every 5 s only the fields that changed. Matched by dex name, never used for asset ids. */
+/** Every dex's contexts, every 5 s. Matched by dex name, never used for asset ids. */
 export function watchDexCtxs(): () => void {
-  const sub = { type: 'pac' };
   const raw = new Map<string, any[]>();
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  // A lost frame's changes never come again, so the whole is asked for.
-  const lost = () => (retry ??= setTimeout(() => ((retry = undefined), socket.refresh(sub)), 30_000));
-  const off = socket.subscribe(sub, unpacked(sub.type, (data) => {
+  return watchPacked('pac', (data) => {
     const next = new Map(meta.ctxs);
-    for (const [dex, list] of arr<[string, any[]]>(data, sub.type)) {
+    for (const [dex, list] of arr<[string, any[]]>(data, 'pac')) {
       const was = raw.get(dex);
       raw.set(dex, arr<any>(list, `${dex || 'main'} contexts`).map((c, i) => ({ ...was?.[i], ...c })));
       setCtxs(next, dex, raw.get(dex)!);
     }
     meta.ctxs = next;
-  }, lost));
-  return () => (clearTimeout(retry), off());
+  });
 }
 
 export function watchPickerPrices() {
-  let closed = false;
   const offs = [
-    socket.subscribe({ type: 'fastAssetCtxs' }, unpacked('fastAssetCtxs', (decoded) => {
-      if (closed) return;
+    watchPacked('fastAssetCtxs', (decoded) => {
       if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error('fastAssetCtxs: expected a price record');
       const next = new Map(meta.ctxs);
       const spotPx = new Map(meta.spotPx);
@@ -299,25 +301,20 @@ export function watchPickerPrices() {
         if (meta.byName.get(coin)?.spot) spotPx.set(coin, markPx);
       }
       [meta.ctxs, meta.spotPx] = [next, spotPx];
-    })),
-    socket.subscribe({ type: 'allMids' }, (data) => {
-      try {
-        if (!data?.mids || typeof data.mids !== 'object' || Array.isArray(data.mids)) throw new Error('allMids: expected a price record');
-        const next = new Map(meta.ctxs);
-        for (const [coin, value] of Object.entries(data.mids)) {
-          if (!meta.byName.get(coin)?.spot) continue;
-          const ctx = next.get(coin);
-          const px = num(value, `${coin} midPx`);
-          if (!(px > 0)) throw new Error(`${coin}: expected a positive price`);
-          if (ctx) next.set(coin, { ...ctx, markPx: px, midPx: px });
-        }
-        meta.ctxs = next;
-      } catch (e) {
-        console.warn('dropped spot allMids message', e);
+    }),
+    // Every 5 s, so its marks can be older than those of fastAssetCtxs and are left out. It also carries '#N' and delisted '@N' coins.
+    watchPacked('sac', (decoded) => {
+      if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error('sac: expected a record of spot contexts');
+      const next = new Map(meta.ctxs);
+      for (const [coin, c] of Object.entries<any>(decoded)) {
+        const ctx = next.get(coin);
+        if (!ctx) continue;
+        next.set(coin, { ...ctx, prevDayPx: num(c.prevDayPx ?? ctx.prevDayPx, `${coin} prevDayPx`), dayNtlVlm: num(c.dayNtlVlm ?? ctx.dayNtlVlm, `${coin} dayNtlVlm`) });
       }
+      meta.ctxs = next;
     })
   ];
-  return () => { closed = true; offs.forEach((off) => off()); };
+  return () => offs.forEach((off) => off());
 }
 
 /** A list another load of this browser read within FRESH_MS, or a read that is then kept; a list that fails to parse is dropped, so the next call reads again. */
@@ -406,11 +403,11 @@ function spotPairs(m: any) {
 let spotRead: Promise<void> | null = null;
 let spotAt = 0;
 export const spotStale = () => stale.spot;
-/** No feed carries a spot pair's 24h-ago price or volume, so the picker shows those of the last list. */
-export const spotOld = () => spotAt > 0 && Date.now() - spotAt > FRESH_MS;
+/** Read again only to find new pairs, as the 392 KB answer holds up all others on the one socket; `sac` keeps the known ones current. */
+export const spotOld = () => spotAt > 0 && Date.now() - spotAt > 60 * 60_000;
 /**
  * The spot pairs and their contexts, from this browser's copy under FRESH_MS old (signed from only once read again, as perps) or one read.
- * Contexts are matched by coin: the answer also carries delisted '@N' and other '#N' coins, in no universe order.
+ * Contexts are matched by coin: the answer also carries delisted '@N' coins and the '#N' of outcomes, whose marks price the account's tokens, in no universe order.
  */
 export function loadSpot(force = false): Promise<void> {
   // The cached copy's own load can still be settling when a trading tab asks for a fresh read.
@@ -422,10 +419,11 @@ export function loadSpot(force = false): Promise<void> {
     const next = new Map(meta.ctxs);
     const px = new Map(meta.spotPx);
     for (const c of arr<any>(ctxs, 'spot ctxs')) {
-      if (!names.has(c?.coin)) continue;
+      const pair = names.has(c?.coin);
+      if (!pair && !String(c?.coin).startsWith('#')) continue;
       try {
-        next.set(c.coin, parseSpotCtx(c));
-        px.set(c.coin, next.get(c.coin)!.markPx);
+        if (pair) next.set(c.coin, parseSpotCtx(c));
+        px.set(c.coin, num(c.markPx, 'markPx'));
       } catch (e) {
         console.warn(`dropped ${c.coin} context`, e);
       }
@@ -446,8 +444,9 @@ export function loadSpot(force = false): Promise<void> {
   return spotRead;
 }
 
-/** HL prices a token on its USDC pair, else on its first quote's pair times that quote's USDC pair; no route prices it at 0. */
+/** HL prices a token on its USDC pair, else on its first quote's pair times that quote's USDC pair, and an outcome token '+N' at the mark of '#N'; no route prices it at 0. */
 export function spotRoute(name: string): string[] | null {
+  if (name.startsWith('+')) return [`#${name.slice(1)}`];
   const quotes = meta.spotPairs.get(name);
   if (!quotes) return null;
   if (quotes.has('USDC')) return [quotes.get('USDC')!];
@@ -456,7 +455,11 @@ export function spotRoute(name: string): string[] | null {
   return leg ? [coin, leg] : null;
 }
 
-export const applySpotCtx = (d: any) => (meta.spotPx = new Map(meta.spotPx).set(str(d.coin, 'coin'), num(d.ctx.markPx, 'markPx')));
+export function applySpotCtx(d: any) {
+  const px = num(d.ctx.markPx, 'markPx');
+  // HL repeats each held coin's mark every second, changed or not.
+  if (meta.spotPx.get(d.coin) !== px) meta.spotPx = new Map(meta.spotPx).set(str(d.coin, 'coin'), px);
+}
 
 /** Listed by a list read this session, never only by the cached one. */
 export function listed(coin: string): boolean {

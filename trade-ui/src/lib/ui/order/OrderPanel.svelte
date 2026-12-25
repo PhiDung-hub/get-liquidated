@@ -9,6 +9,8 @@
   let scaleFrom = $state('');
   let scaleTo = $state('');
   let scaleSeeded = false;
+  /** Wallet requests a ticket's button has open: a resize that mounts the other layout's panel does not end them. */
+  let asking = 0;
   let capOn = $state(false);
   let capText = $state('');
   let capFor = '';
@@ -254,7 +256,13 @@
   $effect(() => {
     void [kind, spot, ticket.tpsl, ticket.reduceOnly, capOn, rungs, ladderOpen];
     const { top } = submitEl.getBoundingClientRect();
-    if (top !== submitTop) [submitTop, submitMoved] = [top, performance.now()];
+    if (top !== submitTop) [submitTop, submitMoved] = [top, Math.max(submitMoved, performance.now())];
+  });
+  // The same button connects and enables trading: a press or a second click meant for that, as the wallet answers, never places the order typed above it.
+  let was = untrack(() => mode);
+  $effect(() => {
+    if (mode === 'ready' && was !== 'ready' && was !== 'readonly') submitMoved = performance.now() + (asking ? 350 : 0);
+    was = mode;
   });
   const fewRows = $derived(ladder.length < 3);
   $effect(() => {
@@ -441,7 +449,8 @@
     // The wallet's prompt can stay open for long, so the ticket is not busy meanwhile; connectWallet would refuse.
     if (!prompt) return;
     const asked = session.master;
-    await (m === 'connect' ? connectWallet() : enableTrading()).then(() => (placing.error = ''), (e) => (session.master === asked ? fail(e) : toast.error(e.message)));
+    asking++;
+    await (m === 'connect' ? connectWallet() : enableTrading()).then(() => (placing.error = ''), (e) => (session.master === asked ? fail(e) : toast.error(e.message))).finally(() => asking--);
   }
   $effect(() => {
     active = submit;

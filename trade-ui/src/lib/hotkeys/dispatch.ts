@@ -138,7 +138,7 @@ function blocked(a: ActionDef): string | null {
   if (menus.open) return 'close the menu first';
   if (a.gate === 'X' && !armed.on) {
     const keys = bindingsFor('arm').map(keyLabel).join(' / ');
-    return `disarmed — ${keys ? `press ${keys} to arm` : 'set an Arm key in Settings › Hotkeys'} (${a.label})`;
+    return `disarmed — ${keys ? `press ${inTicket(document.activeElement) ? 'Esc, then ' : ''}${keys} to arm` : 'set an Arm key in Settings › Hotkeys'} (${a.label})`;
   }
   if (a.gate === 'X' && Date.now() - market.switchedAt < SWITCH_GUARD_MS) return 'market just switched';
   if (a.gate === 'X' && Date.now() - bbo.seen > STALE_BBO_MS) return 'book is stale (>3s)';

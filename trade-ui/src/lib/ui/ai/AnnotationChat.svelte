@@ -36,6 +36,7 @@
     ...agent.suggestions.filter((s) => s.coin === mark.coin).map((s) => ({ key: `s:${s.id}`, kind: 'ticket', glyph: '▸', head: `${s.side === 'buy' ? 'Buy' : 'Sell'} ticket`, text: [s.kind === 'limit' ? `Limit ${px(s.px)}` : 'Market', s.tp !== null && `TP ${px(s.tp)}`, s.sl !== null && `SL ${px(s.sl)}`].filter(Boolean).join(' · '), why: s.reason, levels: [s.px, s.tp, s.sl] }))
   ]);
   const pending = $derived(thread?.messages.filter((message) => message.role === 'user' && !thread.messages.some((reply) => reply.replyTo === message.id)) ?? []);
+  const CAP = 1000;
   const PROMPTS = ['What does this show?', 'What would invalidate it?', 'Where is my risk here?'];
   /** Asks a running local session to answer; a refused hand-off leaves the copy request. */
   const wake = (id: string) => void (!agent.answerer && terminalSessions().length && wakeSession(id).catch(() => false));
@@ -95,7 +96,7 @@
       catch { cancelVoice(); error = 'Voice input could not finish. Review your text and try Voice again.'; }
       return;
     }
-    if (!Recognition || !active || sending || draft.length >= 1000) return;
+    if (!Recognition || !active || sending || draft.length >= CAP) return;
     const base = draft.trim();
     try {
       const current = new Recognition();
@@ -110,7 +111,7 @@
             if (typeof result?.[0]?.transcript !== 'string') throw new Error('Invalid speech result');
             return result[0].transcript;
           }).join(' ').trim();
-          draft = [base, text].filter(Boolean).join(' ').slice(0, 1000);
+          draft = [base, text].filter(Boolean).join(' ');
         } catch {
           cancelVoice();
           error = 'Voice input returned an invalid transcript. Try Voice again, or type your question.';
@@ -171,7 +172,7 @@
     press = null;
   };
   async function send(message = draft.trim()) {
-    if (!mark || !active || sending || listening || blocked || !message) return;
+    if (!mark || !active || sending || listening || blocked || !message || message.length > CAP) return;
     if (!isTouch()) input?.focus();
     const id = mark.id;
     const asked = annotationChat.markId ?? annotationChat.pending;
@@ -243,15 +244,16 @@
     {#if !active}<p class="dim" title="Annotation expired or removed. Request a fresh annotation before asking more.">Expired or removed.</p>{/if}
     <form onsubmit={(e) => { e.preventDefault(); void send(); }}>
       {#if active && !blocked && !thread?.messages.length}
-        <div class="quick" data-testid="annotation-quick">{#each PROMPTS as q (q)}<button type="button" disabled={sending} onclick={() => send(q)}>{q}</button>{/each}</div>
+        <div class="quick" data-testid="annotation-quick">{#each PROMPTS as q (q)}<button type="button" disabled={sending || !!draft.trim()} onclick={() => send(q)}>{q}</button>{/each}</div>
       {/if}
-      <textarea bind:this={input} bind:value={draft} aria-label="Question about this annotation" placeholder="What would confirm this setup?" title="Enter sends, Shift+Enter adds a line. Threads expire after 24 hours idle; don’t send secrets." maxlength="1000" rows="2" readonly={!active || sending || listening}
+      <textarea bind:this={input} bind:value={draft} maxlength={10_000} aria-label="Question about this annotation" placeholder="What would confirm this setup?" title="Enter sends, Shift+Enter adds a line. Threads expire after 24 hours idle; don’t send secrets." rows="2" readonly={!active || sending || listening}
         onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isTouch()) { e.preventDefault(); void send(); } }}></textarea>
+      {#if draft.length > CAP}<small class="error">{draft.length} / {CAP} characters. Shorten it.</small>{/if}
       <div class="actions">
         {#if sel}<button type="button" data-testid="annotation-cancel" onclick={() => close()}>Cancel</button>
         {:else if active || thread}<button type="button" class="delete" data-testid="annotation-delete" disabled={deleting} onclick={remove}>{deleting ? 'Deleting…' : 'Delete'}</button>{/if}
         <button type="button" data-testid="annotation-voice" aria-label={listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={listening} aria-describedby={voiceSupported ? undefined : 'annotation-voice-help'} title={voiceSupported ? 'Starts only when you press it. Your browser may send audio to its speech service.' : undefined} disabled={!voiceSupported || !active || sending || (!listening && draft.length >= 1000)} onclick={voice}>{listening ? 'Stop' : 'Voice'}</button>
-        <button data-testid="annotation-send" disabled={!active || sending || listening || !!blocked || !draft.trim()}>{sending ? 'Sending…' : 'Send'}</button>
+        <button data-testid="annotation-send" disabled={!active || sending || listening || !!blocked || !draft.trim() || draft.length > CAP}>{sending ? 'Sending…' : 'Send'}</button>
       </div>
       {#if listening}<small role="status">Listening… Stop to review.</small>{/if}
       {#if !voiceSupported}<small id="annotation-voice-help" class="dim">No voice input in this browser.</small>{/if}

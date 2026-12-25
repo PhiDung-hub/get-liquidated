@@ -163,7 +163,13 @@
   let log = $state<HTMLOListElement>();
   const follow = follower();
   $effect(() => {
-    void [pending, compacting, agent.run, agent.answerer];
+    void market.coin;
+    follow.stick(true);
+  });
+  // The first price fills in the choices' figures, which can take another line.
+  const priced = $derived(!!market.ctx);
+  $effect(() => {
+    void [pending, compacting, agent.run, agent.answerer, priced];
     const last = rows.findLast((row) => row.kind === 'chat' || row.kind === 'command');
     if (log) follow.follow(log, last?.kind === 'chat' && last.message.role === 'assistant' ? last.key : '');
   });
@@ -334,13 +340,14 @@
   {/if}
   <div class="box">
     <div class="field">
-    <textarea data-testid="ai-ask" rows="1" role="combobox" aria-autocomplete="list" aria-expanded={!!active} aria-controls="ai-commands" aria-activedescendant={active ? `ai-command-${active.name}` : undefined} aria-label={session ? 'Prompt' : `Question about ${nameOf(market.coin)}`} bind:this={box} bind:value={composer.draft} placeholder={composer.target ? 'Prompt your running AI…' : `Ask about ${nameOf(market.coin)}…`} maxlength={cap} readonly={!!blocked} title={blocked} onkeydown={keys} onpaste={pasted} oninput={() => ([browsing, pick, dismissed] = [-1, 0, undefined], caret())}></textarea>
+    <textarea data-testid="ai-ask" rows="1" maxlength={10_000} role="combobox" aria-autocomplete="list" aria-expanded={!!active} aria-controls="ai-commands" aria-activedescendant={active ? `ai-command-${active.name}` : undefined} aria-label={session ? 'Prompt' : `Question about ${nameOf(market.coin)}`} bind:this={box} bind:value={composer.draft} placeholder={composer.target ? 'Prompt your running AI…' : `Ask about ${nameOf(market.coin)}…`} readonly={!!blocked} title={blocked} onkeydown={keys} onpaste={pasted} oninput={() => ([browsing, pick, dismissed] = [-1, 0, undefined], caret())}></textarea>
     {#if ghost}<div class="ghost" aria-hidden="true"><span>{composer.draft}</span><i data-testid="ai-ghost">{ghost}</i></div>{/if}
     </div>
   <div class="bar">
   <input type="file" multiple hidden accept="image/*,text/*,.md,.csv,.json,.log" data-testid="ai-attach-file" bind:this={picker} onchange={picked} />
   <button type="button" class="icon" data-testid="ai-attach" aria-label="Attach" disabled={!companion.attach || !!blocked || composer.files.length >= MAX_FILES} title={companion.attach ? `Attach up to ${MAX_FILES} images or text files (text at most 32 KiB), or paste or drop them here. Images are resized to ${EDGE}px and stripped of metadata; files stay on this computer.` : ATTACH_NEEDS} onclick={() => picker?.click()}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13 7.5 8 12.5a3 3 0 0 1-4.2-4.2l5.4-5.4a2 2 0 0 1 2.8 2.8L6.7 11a1 1 0 0 1-1.4-1.4L10 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
-  {#if !composer.target}<ModelMenu />{/if}
+  {#if composer.draft.length > cap}<span class="warn over" data-testid="ai-ask-over">{composer.draft.length} / {cap} characters. Shorten it.</span>
+  {:else if !composer.target}<ModelMenu />{/if}
   {#if sessions.length || composer.target}
     <select data-testid="ai-terminal-session" aria-label="Send to" bind:value={composer.target} disabled={sending} title="A session takes the prompt through getliq and Agent OS with that session’s permissions; check the local terminal for approvals. Prompts and replies are kept on this computer for 24 hours. Never include secrets.">
       <option value="">Chart · {nameOf(market.coin)}</option>
@@ -356,7 +363,6 @@
   {#if error}<p class="err" role="status" data-testid="ai-ask-error">{error}</p>
   {:else if blocked && agent.status === 'live'}<p class="warn" data-testid="ai-client">{blocked}</p>
   {:else if gone}<p class="warn">That session is gone. Pick another.</p>
-  {:else if composer.draft.length > cap}<p class="warn">{composer.draft.length} / {cap} characters. Shorten it.</p>
   {:else if failed}<p class="warn">Remove the failed attachment, then send.</p>
   {:else if uploading}<p class="dim">Uploading…</p>
   {:else if waiting}<p class="dim" title="Check the local terminal for approvals.">Awaiting a reply.</p>{/if}
@@ -408,5 +414,6 @@
   textarea { min-width: 0; box-sizing: border-box; resize: none; border: 0; background: none; outline: none; min-height: clamp(1lh + 8px, min(var(--ch, 100vh), 100vh - 350px) - 240px, 2lh + 8px); max-height: min(8lh, 25vh); overflow-y: auto; }
   select { flex: 0 1 auto; min-width: 0; max-width: 70%; border: 0; background: none; color: var(--dim); padding: 0; }
   .warn { color: var(--warn-text); }
+  .over { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .err { color: var(--sell-text); }
 </style>

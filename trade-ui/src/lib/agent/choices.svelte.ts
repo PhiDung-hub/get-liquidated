@@ -27,6 +27,8 @@ export type Part = { text: string; tone?: 'buy' | 'sell' };
 export type View = { label: string; beside: Part[]; fills?: boolean; warn: string[]; title: string; off?: Why; done?: string; filled?: boolean; keep?: boolean; open: () => void; orders?: OpenOrder[] };
 type Ctx = { coin: string; seen: Seen; a: Asset; mark: number; p?: Position; sent: (text: string) => void };
 type Leg = { name: string; px: number };
+/** A choice that is over and was not done: no row shows it. */
+const OVER: View = { label: '', beside: [], warn: [], title: '', open: () => {} };
 
 export const HOUR = 3_600_000;
 const sideOf = (szi: number) => (szi > 0 ? 'long' : 'short');
@@ -52,14 +54,16 @@ function position({ seen, p }: Ctx): Why | undefined {
 /** Price at a stop or target already, or within a tick, where Hyperliquid would trigger it at once. */
 const reached = (long: boolean, { name, px }: Leg, price: number, a: Asset) => (((name === 'TP') === long) ? px <= price : px >= price) || Math.abs(px - price) < tickSize(price, a);
 function past(long: boolean, legs: Leg[], { mark, a }: Ctx): Why | undefined {
+  if (!mark) return;
   const gone = legs.find((l) => reached(long, l, mark, a));
   return gone && [`Past ${gone.name}`, `Price is ${show(mark, a)}, past the ${gone.name} at ${show(gone.px, a)}.`];
 }
 
 function exits(c: Kind<'exits'>, x: Ctx): View {
-  const { coin, a, p, seen } = x, held = Math.abs(p?.szi ?? 0), long = seen.szi > 0;
+  const { coin, a, p, seen, mark } = x, held = Math.abs(p?.szi ?? 0), long = seen.szi > 0;
   const legs = (['SL', 'TP'] as const).map((name) => ({ name, px: cut(name === 'SL' ? c.sl : c.tp, a), rests: exitsOf(coin, long, name === 'TP') })).filter((l) => l.px);
   const left = legs.filter((l) => !l.rests.some((o) => o.triggerPx === l.px));
+  if (!mark && left.length) return OVER;
   const verb = (l: (typeof legs)[number]) => (l.rests.length ? 'Move' : 'Set');
   const words = left.map((l, i) => `${!i ? `${verb(l)} ` : verb(l) === verb(left[0]) ? '' : `${verb(l).toLowerCase()} `}${l.name}${l.rests.length ? ' to' : ''} ${show(l.px, a)}`);
   /** How much its orders at that price, or the one it would move, close; size 0 is the whole position. */
@@ -97,15 +101,16 @@ function close(c: Kind<'close'>, x: Ctx): View {
 function order(c: Kind<'order'>, x: Ctx): View {
   const { coin, a, p, mark, seen } = x, buy = c.side === 'buy', size = roundSz(c.size, a.szDecimals), [px, sl, tp] = [cut(c.px, a), cut(c.sl, a), cut(c.tp, a)];
   const legs: Leg[] = [{ name: 'SL', px: sl }, { name: 'TP', px: tp }].filter((l) => l.px), kind = px ? 'limit' : 'market';
+  const placed = ledger.entries.filter((e) => e.t >= seen.at && e.coin === coin && e.kind === kind && e.isBuy === buy && e.sz === size && (!px || e.px === px) && e.state !== 'error');
+  if (!mark && !placed.length) return OVER;
   const wrong = px ? legs.find((l) => reached(buy, l, px, a)) : undefined;
   // An entry away from price can have a target price was past all along: only one it passed since the answer is over.
   const ahead = legs.filter((l) => !px || l.name === 'SL' || !reached(buy, l, seen.px, a));
   const flipped = Math.sign(p?.szi ?? 0) !== Math.sign(seen.szi);
-  const placed = ledger.entries.filter((e) => e.t >= seen.at && e.coin === coin && e.kind === kind && e.isBuy === buy && e.sz === size && (!px || e.px === px) && e.state !== 'error');
   return {
     label: `${buy ? 'Buy' : 'Sell'} ${fmtSz(size)} ${px ? `at ${show(px, a)}` : 'at market'}`,
     beside: legs.length ? [{ text: legs.map((l) => `${l.name} ${show(l.px, a)}`).join(' · ') }] : [],
-    fills: crosses(coin, buy, px, mark), warn: placed.length ? [] : resized(x),
+    fills: mark ? crosses(coin, buy, px, mark) : undefined, warn: placed.length ? [] : resized(x),
     title: `Fills the ticket. ${p?.szi ? 'Adds to your' : 'Opens a'} ${buy ? 'long' : 'short'}.`,
     done: placed.length ? 'Order sent' : undefined, keep: placed.some((e) => e.state === 'resting' || e.state === 'filled'),
     filled: market.coin === coin && ticket.kind === kind && ticket.isBuy === buy && ticket.unit === 'coin' && ticket.size === size
@@ -159,12 +164,13 @@ function blocked(coin: string, seen: Seen): Why | undefined {
   if (why) return a && !a.isDelisted ? ['Loading…', 'Loading the market list.'] : [a ? 'Delisted' : 'Not listed', `${why}.`];
 }
 
-/** What a choice says and does now. Nothing here sends: a click opens a filled dialog or fills the order form, and a cancel asks once more. */
-export function view(c: Choice, coin: string, seen: Seen, sent: (text: string) => void): View {
+/** What a choice says and does now. Nothing here sends: a click opens a filled dialog or fills the order form, and a cancel asks once more. One that is not `live` shows only whether it was done, and reads no price for it: a log can hold hundreds. */
+export function view(c: Choice, coin: string, seen: Seen, sent: (text: string) => void, live = true): View {
   const off = blocked(coin, seen), a = meta.byName.get(coin);
   let mark = 0;
-  try { mark = markOf(coin); } catch { /* not in yet: said below */ }
-  if (!a || !mark || !known() || theirs(seen)) return { label: plain(c), beside: [], warn: [], title: '', off: off ?? ['Loading…', 'No price yet.'], open: () => {} };
+  try { if (live) mark = markOf(coin); } catch { /* not in yet: said below */ }
+  if (!live && (!a || !known() || theirs(seen) || c.kind === 'close' || c.kind === 'cancel')) return OVER;
+  if (!a || (live && !mark) || !known() || theirs(seen)) return { label: plain(c), beside: [], warn: [], title: '', off: off ?? ['Loading…', 'No price yet.'], open: () => {} };
   const { px, sl, tp } = c as { px?: number; sl?: number; tp?: number };
   if ([px, sl, tp].some((n) => n && !cut(n, a))) return { label: plain(c), beside: [], warn: [], title: '', off: off ?? ['Bad price', `Below the smallest price step of ${symOf(coin)}.`], open: () => {} };
   const x: Ctx = { coin, seen, a, mark, p: positionOf(coin), sent };
@@ -213,8 +219,15 @@ export function noteLevels() {
   }
 }
 
+const turns = $derived.by(() => {
+  const at = new Map<string, number>();
+  const see = (coin: string, t: number) => void (t > (at.get(coin) ?? 0) && at.set(coin, t));
+  for (const { mark, messages } of agent.chats) for (const m of messages) if (m.choices) see(mark.coin, m.created);
+  for (const m of agent.marks) if (levels.list[m.id]) see(m.coin, levels.list[m.id].turn);
+  return at;
+});
 const answers = (coin: string) => agent.chats.filter((c) => c.mark.coin === coin).flatMap((c) => c.messages.filter((m) => m.choices));
 /** When the newest advice on this coin was given: anything older no longer acts. */
-export const newestOf = (coin: string) => Math.max(0, ...answers(coin).map((m) => m.created), ...agent.marks.filter((m) => m.coin === coin && levels.list[m.id]).map((m) => levels.list[m.id].turn));
+export const newestOf = (coin: string) => turns.get(coin) ?? 0;
 /** An answer already offers this level's price, so its own row would repeat it. */
 export const offered = (mark: Mark) => mark.type === 'level' && answers(mark.coin).some((m) => m.choices!.some((c) => c.kind === 'exits' && [c.sl, c.tp].includes(mark.a!)));

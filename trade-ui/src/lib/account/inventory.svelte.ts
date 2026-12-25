@@ -115,11 +115,11 @@ export const modeOf = (a: string): Mode | null => (!a ? null : a === 'portfolioM
 const tokenName = (i: number): string | undefined => (i === 0 ? 'USDC' : meta.spotTokens[i]);
 const collateralOf = (dex: string) => tokenName(meta.collateral.get(dex) ?? 0);
 
-/** USDC value of one token at its spot mark, as HL's account panel prices it; NaN while a mark it needs is unknown. */
+/** USDC value of one token at its spot mark, as HL's account panel prices it; NaN while a mark it needs is unknown, but 0 for an outcome HL marks no more. */
 function usdPx(name: string | undefined): number {
   if (name === 'USDC') return 1;
   if (!name || !meta.spotLoaded) return NaN;
-  return spotRoute(name)?.reduce((px, coin) => px * (meta.spotPx.get(coin) ?? NaN), 1) ?? 0;
+  return spotRoute(name)?.reduce((px, coin) => px * (meta.spotPx.get(coin) ?? (coin.startsWith('#') ? 0 : NaN)), 1) ?? 0;
 }
 export const usdValue = (b: Balance) => (b.total ? b.total * usdPx(b.coin) : 0);
 

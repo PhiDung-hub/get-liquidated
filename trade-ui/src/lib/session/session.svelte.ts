@@ -143,6 +143,7 @@ function claimSigner(): Promise<void> {
   return new Promise((done) => {
     const firstTry = (lock: Lock | null) => {
       done();
+      if (lock && !c.signal.aborted && session.agent) adoptStored();
       if (lock || c.signal.aborted) return hold(lock);
       session.readOnlyReason = SIGNER_ELSEWHERE;
       navigator.locks.request(name, { signal: c.signal }, (lock) => (lock && !c.signal.aborted && adoptStored(), hold(lock))).catch(() => {});

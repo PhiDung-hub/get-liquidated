@@ -1550,10 +1550,10 @@
     <span class="scales" onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) scaleMenu = false; }}>
       {#each SCALES as [cmd, id, text, action]}
         {@const on = cmd === 'invert' ? scale.invert : scaleMode === MODES[cmd]}
-        <button class="mode" class:on aria-pressed={on} data-testid="scale-{id}" title="{text} ({keys(action)})" onclick={(e) => (e.currentTarget.blur(), command(cmd))}>{id === 'pct' ? '%' : id}</button>
+        <button class="mode" class:on aria-pressed={on} data-testid="scale-{id}" title="{text} ({keys(action)})" onclick={(e) => (e.currentTarget.blur(), pressedOn(e) && command(cmd))}>{id === 'pct' ? '%' : id}</button>
       {/each}
-      <button class="mode" class:on={autoOn} aria-pressed={autoOn} data-testid="scale-auto" title="Auto-scale ({keys('chartReset')})" onclick={(e) => (e.currentTarget.blur(), command('reset'))}>auto</button>
-      <button class="mode" class:on={scaleMenu} aria-expanded={scaleMenu} aria-label="Chart scale settings" title="Chart scale settings" data-testid="scale-menu" onclick={() => (scaleMenu = !scaleMenu)}><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 1.5 13.6 4.75v6.5L8 14.5l-5.6-3.25v-6.5z" /><circle cx="8" cy="8" r="2.1" /></svg></button>
+      <button class="mode" class:on={autoOn} aria-pressed={autoOn} data-testid="scale-auto" title="Auto-scale ({keys('chartReset')})" onclick={(e) => (e.currentTarget.blur(), pressedOn(e) && command('reset'))}>auto</button>
+      <button class="mode" class:on={scaleMenu} aria-expanded={scaleMenu} aria-label="Chart scale settings" title="Chart scale settings" data-testid="scale-menu" onclick={(e) => pressedOn(e) && (scaleMenu = !scaleMenu)}><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M8 1.5 13.6 4.75v6.5L8 14.5l-5.6-3.25v-6.5z" /><circle cx="8" cy="8" r="2.1" /></svg></button>
       {#if scaleMenu}
         {@const regular = scaleMode === PriceScaleMode.Normal}
         <div class="ui-menu scale-menu" role="menu" tabindex="-1" aria-label="Chart scale settings" data-testid="scale-settings" onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); scaleMenu = false; } }} {@attach () => menuOpen(() => (scaleMenu = false))}>

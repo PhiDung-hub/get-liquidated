@@ -12,6 +12,7 @@ import { marketEntry, withExits } from '$lib/orders/entry';
 import { assertFree, place, cancelCloids, closePosition, closeAll, assertPerp, assertPositionsLoaded, sizeShown, REDUCE_SPOT } from '$lib/orders/execute';
 import { startChase, stopChase, chaseHolding, capFromPct } from '$lib/orders/chase.svelte';
 import { openSweep, stopThenCancel } from '$lib/orders/sweep.svelte';
+import { buys, removeWaiting, waitingOrders } from '$lib/orders/waiting.svelte';
 import { ticket, nudgeSize } from '$lib/orders/ticket.svelte';
 import { ui, openSettings } from '$lib/ui/state.svelte';
 import { inZen, setZen, toggleZenPart } from '$lib/ui/zen';
@@ -116,7 +117,11 @@ async function scale(isBuy: boolean, held?: number) {
 
 /** A live chase is stopped (it cancels its own order); a stopped chase's resting order or any other group is cancelled by cloid. An entry goes alone: Hyperliquid cancels an unfilled one's TP/SL with it, and a filled one's guard the position. */
 function cancelLast() {
-  const group = lastGroup(coin());
+  const group = lastGroup(coin()), waits = waitingOrders().find((o) => o.coin === coin());
+  if (waits && waits.t > (group[0]?.t ?? 0)) {
+    removeWaiting(waits);
+    return void toast.info('1 candle-close order cancelled', sideOf(buys(waits)));
+  }
   if (!group.length) throw new Error(`nothing placed on ${nameOf(coin())} yet`);
   const c = chaseHolding(coin(), group[0].isBuy, group[0].cloid);
   const entries = group.filter((e) => !e.reduceOnly);

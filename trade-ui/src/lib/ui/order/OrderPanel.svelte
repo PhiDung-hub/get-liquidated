@@ -628,7 +628,7 @@
         Cap {capShown}% · timeout {settings.chase.timeoutSec ? `${settings.chase.timeoutSec}s` : 'off'} · then {settings.chase.onStop === 'rest' ? 'leave resting' : 'market the rest'}. Leaving this tab stops it and leaves the order resting.
       </p>
     {/if}
-    {#if kind === 'candle'}<p class="dim" data-testid="panel-candle-note">Sent once at your Price, when a {ivLabel(ticket.interval)} candle closes {ticket.above ? 'above' : 'below'} the Candle Close price. This app must be open then, or nothing is placed.</p>{/if}
+    {#if kind === 'candle'}<p class="dim" data-testid="panel-candle-note">Sent once at your Price, when a {ivLabel(ticket.interval)} candle closes {ticket.above ? 'above' : 'below'} the Candle Close price. This app must be open on this account then, or nothing is placed.</p>{/if}
     {#if ladder.length}
       <table class="ladder"><tbody>
         {#if fewRows || ladderOpen}

@@ -908,6 +908,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const timer = !inside ? 0 : setTimeout(() => {
       if (!finger) return offer(cross), void (still = !held?.finger?.aim);
       if (!lineLabels.list.some((l) => l.kind === 'position') || !trade()) return;
+      if (series.getPane().getHeight() < LOW) return tip('Open full screen to set TP or SL');
       aimed = true;
       unaim();
       navigator.vibrate?.(10);
@@ -932,7 +933,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   };
 
   /** A double tap or click on the candles offers one at once; false where none can be set. */
-  const tap = (e: MouseEvent) => (endAim(), offer(paneYOf(e)));
+  const tap = (e: MouseEvent) => (endAim(), offer(paneYOf(e)) || !!held);
 
   const off = $effect.root(() => {
     onTheme(() => {

@@ -1,8 +1,9 @@
 import { untrack } from 'svelte';
+import { inventory, positionOf } from '$lib/account/inventory.svelte';
 import type { Grouping } from '$lib/exchange/actions';
 import { newCloid, unsettled } from '$lib/exchange/ledger.svelte';
 import { MS, barOffset, barStart, candleSnapshot, ivLabel, type Interval } from '$lib/market/candles';
-import { asset, isSpot, meta, nameOf } from '$lib/market/meta.svelte';
+import { asset, dexOf, isSpot, meta, nameOf } from '$lib/market/meta.svelte';
 import { accountName, session, signer } from '$lib/session/session.svelte';
 import { expiry, lastHeard, serverNow } from '$lib/transport/clock';
 import { orderInfo } from '$lib/transport/info';
@@ -25,6 +26,8 @@ export interface Waiting {
   state: 'waiting' | 'sending' | 'failed' | 'missed';
   /** Hyperliquid refuses the sent order from then on. */
   until?: number;
+  /** Its position was seen open, for one that only closes. */
+  held?: boolean;
   note?: string;
 }
 
@@ -62,7 +65,7 @@ function forget(id: string) {
 }
 /** Another tab or a Cancel may have moved the order on since `o` was read. */
 const same = (o: Waiting) => { const s = saved(o.id); return s?.state === o.state && s.from === o.from; };
-const update = (o: Waiting, patch: Partial<Waiting>) => same(o) && write({ ...o, ...patch });
+const update = (o: Waiting, patch: Partial<Waiting>) => same(o) && write({ ...saved(o.id)!, ...patch });
 
 export const buys = (o: Waiting) => o.drafts[0].isBuy;
 export const closeAt = (o: Waiting) => barOffset(o.from, MS[o.interval]);
@@ -102,6 +105,17 @@ export function forgetWaiting(user?: string) {
   gone.forEach((o) => forget(o.id));
   const n = gone.filter((o) => o.state === 'waiting').length;
   if (n) toast.info(`${n} candle-close order${n > 1 ? 's' : ''} removed`);
+}
+/** One that only closes goes with the position it was seen to close, or it would close the coin's next one. */
+function followPositions() {
+  for (const o of waitingOrders()) {
+    if (!o.drafts[0].reduceOnly || !inventory.dexStates.some((d) => d.dex === dexOf(o.coin))) continue;
+    const szi = positionOf(o.coin)?.szi ?? 0;
+    const closes = buys(o) ? szi < 0 : szi > 0;
+    if (closes === !!o.held) continue;
+    if (closes) update(o, { held: true });
+    else if (dropWaiting((x) => x.id === o.id)) toast.info(`${titleOf(o)}: candle-close order cancelled, its position is closed`, sideOf(buys(o)));
+  }
 }
 
 function end(o: Waiting, state: 'failed' | 'missed', note: string) {
@@ -145,7 +159,8 @@ async function judge(o: Waiting) {
   const step = MS[o.interval], now = lastHeard() - SETTLE_MS;
   const bars = await candleSnapshot(o.coin, o.interval, o.from, Math.max(Date.now(), serverNow()), orderInfo);
   const hit = bars.find((b) => b.time >= o.from && b.volume > 0 && barOffset(b.time, step) <= now && (o.above ? b.close > o.level : b.close < o.level));
-  if (!hit) return now - barStart(now, step) < SURE_MS ? pause(1000) : void update(o, { from: barStart(now, step) });
+  const sure = barStart(now, step) + SURE_MS - now;
+  if (!hit) return sure > 0 ? pause(sure) : void update(o, { from: barStart(now, step) });
   const closed = barOffset(hit.time, step);
   let why = 'this app was not open or could not reach Hyperliquid in time';
   firing.n++;
@@ -201,6 +216,11 @@ export function startWaiting() {
       const awake = new AbortController();
       navigator.locks?.request('trade-ui-waiting', { mode: 'shared' }, () => new Promise<void>((done) => awake.signal.addEventListener('abort', () => done()))).catch(() => {});
       return () => (clearInterval(timer), off(), awake.abort());
+    });
+    $effect(() => {
+      if (!session.master || !inventory.loaded || !socket.live) return;
+      void [inventory.positions, inventory.dexStates, waitingRows()];
+      untrack(followPositions);
     });
     $effect(() => {
       const master = session.master;

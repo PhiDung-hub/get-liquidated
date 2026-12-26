@@ -9,6 +9,7 @@
   import { openOrders } from '$lib/account/orders.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
   import { chases } from '$lib/orders/chase.svelte';
+  import { waitingRows } from '$lib/orders/waiting.svelte';
   import { liveOrders } from '$lib/orders/sweep.svelte';
   import Positions from './Positions.svelte';
   import OpenOrders from './OpenOrders.svelte';
@@ -28,7 +29,7 @@
   const counts = $derived<Record<BottomTab, number | null>>({
     positions: inventory.positions.filter((p) => p.szi !== 0).length,
     balances: inventory.balances.filter((b) => b.total !== 0).length,
-    orders: openOrders.list.length,
+    orders: openOrders.list.length + waitingRows().length,
     fills: null,
     funding: null
   });
@@ -40,7 +41,7 @@
   const SIDES: [AccountSide, string][] = [['all', 'All'], ['long', 'Long'], ['short', 'Short']];
   const coins = $derived([...new Set(
     shown === 'positions' ? inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin)
-    : shown === 'orders' ? [...openOrders.list.map((o) => o.coin), ...chases.list.map((c) => c.coin)]
+    : shown === 'orders' ? [...openOrders.list.map((o) => o.coin), ...chases.list.map((c) => c.coin), ...waitingRows().map((o) => o.coin)]
     : shown === 'fills' ? fills.list.map((f) => f.coin)
     : shown === 'funding' ? funding.list.map((f) => f.coin) : []
   )].sort((a, b) => nameOf(a).localeCompare(nameOf(b))));

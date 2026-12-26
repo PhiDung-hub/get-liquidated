@@ -15,7 +15,7 @@ export interface Binding { code: string; shift: boolean; alt?: boolean }
 /** Sizes in px; zero uses the automatic size. The tall* sizes apply to tall portrait screens. */
 export interface Layout { book: number; panel: number; bottom: number; sidebarTrade: number; tallPanel: number; tallMid: number; tallBottom: number }
 export type PhoneTab = 'market' | 'trade' | 'summary' | 'account';
-export const TICKET_KINDS = ['market', 'limit', 'scale', 'chase', 'stopLimit', 'stopMarket', 'takeLimit', 'takeMarket'] as const;
+export const TICKET_KINDS = ['market', 'limit', 'scale', 'chase', 'stopLimit', 'stopMarket', 'takeLimit', 'takeMarket', 'candle'] as const;
 type TicketKind = (typeof TICKET_KINDS)[number];
 export interface ZenOpen { order: boolean; positions: boolean; book: boolean }
 export interface Settings {

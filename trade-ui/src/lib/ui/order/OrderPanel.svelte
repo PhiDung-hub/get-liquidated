@@ -34,7 +34,9 @@
   import { optPx } from '$lib/orders/tpsl';
   import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
   import { isTrigger } from '$lib/orders/trigger';
-  import { ticketDrafts } from '$lib/orders/entry';
+  import { ticketDrafts, withExits } from '$lib/orders/entry';
+  import { arm } from '$lib/orders/waiting.svelte';
+  import { ALL_INTERVALS, ivGroup, ivLabel, type Interval } from '$lib/market/candles';
   import { assertFree, assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, readable, reduceNeeds, underMin } from '$lib/orders/execute';
   import { startChase, capFromPct } from '$lib/orders/chase.svelte';
   import type { Grouping, Tif } from '$lib/exchange/actions';
@@ -77,10 +79,12 @@
   const avail = $derived(spot ? freeOf(ticket.isBuy ? quote : base) : assetData.coin === coin ? assetData.availableToTrade[ticket.isBuy ? 0 : 1] : 0);
   const unit = $derived(settings.panel.sizeUnit);
   const kind = $derived(ticket.kind);
-  const priced = $derived(kind === 'limit' || kind === 'stopLimit' || kind === 'takeLimit');
+  const priced = $derived(kind === 'limit' || kind === 'stopLimit' || kind === 'takeLimit' || kind === 'candle');
+  /** Priced for a later moment, so today's mid is no suggestion. */
+  const later = $derived(kind === 'stopLimit' || kind === 'candle');
   const showTif = $derived(priced || kind === 'scale');
   $effect(() => { if (!showTif) tifHelpOpen = false; });
-  const showTpsl = $derived(!spot && (kind === 'market' || kind === 'limit'));
+  const showTpsl = $derived(!spot && (kind === 'market' || kind === 'limit' || kind === 'candle'));
   const mode = $derived(!session.master ? 'connect' : session.readOnlyReason ? 'readonly' : !session.agent ? (session.linked ? 'relink' : 'enable') : 'ready');
 
   const tryOr = <T,>(f: () => T, fallback: T): T => {
@@ -128,10 +132,10 @@
   // Filled each time the box comes into view or the side changes, unless a price was typed or picked, so it never holds an old mid nor one that crosses.
   $effect(() => {
     const a = meta.byName.get(coin);
-    // Never on Stop Limit: today's price is on the side of the trigger that does not fill once the stop fires.
-    if (!priced || kind === 'stopLimit' || !shown) {
+    // Never on Stop Limit or Candle Close: today's price is on the side of the trigger that does not fill once the stop fires.
+    if (!priced || later || !shown) {
       seededFor = '';
-      if (kind === 'stopLimit') untrack(() => { if (ticket.px === autoPx.text) ticket.px = autoPx.text = ''; });
+      if (later) untrack(() => { if (ticket.px === autoPx.text) ticket.px = autoPx.text = ''; });
       return;
     }
     const key = `${coin} ${ticket.isBuy}`;
@@ -188,7 +192,7 @@
     if (kind === 'chase') return ticket.isBuy ? capFromPct(true, refPx(coin), capPct()) : 0;
     if (kind === 'market') return spot ? marketBuyPx(coin) : 0;
     if (kind === 'scale') return spot ? 0 : scaleAvg(ladderIn());
-    return Math.max(limitPx ?? 0, kind === 'limit' ? 0 : Number(ticket.trigger) || 0);
+    return Math.max(limitPx ?? 0, kind === 'limit' || spot ? 0 : Number(ticket.trigger) || 0);
   }
   const orderPx = $derived(tryOr(ownPx, 0) || undefined);
   const sized = $derived(tryOr<number | null>(() => resolveSize(coin, ticket.isBuy, sizing(), undefined, orderPx), null));
@@ -228,7 +232,7 @@
     if (kind === 'market') return (sz > 0 && estFill(ticket.isBuy, sz)) || ref;
     return chasePx || ref;
   });
-  const entryPx = $derived(((kind === 'limit' || kind === 'stopLimit') && Number(ticket.px)) || tryOr(() => refPx(coin), 0));
+  const entryPx = $derived(((kind === 'limit' || later) && Number(ticket.px)) || tryOr(() => refPx(coin), 0));
   const levX = $derived(spot ? 1 : (lev?.value ?? 1));
 
   const defRange = $derived(tryOr(() => scaleRange(ticket.isBuy, refPx(coin), settings.scale.rangePct, settings.scale.offsetPct), { from: 0, to: 0 }));
@@ -380,7 +384,7 @@
     return sz > 0 ? (move * sz).toFixed(2) : '';
   }
   // The typed Gain/Loss stands only while it is being typed (leaving the box or a 2 s pause ends that) and the inputs its price came from are unchanged. The live mid is left out, so a tick never rewrites the box mid-keystroke.
-  const basisOf = (k: Leg) => [kind, kind === 'limit' || kind === 'stopLimit' ? ticket.px : '', ticket.size, ticket.unit, ticket.basis, levX, legs[k].unit, ticket.isBuy].join();
+  const basisOf = (k: Leg) => [kind, kind === 'limit' || later ? ticket.px : '', ticket.size, ticket.unit, ticket.basis, levX, legs[k].unit, ticket.isBuy].join();
   let typing: ReturnType<typeof setTimeout> | undefined;
   function setGain(k: Leg, v: string) {
     clearTimeout(typing);
@@ -427,6 +431,14 @@
       const first = limitDraft(c, isBuy, refPx(c), size, 'Alo', p.reduceOnly);
       precheck(c, [first]);
       return async () => void (await startChase(p));
+    }
+    if (k === 'candle') {
+      const level = optPx(ticket.trigger, 'candle close');
+      if (!level) throw new Error('enter the price the candle has to close past');
+      const [drafts, grouping] = withExits(c, isBuy, k, limitDraft(c, isBuy, optPx(ticket.px, 'limit') ?? 0, size, ticket.tif, ticket.reduceOnly));
+      precheck(c, drafts);
+      const order = { coin: c, drafts, grouping, interval: ticket.interval, above: ticket.above, level };
+      return async () => arm(order);
     }
     const exits = () => JSON.stringify([ticket.reduceOnly, ticket.tpsl, ticket.tp, ticket.sl]), was = exits();
     const [drafts, grouping]: [Draft[], Grouping] = k === 'scale' ? [scaleOf(size), 'na'] : await ticketDrafts(c, isBuy, k, size);
@@ -546,6 +558,13 @@
     {#if isTrigger(kind)}
       <Field label="Trigger Price ({quote})" short="Trigger" bind:value={ticket.trigger} cut={typePx} grouped near={ref} testid="panel-trigger" />
     {/if}
+    {#if kind === 'candle'}
+      <div class="opt when">
+        <span><span class="dim">Candle</span> <Menu testid="panel-candle-interval" ariaLabel="Candle length" align="left" value={ticket.interval} onpick={(v) => (ticket.interval = v as Interval)} options={ALL_INTERVALS.map((i) => ({ value: i, label: ivLabel(i), group: ivGroup(i), testid: `panel-candle-${i}` }))} /></span>
+        <span><span class="dim">Closes</span> <Menu testid="panel-candle-side" ariaLabel="Above or below" value={ticket.above ? 'above' : 'below'} onpick={(v) => (ticket.above = v === 'above')} options={[{ value: 'above', label: 'Above', testid: 'panel-candle-above' }, { value: 'below', label: 'Below', testid: 'panel-candle-below' }]} /></span>
+      </div>
+      <Field label="Candle Close ({quote})" short="Close" bind:value={ticket.trigger} cut={typePx} grouped near={ref} testid="panel-trigger" />
+    {/if}
     {#if priced}
       <Field label="Price ({quote})" short="Price" bind:value={() => ticket.px, (v) => { ticket.px = v; autoPx.text = ''; }} cut={typePx} grouped near={ref} testid="panel-px">
         {#snippet suffix()}<button class="mid" data-testid="panel-mid" onclick={setPx(midPx)}>Mid</button>{#if kind === 'limit' && ticket.tif === 'Alo'}<button class="mid" data-testid="panel-best" title="Best maker price: the {ticket.isBuy ? 'bid' : 'ask'}" onclick={setPx(best)}>Best</button>{/if}{/snippet}
@@ -609,6 +628,7 @@
         Cap {capShown}% · timeout {settings.chase.timeoutSec ? `${settings.chase.timeoutSec}s` : 'off'} · then {settings.chase.onStop === 'rest' ? 'leave resting' : 'market the rest'}. Leaving this tab stops it and leaves the order resting.
       </p>
     {/if}
+    {#if kind === 'candle'}<p class="dim" data-testid="panel-candle-note">Sent once at your Price, when a {ivLabel(ticket.interval)} candle closes {ticket.above ? 'above' : 'below'} the Candle Close price. This app must be open then, or nothing is placed.</p>{/if}
     {#if ladder.length}
       <table class="ladder"><tbody>
         {#if fewRows || ladderOpen}
@@ -668,6 +688,7 @@
   .chase-px :global(.value) { color: var(--buy); }
   .chase-px.sell :global(.value) { color: var(--sell); }
   .opt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-height: 21px; }
+  .when > span { display: flex; align-items: center; gap: 6px; }
   .check { display: grid; grid-template-columns: 16px 1fr; gap: 6px; align-items: center; color: var(--bright); cursor: pointer; }
   .check input {
     appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; border: 1px solid var(--faint); border-radius: var(--radius);

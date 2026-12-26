@@ -23,17 +23,17 @@ export const snapshotFrom = (interval: Interval, now: number) => dailySource(int
   ? Math.max(barOffset(barStart(now, MS[interval]), MS[interval], -1000), barStart(now - 4999 * MS['1d'], MS[interval]))
   : Math.min(now - 1000 * MS[interval], now - (now % 864e5));
 
-async function sourceSnapshot(coin: string, interval: Interval, startTime: number, endTime = Date.now()): Promise<Bar[]> {
+async function sourceSnapshot(coin: string, interval: Interval, startTime: number, endTime = Date.now(), read = info): Promise<Bar[]> {
   const req = candleRequest(coin, interval, startTime, endTime);
   if (req.startTime > req.endTime) return [];
-  const rows = await info({ type: 'candleSnapshot', req }, 10_000);
+  const rows = await read({ type: 'candleSnapshot', req }, 10_000);
   const bars = arr(rows, 'candles').map(bar);
   // HL's full 3d history repeats a bar, and two bars at one time break the chart.
   return bars.filter((b, i) => b.time !== bars[i + 1]?.time);
 }
 
-export async function candleSnapshot(coin: string, interval: Interval, startTime: number, endTime = Date.now()) {
-  const rows = await sourceSnapshot(coin, interval, startTime, endTime);
+export async function candleSnapshot(coin: string, interval: Interval, startTime: number, endTime = Date.now(), read = info) {
+  const rows = await sourceSnapshot(coin, interval, startTime, endTime, read);
   return dailySource(interval) ? calendarBars(rows, MS[interval]) : rows;
 }
 

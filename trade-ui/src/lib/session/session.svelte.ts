@@ -19,7 +19,8 @@ import { modal, ui } from '$lib/ui/state.svelte';
 import { busy, cutting } from '$lib/orders/chase.svelte';
 import { sweep } from '$lib/orders/sweep.svelte';
 import { queued } from '$lib/hotkeys/armed.svelte';
-import { closing, placing } from '$lib/orders/ticket.svelte';
+import { forgetWaiting } from '$lib/orders/waiting.svelte';
+import { closing, firing, placing } from '$lib/orders/ticket.svelte';
 import { forgetSizes, useSizes } from '$lib/settings/settings.svelte';
 
 type StoredAgent = { key: string; address: string };
@@ -108,6 +109,7 @@ export function removeAccount(address: string) {
   if (session.linked) save(storeKey(address), null);
   saveAccounts();
   forgetSizes(address);
+  forgetWaiting(address);
 }
 /** Storage keys of every agent key saved on this network, also of accounts taken off the list. */
 const savedKeys = () => { try { return Object.keys(localStorage).filter((k) => k.startsWith(storeKey(''))); } catch { return []; } };
@@ -169,7 +171,7 @@ function dropSigner() {
 let left = $state(false);
 /** A page in the background hands the signer on once nothing it started is in flight, so another tab or the installed app can trade. */
 export const inFlight = () => busy() || placing.busy || closing.n > 0 || sweep.busy || sweep.late > 0 || queued();
-const syncSigner = () => (session.master && (visible || inFlight() || cutting()) ? claimSigner() : dropSigner());
+const syncSigner = () => (session.master && (visible || inFlight() || cutting() || firing.n > 0) ? claimSigner() : dropSigner());
 
 const walletAccounts = async (provider = wallet()) => parseAccounts(await provider.request({ method: 'eth_accounts' }));
 export const wallet = selectedWallet;
@@ -611,6 +613,7 @@ export async function disconnect() {
   const master = session.master;
   const rest = session.linked ? accounts.list.filter((a) => a.address !== master) : [];
   if (!session.linked) for (const k of savedKeys()) save(k, null);
+  forgetWaiting(session.linked && master ? master : undefined);
   left = false;
   dropOffer();
   dropMoved();

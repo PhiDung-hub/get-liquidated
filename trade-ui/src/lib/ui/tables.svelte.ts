@@ -59,7 +59,7 @@ export function sweepOf(e: MouseEvent, kind: SweepKind, filtered = false) {
   }
 }
 
-export type Column<T> = { key: string; label: string; value: (r: T) => string | number | null; title?: string };
+export type Column<T> = { key: string; label: string; value: (r: T) => string | number | null; title?: string; fixed?: boolean };
 /** Header-click sorting: a first click ascends (time descends), a second flips; empty values sort last either way. */
 export class Sorter<T> {
   key = $state('');

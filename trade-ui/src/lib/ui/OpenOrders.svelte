@@ -2,6 +2,8 @@
   import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
   import { orderMargin, type OrderMargin } from '$lib/account/orderMargin.svelte';
   import { chases, stopChase } from '$lib/orders/chase.svelte';
+  import { closeAt, removeWaiting, waitingRows, type Waiting } from '$lib/orders/waiting.svelte';
+  import { ivLabel } from '$lib/market/candles';
   import { session, viewAddress } from '$lib/session/session.svelte';
   import { isSpot, nameOf, noPosition } from '$lib/market/meta.svelte';
   import { fmtIn, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtWhen } from '$lib/util/format';
@@ -25,14 +27,14 @@
   /** Phones start by value, high to low, as on Hyperliquid. */
   export const orderSorter = new Sorter<OpenOrder>([
     { key: 'time', label: 'Time (UTC)', value: (o) => o.timestamp },
-    { key: 'coin', label: 'Coin', value: (o) => nameOf(o.coin) },
+    { key: 'coin', label: 'Coin', value: (o) => nameOf(o.coin), fixed: true },
     { key: 'type', label: 'Type', value: typeOf },
     { key: 'side', label: 'Side', value: (o) => o.side === 'B' ? 'Buy' : 'Sell' },
-    { key: 'price', label: 'Price', value: (o) => atMarket(o) ? null : o.limitPx },
-    { key: 'size', label: 'Size', value: (o) => whole(o) ? 0 : o.origSz },
+    { key: 'price', label: 'Price', value: (o) => atMarket(o) ? null : o.limitPx, fixed: true },
+    { key: 'size', label: 'Size', value: (o) => whole(o) ? 0 : o.origSz, fixed: true },
     { key: 'value', label: 'Value', value: valueOf },
     { key: 'margin', label: 'Margin', value: (o) => orderMargin(o).value, title: 'Estimated initial margin, not an exact per-order collateral allocation.' },
-    { key: 'trigger', label: 'Trigger', value: (o) => o.isTrigger && !isTrailing(o) ? o.triggerPx : null },
+    { key: 'trigger', label: 'Trigger', value: (o) => o.isTrigger && !isTrailing(o) ? o.triggerPx : null, fixed: true },
     { key: 'reduce', label: 'Reduce', value: (o) => Number(o.reduceOnly) }
   ], cards.current ? 'value' : 'time', (a, b) => b.timestamp - a.timestamp || a.oid - b.oid);
 </script>
@@ -81,15 +83,19 @@
     const done = newest.filter((c) => c.ended).sort((a, b) => b.ended! - a.ended!)[0];
     return newest.filter((c) => c.state !== 'stopped' || c === done);
   });
+  const waits = $derived(waitingRows().filter((o) => matches({ coin: o.coin, isBuy: o.drafts[0].isBuy })));
+  const waitSide = (o: Waiting) => `${o.drafts[0].isBuy ? 'Buy' : 'Sell'}${o.drafts[0].reduceOnly ? ' · reduce' : ''}`;
+  const whenOf = (o: Waiting) => `${o.above ? '>' : '<'} ${px(o.coin, o.level)}`;
+  const waitExits = (o: Waiting) => o.drafts.slice(1).map((d) => ('trigger' in d.type ? `${d.type.trigger.tpsl.toUpperCase()} ${px(o.coin, d.type.trigger.triggerPx)}` : '')).join(' / ');
   const tops = () => new Map([...document.querySelectorAll<HTMLElement>('[data-row]')].map((el) => [el.dataset.row, el.getBoundingClientRect().top]));
   const movedAt = new Map<string | undefined, number>();
   let before = new Map<string | undefined, number>();
   $effect.pre(() => {
-    void [list, chaseList];
+    void [list, chaseList, waits];
     before = tops();
   });
   $effect(() => {
-    void [list, chaseList];
+    void [list, chaseList, waits];
     for (const [row, top] of tops()) if (before.size && Math.abs(top - (before.get(row) ?? Infinity)) > 4) movedAt.set(row, performance.now());
   });
   // A row that has just moved under the pointer ignores a press: it was aimed at the row that was there. A key stays on its own row.
@@ -140,14 +146,55 @@
   </table>
 {/if}
 
+{#snippet waitState(o: Waiting)}{o.state === 'waiting' ? (canTrade || session.agent ? `Next close ${fmtWhen(closeAt(o))} UTC` : 'Off until you enable trading') : o.state === 'sending' ? 'Sending' : `${o.note![0].toUpperCase()}${o.note!.slice(1)}`}{/snippet}
+{#snippet waitActions(o: Waiting)}{#if o.state !== 'sending'}<button class="cancel" data-testid="waiting-cancel" onclick={act(() => removeWaiting(o))}>{o.state === 'waiting' ? 'Cancel' : 'Dismiss'}</button>{/if}{/snippet}
+{#if waits.length && cards.current}
+  <div class="cards trading-rows">
+    {#each waits as o (o.id)}
+      {@const [entry] = o.drafts}
+      <div class="card" data-testid="waiting-row" data-row={o.id}>
+        <div class="head"><span>{@render ticker(o.coin)} <b class:buy={entry.isBuy} class:sell={!entry.isBuy}>{waitSide(o)}</b> <span class="dim">Candle Close</span></span></div>
+        <div class="order-fields">
+          <div class="field"><span class="label">Size</span><span class="value num" class:buy={entry.isBuy} class:sell={!entry.isBuy}>{fmtSz(entry.sz, dec(o.coin))}</span></div>
+          <div class="field"><span class="label">Price</span><span class="value num">{px(o.coin, entry.px)}</span></div>
+          <div class="field"><span class="label">{ivLabel(o.interval)} close</span><span class="value num trigger">{whenOf(o)}</span></div>
+        </div>
+        {#if waitExits(o)}<div class="num">{waitExits(o)}</div>{/if}
+        <div class="wait"><span class:warn={!!o.note} class:dim={!o.note} data-testid="waiting-state">{@render waitState(o)}</span><span class="actions">{@render waitActions(o)}</span></div>
+      </div>
+    {/each}
+  </div>
+{:else if waits.length}
+  <table class="pin-last">
+    <thead><tr><th>Candle Close</th><th>Side</th><th>Price</th><th>Size</th><th>When</th><th>TP / SL</th><th>State</th><th>{#if canTrade && !list.length && waits.some((o) => o.state === 'waiting')}{@render cancelAll()}{/if}</th></tr></thead>
+    <tbody>
+      {#each waits as o (o.id)}
+        {@const [entry] = o.drafts}
+        <tr data-testid="waiting-row" data-row={o.id}>
+          <td>{@render ticker(o.coin)}</td>
+          <td class:buy={entry.isBuy} class:sell={!entry.isBuy}>{waitSide(o)}</td>
+          <td class="num">{px(o.coin, entry.px)}</td>
+          <td class="num">{fmtSz(entry.sz, dec(o.coin))}</td>
+          <td class="num">{ivLabel(o.interval)} close {whenOf(o)}</td>
+          <td class="num">{waitExits(o) || '—'}</td>
+          <td class="note" class:warn={!!o.note} data-testid="waiting-state">{@render waitState(o)}</td>
+          <td class="row-actions">{@render waitActions(o)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+{/if}
+
 {#snippet price(o: OpenOrder)}<span class="value num" class:market={atMarket(o)}>{priceOf(o)}</span>{/snippet}
 {#snippet cancelAll()}<button class="sweep" data-testid="cancel-all-open" onclick={(e) => sweepOf(e, 'cancel', true)}>Cancel All</button>{/snippet}
 {#snippet actions(o: OpenOrder)}{#if editable(o)}<button class="edit" data-testid="order-edit" disabled={!live.has(foldKey(o))} onclick={act(() => editOrder(o))}>Edit</button>{/if}<button class="cancel" disabled={cancelling.has(o.oid) || !live.has(foldKey(o))} onclick={act(() => cancel(o))}>Cancel</button>{/snippet}
 
-{#if !list.length}
-  <p class="dim" data-testid="account-empty">{viewAddress() && !openOrders.loaded ? 'Loading orders…' : openOrders.list.length ? 'No open orders match the filter.' : 'No open orders.'}</p>
+{#if !list.length && waits.length && openOrders.loaded}
+  <!-- The waiting orders above are all there is. -->
+{:else if !list.length}
+  <p class="dim" data-testid="account-empty">{viewAddress() && !openOrders.loaded ? 'Loading orders…' : openOrders.list.length || waitingRows().length ? 'No open orders match the filter.' : 'No open orders.'}</p>
 {:else if cards.current}
-  <CardSort sorter={orderSorter} name="orders" keys={['coin', 'size', 'price', 'trigger', 'value', 'time']} />
+  <CardSort sorter={orderSorter} name="orders" keys={['value', 'time']} />
   <div class="cards trading-rows">
     {#each list as o (o.oid)}
       {@const open = folds.has(foldKey(o))}
@@ -162,9 +209,9 @@
         </div>
         {#if open}
           <div class="order-fields">
-            <div class="field"><span class="label" class:on={orderSorter.key === 'size'}>Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{sizeText(o)}</span></div>
-            <div class="field"><span class="label" class:on={orderSorter.key === 'price'}>Price</span>{@render price(o)}</div>
-            {#if trigger || exitsOf(o)}<div class="field"><span class="label" class:on={trigger && orderSorter.key === 'trigger'}>{trigger ? 'Trigger' : 'TP / SL'}</span><span class="value num trigger" data-help-detail={waiting(o)}>{triggerOf(o)}</span></div>{/if}
+            <div class="field"><span class="label">Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{sizeText(o)}</span></div>
+            <div class="field"><span class="label">Price</span>{@render price(o)}</div>
+            {#if trigger || exitsOf(o)}<div class="field"><span class="label">{trigger ? 'Trigger' : 'TP / SL'}</span><span class="value num trigger" data-help-detail={waiting(o)}>{triggerOf(o)}</span></div>{/if}
             <div class="field"><span class="label" class:on={orderSorter.key === 'value'}>Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>
             <div class="field" title={margin.note}><span class="label" class:on={orderSorter.key === 'margin'}>Margin</span><span class="value num" data-testid="order-margin">{marginText(margin)}</span></div>
             <div class="field"><span class="label" class:on={orderSorter.key === 'time'}>Time (UTC)</span><span class="value num">{time}</span></div>
@@ -172,9 +219,9 @@
           </div>
         {:else}
           <div class="cols" data-testid="order-summary">
-            <div class="field"><span class="label" class:on={orderSorter.key === 'size'}>Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'} title={sizeHint(o)}>{whole(o) ? 'All' : sizeText(o)}</span></div>
-            {#if !isTrailing(o)}<div class="field"><span class="label" class:on={orderSorter.key === 'price'}>Price</span>{@render price(o)}</div>{/if}
-            {#if trigger}<div class="field" class:wide={isTrailing(o)}><span class="label" class:on={orderSorter.key === 'trigger'}>Trigger</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
+            <div class="field"><span class="label">Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'} title={sizeHint(o)}>{whole(o) ? 'All' : sizeText(o)}</span></div>
+            {#if !isTrailing(o)}<div class="field"><span class="label">Price</span>{@render price(o)}</div>{/if}
+            {#if trigger}<div class="field" class:wide={isTrailing(o)}><span class="label">Trigger</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
           </div>
         {/if}
         {#if canTrade}<span class="actions">{@render actions(o)}</span>{/if}
@@ -220,6 +267,8 @@
   .row-actions button + button { margin-left: 4px; }
   .row-actions button { min-height: 24px; padding: 0 3px; }
   .gone { opacity: 0.45; }
+  .wait { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .note { white-space: normal; }
   .time { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .chevron { min-width: 24px; min-height: 24px; padding: 0; background: none; color: var(--dim); }
   .head { min-height: 24px; }

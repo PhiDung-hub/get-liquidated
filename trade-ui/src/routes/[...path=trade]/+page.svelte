@@ -10,6 +10,7 @@
   import { startAccountFeeds } from '$lib/account/watch.svelte';
   import { inventory } from '$lib/account/inventory.svelte';
   import { openOrders } from '$lib/account/orders.svelte';
+  import { startWaiting } from '$lib/orders/waiting.svelte';
   import { inFlight, initSession, session, startRecheck, stopWatching, viewAddress } from '$lib/session/session.svelte';
   import { takeLinkFragment } from '$lib/session/link';
   import { address, keepUrl, market, readCoin, restoreCoin, startCoin } from '$lib/market/market.svelte';
@@ -230,7 +231,7 @@
     queueMicrotask(followUrl);
     interactive = true;
     socket.connect();
-    const stops = [startMarketFeeds(), startAccountFeeds(), startHotkeys(), startArmWatch(), startExtremes(), startAgent(), startRecheck(), trackKeyboard()];
+    const stops = [startMarketFeeds(), startAccountFeeds(), startHotkeys(), startArmWatch(), startExtremes(), startAgent(), startRecheck(), startWaiting(), trackKeyboard()];
     initSession().catch((e) => toast.error(e.message)).finally(() => { if (!viewAddress()) listsDue = true; });
     const due = setTimeout(() => (listsDue = true), LISTS_MS);
     const wake = () => { if (!document.hidden) socket.wake(); };

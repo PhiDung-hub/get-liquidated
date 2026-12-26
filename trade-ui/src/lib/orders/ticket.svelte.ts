@@ -1,13 +1,15 @@
 import type { Tif } from '$lib/exchange/actions';
 import { roundSz } from '$lib/signing/wire';
+import type { Interval } from '../../../../agent/src/wire.ts';
 import { settings, type SizeUnit, type TICKET_KINDS } from '$lib/settings/settings.svelte';
 
 export type TicketKind = (typeof TICKET_KINDS)[number];
-export type TriggerKind = Exclude<TicketKind, 'market' | 'limit' | 'scale' | 'chase'>;
+export type TriggerKind = Exclude<TicketKind, 'market' | 'limit' | 'scale' | 'chase' | 'candle'>;
 
 export const ticket = $state({
   kind: settings.panel.kind, isBuy: true, size: 0, unit: settings.panel.sizeUnit as SizeUnit, basis: 'balance' as 'balance' | 'position',
-  px: '', trigger: '', tif: 'Gtc' as Tif, reduceOnly: false, tpsl: false, tp: '', sl: '', scaleCount: '', scaleSkew: ''
+  px: '', trigger: '', tif: 'Gtc' as Tif, reduceOnly: false, tpsl: false, tp: '', sl: '', scaleCount: '', scaleSkew: '',
+  interval: '1h' as Interval, above: true
 });
 
 /** The limit price the ticket filled in by itself, '' once another is picked. */
@@ -17,6 +19,8 @@ export const autoPx = { text: '' };
 export const placing = $state({ busy: false, error: '' });
 /** Sends confirmed in a position dialog and still in flight. */
 export const closing = $state({ n: 0 });
+/** Candle-close orders due now: a hidden page takes the signer for them. */
+export const firing = $state({ n: 0 });
 
 /** `szDecimals` is the selected coin's; USD and % sizes keep 2 places. A step up under one lot adds a whole lot, and a % stops at 100. */
 export function nudgeSize(dir: 1 | -1, szDecimals: number) {

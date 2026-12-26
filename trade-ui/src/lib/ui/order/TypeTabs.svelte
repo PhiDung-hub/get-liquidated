@@ -6,10 +6,10 @@
   let { kind = $bindable(), spot = false }: { kind: TicketKind; spot?: boolean } = $props();
 
   const ALL = (
-    [['chase', 'Chase'], ['scale', 'Scale'], ['stopLimit', 'Stop Limit'], ['stopMarket', 'Stop Market'], ['takeLimit', 'Take Limit'], ['takeMarket', 'Take Market']] as const
-  ).map(([value, label]) => ({ value, label, testid: `panel-kind-${value}`, group: value.startsWith('stop') ? 'Stop loss' : value.startsWith('take') ? 'Take profit' : 'Execution' }));
+    [['chase', 'Chase'], ['scale', 'Scale'], ['stopLimit', 'Stop Limit'], ['stopMarket', 'Stop Market'], ['takeLimit', 'Take Limit'], ['takeMarket', 'Take Market'], ['candle', 'Candle Close']] as const
+  ).map(([value, label]) => ({ value, label, testid: `panel-kind-${value}`, group: value.startsWith('stop') ? 'Stop loss' : value.startsWith('take') ? 'Take profit' : value === 'candle' ? 'Condition' : 'Execution' }));
   // Spot has no Stop/Take orders here.
-  const PRO = $derived(spot ? ALL.filter((o) => o.value === 'chase' || o.value === 'scale') : ALL);
+  const PRO = $derived(spot ? ALL.filter((o) => !o.value.startsWith('stop') && !o.value.startsWith('take')) : ALL);
 
   const pro = $derived(PRO.find((o) => o.value === kind));
 

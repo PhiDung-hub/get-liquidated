@@ -17,13 +17,13 @@ export async function marketEntry(c: string, isBuy: boolean, sz: number): Promis
   return marketDraft(c, isBuy, sz, ref, { slippage: settings.market.slippage, reduceOnly: ticket.reduceOnly });
 }
 
-export function withExits(c: string, isBuy: boolean, kind: 'market' | 'limit', d: Draft): [Draft[], Grouping] {
+export function withExits(c: string, isBuy: boolean, kind: 'market' | 'limit' | 'candle', d: Draft): [Draft[], Grouping] {
   const exits = isSpot(c) ? [] : ticketExits(c, isBuy, kind === 'market' ? refPx(c) : d.px, d.sz);
   return [[d, ...exits], exits.length ? 'normalTpsl' : 'na'];
 }
 
 /** The ticket's single order; Market and Limit carry the ticket's TP/SL as a normalTpsl group. A Stop Limit with TP/SL is refused until HL is proven to accept a trigger parent (tests/testnet). */
-export async function ticketDrafts(c: string, isBuy: boolean, k: Exclude<TicketKind, 'chase' | 'scale'>, size: number): Promise<[Draft[], Grouping]> {
+export async function ticketDrafts(c: string, isBuy: boolean, k: Exclude<TicketKind, 'chase' | 'scale' | 'candle'>, size: number): Promise<[Draft[], Grouping]> {
   if (isSpot(c) && isTrigger(k)) throw new Error(TRIGGER_SPOT);
   const trigger = isTrigger(k) ? (optPx(ticket.trigger, 'trigger') ?? 0) : 0;
   const limit = k === 'stopLimit' || k === 'takeLimit' ? optPx(ticket.px, 'limit') : null;

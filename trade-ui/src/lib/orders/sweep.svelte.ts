@@ -7,6 +7,7 @@ import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
 import { assertOrdersLoaded, cancelCloids, cancelOrders, flattenCoins, justOpened, warnIfNotFlat, exitOfEntry } from './execute';
 import { chaseOwning, chases, stopChase } from './chase.svelte';
+import { buys, dropWaiting, waitingOrders } from './waiting.svelte';
 import { clearQueued } from '$lib/hotkeys/armed.svelte';
 
 const onSide = (isBuy: boolean | undefined, buy: boolean) => isBuy === undefined || isBuy === buy;
@@ -31,7 +32,7 @@ function chased(e: Entry) {
 /** Sent, but not confirmed: on their way, or their answer was lost. An IOC never rests. */
 const unsure = () => ledger.entries.filter((e) => unsettled(e) && !e.stale && !e.ioc && e.user === session.master && !chased(e));
 /** Every order that is live or may be, for a count or a 'nothing to cancel'. */
-export const liveOrders = () => [...restingOrders(), ...unsure().map((e) => ({ coin: e.coin, side: e.isBuy ? 'B' : 'A' }))];
+export const liveOrders = () => [...restingOrders(), ...unsure().map((e) => ({ coin: e.coin, side: e.isBuy ? 'B' : 'A' })), ...waitingOrders().map((o) => ({ coin: o.coin, side: buys(o) ? 'B' : 'A' }))];
 
 /** The unconfirmed orders `pick` takes, by group; a scale whole, so its batches stay together. */
 function unsureGroups(pick: (e: Entry) => boolean) {
@@ -49,6 +50,8 @@ const cancelGroups = (groups: Entry[][], everything = true) =>
 export async function stopThenCancel(inScope: (coin: string) => boolean, includeTriggers: boolean, isBuy?: boolean, stopped = false) {
   // Read before the stops, which end a chase's claim on its order.
   const orders = restingOrders();
+  const inSide = (coin: string, buy: boolean) => inScope(coin) && onSide(isBuy, buy);
+  const dropped = includeTriggers ? dropWaiting((o) => inSide(o.coin, buys(o))) : 0;
   const groups = unsureGroups((e) => inScope(e.coin) && onSide(isBuy, e.isBuy) && (includeTriggers || !e.trigger));
   const stopping = stopChases(inScope, isBuy, orders);
   assertOrdersLoaded();
@@ -58,12 +61,14 @@ export async function stopThenCancel(inScope: (coin: string) => boolean, include
     (o) => inScope(o.coin) && (includeTriggers || (!o.isTrigger && !isTrailing(o))) && onSide(isBuy, o.side === 'B') && !(o.cloid && (cleared.has(o.cloid) || apart.has(o.cloid)))
   );
   if (!rest.length && !stopping.length && !groups.length && !includeTriggers) {
-    const kept = orders.filter((o) => inScope(o.coin) && o.isTrigger && !o.reduceOnly && onSide(isBuy, o.side === 'B')).length;
-    if (kept) return toast.info(`${kept} stop or take ${kept > 1 ? 'orders' : 'order'} kept: cancel ${kept > 1 ? 'them' : 'it'} in Open Orders`), true;
+    const armed = waitingOrders().filter((o) => inSide(o.coin, buys(o))).length;
+    const kept = armed + orders.filter((o) => o.isTrigger && !o.reduceOnly && inSide(o.coin, o.side === 'B')).length;
+    if (kept) return toast.info(`${kept} ${armed ? 'stop, take or candle-close' : 'stop or take'} ${kept > 1 ? 'orders' : 'order'} kept: cancel ${kept > 1 ? 'them' : 'it'} in Open Orders`), true;
   }
-  if (isBuy !== undefined && !rest.length && !stopping.length && !groups.length) return false;
+  if (dropped) toast.info(`${dropped} candle-close order${dropped > 1 ? 's' : ''} cancelled`);
+  if (isBuy !== undefined && !rest.length && !stopping.length && !groups.length && !dropped) return false;
   cancelGroups(groups, includeTriggers);
-  if (rest.length || !(stopping.length || stopped || groups.length)) await cancelOrders(rest, false, includeTriggers);
+  if (rest.length || !(stopping.length || stopped || groups.length || dropped)) await cancelOrders(rest, false, includeTriggers);
   await Promise.all(stopping);
   return true;
 }
@@ -117,11 +122,15 @@ export function closeSweep() {
 /** Unconfirmed entries go at once, as one left resting only opens the position again; unconfirmed stops and reduce-only orders where the coin came back flat. */
 async function flatten(coins: string[]) {
   const any = sweep.stopped > 0 || liveOrders().some((o) => coins.includes(o.coin));
+  // One that only closes stays while its position may.
+  const dropped = dropWaiting((o) => coins.includes(o.coin) && !o.drafts[0].reduceOnly);
+  if (dropped) toast.info(`${dropped} candle-close order${dropped > 1 ? 's' : ''} cancelled`);
   const entries = unsureGroups((e) => coins.includes(e.coin) && !e.trigger && !e.reduceOnly);
   const taken = new Set(entries.flat().map((e) => e.cloid));
   cancelGroups(entries);
   // The exits sent with an entry stay: they are its stop should it fill, and go with it if it is cancelled.
   await flattenCoins(coins, (flat, unchecked) => {
+    dropWaiting((o) => flat.includes(o.coin));
     // Read together, so an order that settles meanwhile is in one list or the other.
     const late = unsure().filter((e) => !taken.has(e.cloid) && !exitOfEntry(e)), resting = restingOrders();
     cancelGroups([...flat, ...unchecked].map((c) => late.filter((e) => e.coin === c && (!e.reduceOnly || flat.includes(c)))).filter((g) => g.length));

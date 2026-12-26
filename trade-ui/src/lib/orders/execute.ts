@@ -180,12 +180,12 @@ export function precheck(coin: string, drafts: Draft[]) {
   if (isSpot(coin)) spotFunds(coin, drafts);
 }
 
-export async function place(kind: OrderKind, coin: string, drafts: Draft[], grouping: Grouping = 'na'): Promise<Entry[]> {
+export async function place(kind: OrderKind, coin: string, drafts: Draft[], grouping: Grouping = 'na', cloid?: string): Promise<Entry[]> {
   precheck(coin, drafts);
   const s = signer();
   const a = asset(coin);
   const group = newCloid();
-  const specs = drafts.map((d) => ({ ...d, asset: a.index, cloid: newCloid() }));
+  const specs = drafts.map((d, i) => ({ ...d, asset: a.index, cloid: (!i && cloid) || newCloid() }));
   track(specs.map((x) => ({ cloid: x.cloid, coin, asset: a.index, isBuy: x.isBuy, sz: x.sz, px: x.px, reduceOnly: x.reduceOnly, trigger: !isLimit(x), ioc: isLimit(x) && x.type.tif === 'Ioc', exit: x.reduceOnly && 'trigger' in x.type ? x.type.trigger.tpsl : undefined, triggerPx: 'trigger' in x.type ? x.type.trigger.triggerPx : undefined, kind, group })));
   const lead = drafts[0];
   // A bracket's reduce-only legs are its exits; its entry may itself be a trigger.

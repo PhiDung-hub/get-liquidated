@@ -7,8 +7,6 @@
   import { fmtNum, fmtUsd } from '$lib/util/format';
   import Coin from './Coin.svelte';
   import IdleYield from './IdleYield.svelte';
-  import { ui } from './state.svelte';
-  import { phone } from './touch';
 
   const loaded = $derived(inventory.loaded);
   const s = $derived(summary());
@@ -88,7 +86,7 @@
     <div class="rows">
       {#each groups as group (group.title)}
         <section class="wide group" aria-label={group.title}>
-          <h4 data-tone={group.tone}>{group.title}{#if group.title === 'Balance' && !phone.current}<button data-testid="summary-open" aria-haspopup="dialog" onclick={(e) => ((ui.overlay = 'summary'), e.detail && e.currentTarget.blur())}>Portfolio</button>{/if}</h4>
+          <h4 data-tone={group.tone}>{group.title}</h4>
           {#each group.rows as r (r.id)}
             {#if r.title}<abbr class="dim" title={r.title}>{r.label}</abbr>{:else}<span class="dim">{r.label}</span>{/if}
             <span class="v {tone(r)}" data-testid={r.id} class:key={group.title === 'Margin' || r.id === 'inv-upnl'}>{r.value}</span>
@@ -163,7 +161,6 @@
   .detail-groups h4 { margin-top: 0; }
   .group { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-content: start; gap: 3px 8px; }
   .group h4 { grid-column: 1 / -1; display: flex; justify-content: space-between; padding-bottom: 3px; margin: 0 0 2px; border-bottom: 1px solid var(--line); }
-  h4 button { padding: 0; background: none; color: var(--accent); }
   .v { text-align: right; white-space: nowrap; }
   .key { color: var(--bright); font-weight: 600; }
   .key.buy { color: var(--buy-text); }

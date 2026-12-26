@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { browser, version } from '$app/environment';
+  import { browser } from '$app/environment';
   import { pushState, replaceState } from '$app/navigation';
   import { updated } from '$app/state';
   import { onMount, untrack, type Component } from 'svelte';
@@ -514,7 +514,6 @@
           {label}
         </button>
       {/each}
-      <span class="version num" title={version} data-testid="phone-version">v{version.split(' · ')[0]}</span>
     </nav>
   {:else}
     <main
@@ -684,8 +683,6 @@
   .devices :global([data-tone]) { margin-inline: -8px; }
   .tabbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line); }
   .tabbar button { height: 48px; padding-inline: 0; font-size: min(1em, 4.4vw); }
-  .version { display: none; grid-column: 1 / -1; padding-bottom: 2px; color: var(--dim); font-size: 10px; line-height: 12px; text-align: center; opacity: .6; }
-  @media (min-width: 600px) and (min-height: 501px) { .version { display: block; } .me :global([data-testid='build-version']) { display: none; } }
   .app.zen { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
   .zen > .topbar, .zen > :global(footer), .grid > .shut { display: none; }
 </style>

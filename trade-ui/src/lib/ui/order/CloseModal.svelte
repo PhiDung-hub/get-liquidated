@@ -44,12 +44,25 @@
   // A close buys back a short: the mid rounds toward the close's own side, so it never crosses.
   const mid = () => roundPx((top.bid + top.ask) / 2, t, !long);
   const best = () => (long ? top.ask : top.bid);
+  /** The price the dialog filled in itself, and whether the box waits for one, from a quote no older than `due`: as on the ticket, an old one is never sent after a minute or more away. */
+  let auto = untrack(() => (given.px ? '' : pxText)), waits = untrack(() => limit && !pxText), due = 0, quoted = Date.now();
+  let left = { at: globalThis.document?.hidden ? Date.now() : Infinity, quoted };
+  function onVisibility() {
+    if (document.hidden) return void (left = { at: Date.now(), quoted });
+    const away = Date.now() - left.at;
+    if (away < 60_000 || !auto || pxText !== auto || sending.busy) return;
+    pxText = auto = '';
+    waits = true;
+    due = left.quoted + away / 2;
+  }
   $effect(() =>
     untrack(() =>
       watchBbo(coin, (b) => {
-        const first = !(top.bid > 0 && top.ask > 0);
         top = { bid: b.bid, ask: b.ask, at: Date.now() };
-        if (limit && first && !pxText && b.bid > 0 && b.ask > 0) pxText = String(mid());
+        quoted = b.time;
+        if (!waits || b.time < due || !(b.bid > 0 && b.ask > 0)) return;
+        waits = false;
+        if (!pxText) pxText = auto = String(mid());
       })
     )
   );
@@ -79,14 +92,15 @@
   const syncPct = (e: Event) => (e.target as HTMLElement).dataset.testid === 'close-size' && ((byPct = false), (pct = share()));
   $effect(() => {
     void held;
+    const el = document.activeElement as HTMLInputElement | null, inSize = el?.dataset.testid === 'close-size';
+    // With the caret in it, the figure is being edited: it stays while it fits. Selected whole, it follows, still selected, so the next key replaces it.
+    if (inSize && el!.selectionEnd! - el!.selectionStart! < el!.value.length && Number(el!.value) <= held) byPct = false;
     untrack(() => (byPct ? setPct(pct) : (pct = share())));
-    // Rewriting a focused box drops its selection, so the next key would join the new number.
-    const el = document.activeElement as HTMLInputElement | null;
-    if (byPct && el?.dataset.testid === 'close-size') void tick().then(() => el.select());
+    if (byPct && inSize) void tick().then(() => el!.select());
   });
   const setPx = (f: () => number) => (e: MouseEvent) => {
     (e.currentTarget as HTMLElement).blur();
-    if (top.bid > 0 && top.ask > 0) pxText = String(f());
+    if (top.bid > 0 && top.ask > 0) (pxText = String(f())), (auto = '');
     else toast.error(`no ${coin} book yet`);
   };
 
@@ -99,6 +113,8 @@
   dialogKeys(sending.confirm, sending.close, (e) => e.repeat || menus.open > 0);
   const help = $derived(`Closed size × (${limit ? 'price' : 'mark'} − entry), before fees, funding and slippage. After the ${makerOnly ? 'maker' : 'taker'} fee: ${fmtUsd(pnl - feeAt(makerOnly ? rate.maker : rate.taker))}.${makerOnly ? ' Maker only (ALO), reduce-only: HL refuses a price that would fill at once.' : limit ? ` ${tif.toUpperCase()}, reduce-only. ${tif === 'Gtc' ? 'Unfilled quantity stays open; an immediate fill pays taker fees.' : 'Unfilled quantity is cancelled.'}` : ''}`);
 </script>
+
+<svelte:document onvisibilitychange={onVisibility} />
 
 <Dialog id="close" aria-label="{limit ? 'Limit' : 'Market'} Close" data-kind={limit ? 'limit' : 'market'} oninput={syncPct} sell={long} {...sending}>
   <h3 data-testid="close-title">{limit ? 'Limit' : 'Market'} Close · <Coin {coin} /> <span class:buy={long} class:sell={!long}>{long ? 'long' : 'short'}</span> {fmtSz(held, d)}</h3>

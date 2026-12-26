@@ -132,9 +132,10 @@ function confirmDouble(a: ActionDef): boolean {
 }
 
 /** Returns why an order-sending press must not run, or null. */
-function blocked(a: ActionDef): string | null {
+function blocked(a: ActionDef, queued = false): string | null {
   if (a.gate === 'A') return null;
-  if (ui.overlay) return 'close the overlay first';
+  // Cancel All leaves a close pressed before it in the queue.
+  if (ui.overlay && !(queued && a.id === 'close' && ui.overlay === 'sweep')) return 'close the overlay first';
   if (menus.open) return 'close the menu first';
   if (a.gate === 'X' && !armed.on) {
     const keys = bindingsFor('arm').map(keyLabel).join(' / ');
@@ -209,10 +210,10 @@ async function start(q: Queued) {
   // A market order sent by a click is in no queue.
   const sent = closing || ofPosition(q.a) ? await landed(q.coin) : [];
   const held = q.barrier === 'read' || q.barrier === 'sized' ? await caughtUp(q.coin, q.barrier === 'read', closing, sent) : undefined;
-  if (!queues.get(q.coin)?.includes(q)) return;
+  if (!queues.get(q.coin)?.includes(q)) return pump(q.coin);
   q.running = true;
-  const why = q.coin !== market.coin ? 'market switched' : q.user !== viewAddress() ? 'account switched' : changed(q) ? 'ticket changed' : blocked(q.a);
-  if (why) toast.error(`${q.a.label} dropped: ${why}`, SIDE[q.a.id]);
+  const why = q.coin !== market.coin ? 'market switched' : q.user !== viewAddress() ? 'account switched' : changed(q) ? 'ticket changed' : blocked(q.a, true);
+  if (why) toast.error(`${q.a.label} dropped: ${why}${q.kept ? '. Its stop is cancelled too' : ''}`, SIDE[q.a.id]);
   else await run(q.a, held);
   const rest = (queues.get(q.coin) ?? []).filter((x) => x !== q);
   if (rest.length) queues.set(q.coin, rest);

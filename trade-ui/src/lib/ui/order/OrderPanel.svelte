@@ -206,6 +206,15 @@
     return shown > 0 ? String(shown) : '';
   });
 
+  /** A figure converted from a % or the other unit moves with every price, but not under the cursor, where the next key would land in another number, as long as it is the size sent within 1%. */
+  let inSize = $state(false);
+  let kept = '';
+  const sizeBox = $derived.by(() => {
+    const live = sizeShown;
+    return (kept = inSize && ticket.unit !== unit && Math.abs(Number(kept) / Number(live) - 1) < 0.01 ? kept : live);
+  });
+  const onSizeFocus = (e: FocusEvent) => (inSize = e.type === 'focusin' && e.target instanceof HTMLInputElement);
+
   const chasePx = $derived(ticket.isBuy ? bbo.bid : bbo.ask);
   const px = $derived.by(() => {
     const ref = tryOr(() => refPx(coin), 0);
@@ -526,7 +535,7 @@
         {#snippet suffix()}<button class="mid" data-testid="panel-mid" onclick={setPx(midPx)}>Mid</button>{#if kind === 'limit' && ticket.tif === 'Alo'}<button class="mid" data-testid="panel-best" title="Best maker price: the {ticket.isBuy ? 'bid' : 'ask'}" onclick={setPx(best)}>Best</button>{/if}{/snippet}
       </Field>
     {/if}
-    <div class="size-field"><Field label={kind !== 'scale' ? 'Size' : 'Total size'} short={kind === 'scale' ? 'Total' : undefined} bind:value={() => sizeShown, typeSize} cut={typeSz} grouped={unit !== 'coin'} testid="panel-size">
+    <div class="size-field" onfocusin={onSizeFocus} onfocusout={onSizeFocus}><Field label={kind !== 'scale' ? 'Size' : 'Total size'} short={kind === 'scale' ? 'Total' : undefined} bind:value={() => sizeBox, typeSize} cut={typeSz} grouped={unit !== 'coin'} testid="panel-size">
       {#snippet suffix()}
         <Menu
           testid="panel-unit" ariaLabel="size unit" align="right" value={unit} onpick={pickUnit} dropdown

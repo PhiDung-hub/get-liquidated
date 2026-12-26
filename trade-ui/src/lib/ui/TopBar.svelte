@@ -152,6 +152,7 @@
 {/snippet}
 {#snippet desktopControls()}
   <div class="right">
+    <button class="portfolio" data-testid="summary-open" aria-haspopup="dialog" onclick={(e) => ((ui.overlay = 'summary'), e.detail && e.currentTarget.blur())}>Portfolio</button>
     <Connection />
     <ThemePicker value={settings.display.theme} onchange={id => { settings.display.theme = id; persist(); }} />
     <button data-testid="settings-button" aria-label="settings" title="Settings (hotkeys, sizes)" onclick={(e) => (e.currentTarget.blur(), openSettings('execution'))}>⚙</button>

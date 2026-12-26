@@ -1,6 +1,7 @@
 <script lang="ts">
   import { inventory } from '$lib/account/inventory.svelte';
   import { meta } from '$lib/market/meta.svelte';
+  import { clearQueued } from '$lib/hotkeys/armed.svelte';
   import { chases } from '$lib/orders/chase.svelte';
   import { closeSweep, inSweepScope, liveOrders, runSweep, sweep, twapNote } from '$lib/orders/sweep.svelte';
   import { fmtSz, fmtUsdShort } from '$lib/util/format';
@@ -27,7 +28,12 @@
 
   let dialog: HTMLElement;
   $effect(() => dialog.focus());
-  dialogKeys(runSweep, closeSweep, () => false);
+  // Esc takes back a close still waiting for its size, as it does without this dialog; not once its stop is being cancelled.
+  function onEsc() {
+    if (!sweep.busy) clearQueued();
+    closeSweep();
+  }
+  dialogKeys(runSweep, onEsc, () => false);
 </script>
 
 <div class="scrim" role="presentation" onclick={closeSweep}></div>

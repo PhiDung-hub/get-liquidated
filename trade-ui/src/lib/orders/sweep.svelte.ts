@@ -88,7 +88,8 @@ export function twapNote(kind: SweepKind, scope: SweepScope | null): string {
 
 /** Every coin with exposure on every dex, all ticked: positions (flatten only), resting orders and running chases. Spot orders and chases are in cancel-all only: flatten is perps-only. Opening stops every chase and clears the hotkeys still queued. */
 export function openSweep(kind: SweepKind, scope: SweepScope | null = null) {
-  clearQueued();
+  // A close still waiting for its size goes on: this cancels the stops that would protect what it leaves.
+  clearQueued((q) => kind === 'flatten' || q.a.id !== 'close');
   if (kind === 'flatten' && !inventory.loaded) throw new Error('positions not loaded yet');
   assertOrdersLoaded();
   let coins: string[] = [];
@@ -137,6 +138,8 @@ export async function runSweep() {
   const waits = stopping;
   stopping = [];
   sweep.busy = true;
+  // The stop is going now, so nothing may take a waiting close back.
+  if (kind === 'cancel') clearQueued((q) => ((q.kept ||= scope ? inSweepScope(scope, q.coin) : coins.includes(q.coin)), false));
   try {
     if (scope) await stopThenCancel((c) => inSweepScope(scope, c), true, scope.isBuy, sweep.stopped > 0);
     else if (kind === 'cancel') await stopThenCancel((c) => coins.includes(c), true, undefined, sweep.stopped > 0);

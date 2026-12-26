@@ -7,12 +7,14 @@
   import { socket } from '$lib/transport/ws.svelte';
   import { fresh, keep } from '$lib/util/storage';
   import { DAY_MS, dayOf, daysOf, type Day } from '$lib/account/days.svelte';
+  import { flowsSince, type Flow } from '$lib/account/flows';
   import Calendar, { AXIS, HALF_CENT, made, MONTH_NAME, monthOf, nextMonth, plus, toneOf, utc } from './Calendar.svelte';
 
   type Point = { t: number; pnl: number; value: number };
   type Series = { points: Point[]; vlm: number };
-  type Row = Point & { share: number };
-  type View = 'pnl' | 'perps' | 'value' | 'calendar';
+  /** `usd` is what came in or left at that moment. */
+  type Row = Point & { share: number; usd?: number };
+  type View = 'pnl' | 'perps' | 'value' | 'flow' | 'calendar';
   type Read = { at: number; busy: boolean; answer: Promise<ReturnType<typeof parse> | null> };
 
   const MINUTE = 60_000, DAY = DAY_MS, MIN_MONEY = 100, MIN_SHARE = 0.00005, MAX_SHARE = 100;
@@ -21,6 +23,7 @@
   const VIEWS: [View, string, string][] = [
     ['pnl', 'PnL', 'Change in account value, less deposits and withdrawals. Includes fees, funding and open positions.'],
     ['value', 'Account value', 'Perps, spot, vaults and staked HYPE, as Hyperliquid counts them. The Account panel leaves out vaults and staking.'],
+    ['flow', 'Flow', 'Deposits less withdrawals, with transfers to and from other accounts. Not part of PnL.'],
     ['calendar', 'Calendar', 'Closed trades less fees, plus funding, per UTC day. Open positions count when closed.'],
     ['perps', 'Perps PnL', 'The part of PnL made on perps, with their fees, funding and open positions.']
   ];
@@ -77,8 +80,8 @@
     const rows = points.map((p): Row => {
       put = Math.max(put, p.value - p.pnl);
       const gain = p.pnl - last.pnl, money = Math.max(MIN_MONEY, last.value, p.value - gain);
-      // Deposited, traded and withdrawn between two points: there is no telling what the gain was a share of.
-      const blind = last.value < MIN_MONEY && p.value < MIN_MONEY;
+      // A gain or loss larger than the money seen before it: deposited, traded and withdrawn between two points, so there is no telling what it was a share of.
+      const blind = last.value < MIN_MONEY && p.value < MIN_MONEY && Math.abs(gain) > last.value;
       if (blind) unmeasured = Math.max(unmeasured, (run = Math.max(0, run - gain)));
       last = { ...p, worth: blind ? last.worth : last.worth * (1 + Math.max(-1, gain / money)) };
       if (last.worth > top.worth || (blind && last.worth === top.worth)) top = last;
@@ -89,15 +92,27 @@
       const share = p.pnl / put, shown = Math.abs(share) >= MIN_SHARE && Math.abs(share) < MAX_SHARE;
       return { ...p, share: sized && put >= MIN_MONEY && Math.abs(p.pnl) >= HALF_CENT && shown ? share : NaN };
     });
-    const first = points[0];
-    return { rows, fall: sized && put >= MIN_MONEY && byPct.pct >= MIN_SHARE && byPct.usd >= unmeasured ? byPct : byUsd, net: last.value - last.pnl - (first.value - first.pnl) };
+    return { rows, fall: sized && put >= MIN_MONEY && byPct.pct >= MIN_SHARE && byPct.usd >= unmeasured ? byPct : byUsd };
+  }
+
+  /** The running total of what came in less what left, from the period's start to its end. */
+  function running(flows: Flow[], { points }: Series): Row[] {
+    const row = (t: number, value: number, usd: number | undefined): Row => ({ t, value, usd, pnl: 0, share: NaN });
+    const rows = [row(Math.min(points[0].t, flows[0]?.t ?? Infinity), 0, undefined)];
+    for (const { t, usd } of flows) {
+      const last = rows.at(-1)!;
+      if (last.t === t) Object.assign(last, { value: last.value + usd, usd: (last.usd ?? 0) + usd });
+      else rows.push(row(t, last.value + usd, usd));
+    }
+    const last = rows.at(-1)!, end = points.at(-1)!.t;
+    return last.t < end ? [...rows, row(end, last.value, undefined)] : rows;
   }
 
   /** Inline, as WebKit may look for a stylesheet's #id in the stylesheet. */
   const TONE = 'url(#summary-tone)';
   const CENTS = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
   const axisUsd = (n: number) => `${n < 0 ? '-' : ''}$${(n && Math.abs(n) < 1 ? CENTS : AXIS).format(Math.abs(n))}`;
-  function plot(rows: Row[], key: 'pnl' | 'value') {
+  function plot(rows: Row[], key: 'pnl' | 'value', stepped: boolean) {
     const all = rows.map((r) => r[key]), low = Math.min(0, ...all), high = Math.max(0, ...all), range = high - low, flat = range < HALF_CENT;
     const start = rows[0].t, span = rows.at(-1)!.t - start;
     const x = (t: number) => (span ? ((t - start) * 100) / span : 100);
@@ -107,7 +122,7 @@
     const step = flat ? 1 : [0.25, 0.5, 1, 2, 2.5].map((n) => n * magnitude).find((s) => lines(s)[1] - lines(s)[0] < 4) ?? 5 * magnitude;
     const ticks = [];
     for (let [i, last] = lines(step); i <= last; i++) ticks.push({ y: y(i * step), label: axisUsd(i * step), zero: !i });
-    const line = rows.map((r) => `${x(r.t)},${y(r[key])}`).join('L'), format = span < 2 * DAY ? clock : (span > 200 * DAY ? MONTH : SHORT).format;
+    const line = rows.map((r, i) => `${stepped && i ? `${x(r.t)},${y(rows[i - 1][key])}L` : ''}${x(r.t)},${y(r[key])}`).join('L'), format = span < 2 * DAY ? clock : (span > 200 * DAY ? MONTH : SHORT).format;
     return { x, y, ticks, zero: y(0), line: `M${line}`, area: `M0,${y(0)}L${line}L100,${y(0)}Z`, dates: [start, start + span / 2, start + span].map((t) => format(t)) };
   }
 
@@ -175,24 +190,56 @@
     return (perps.vlm > 0 || Math.abs(perps.pnl) >= HALF_CENT) && Math.abs(all.pnl - perps.pnl) >= 1;
   });
   const view = $derived(split || choice.view !== 'perps' ? choice.view : 'pnl');
-  const key = $derived(view === 'value' ? 'value' : 'pnl');
+  const key = $derived(view === 'value' || view === 'flow' ? 'value' : 'pnl');
   const period = $derived(answer?.[view === 'perps' ? 'perps' : 'total'][choice.period]);
   const now = $derived(period && figures(period.points, view !== 'perps'));
-  const graph = $derived(now && plot(now.rows, key));
+
+  // An account's first deposit comes before the first point of its history.
+  const since = $derived(!answer || !period ? undefined : period.points[0].t <= answer.total[3].points[0].t ? 0 : period.points[0].t);
+  /** Null when there are too many to read. */
+  let flows = $state.raw<{ from: number; list: Flow[] | null }>();
+  let flowFailed = $state(false);
+  $effect(() => {
+    if (view !== 'flow' || !user || since === undefined) return;
+    const from = since;
+    let stopped = false;
+    const read = async () => {
+      if (document.hidden) return;
+      try {
+        const list = await flowsSince(user, from);
+        if (!stopped) [flows, flowFailed] = [{ from, list }, false];
+      } catch (e) {
+        console.warn('deposits failed', e);
+        if (!stopped) flowFailed = true;
+      }
+    };
+    void read();
+    const timer = setInterval(read, MINUTE);
+    document.addEventListener('visibilitychange', read);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', read);
+    };
+  });
+  const flowed = $derived(view === 'flow' && period && since !== undefined && flows && (flows.list ? flows.from <= since : flows.from === since) ? flows.list && flows.list.filter((f) => f.t >= since) : undefined);
+  const total = (way: 1 | -1) => (flowed ?? []).reduce((s, f) => s + Math.max(0, f.usd * way), 0);
+  const rows = $derived(view === 'flow' ? (flowed && period ? running(flowed, period) : undefined) : now?.rows);
+  const graph = $derived(rows && plot(rows, key, view === 'flow'));
 
   let pointed = $state<number>();
   let slider = $state<HTMLDivElement>();
   const { reads, stop: clear } = chartTouch(() => (pointed = undefined));
-  const end = $derived(now ? now.rows.length - 1 : 0);
-  const at = $derived(!now || pointed === undefined ? end : nearest(now.rows, pointed));
-  const point = $derived(now?.rows[at]);
+  const end = $derived(rows ? rows.length - 1 : 0);
+  const at = $derived(!rows || pointed === undefined ? end : nearest(rows, pointed));
+  const point = $derived(rows?.[at]);
   const amount = $derived(point?.[key] ?? 0);
-  const tone = $derived(view === 'value' ? '' : toneOf(amount));
+  const tone = $derived(key === 'value' ? '' : toneOf(amount));
   const sign = $derived(view === 'value' ? '' : plus(amount));
   const share = $derived(point && view === 'pnl' && Number.isFinite(point.share) ? fmtPct(point.share) : '');
-  const old = $derived(failed && at === end);
+  const old = $derived((failed || (view === 'flow' && flowFailed)) && at === end);
   const [dated, zone] = $derived(choice.period === 3 ? [FULL.format, ''] : [minute, ' UTC']);
-  const time = $derived(!point ? '' : at < end ? dated(point.t) + zone : `${minute(point.t)} UTC`);
+  const time = $derived(!point ? '' : at < end ? `${dated(point.t)}${zone}${point.usd ? ` · ${plus(point.usd)}${fmtUsdShort(point.usd)}` : ''}` : `${minute(point.t)} UTC`);
   const fall = $derived(now?.fall ?? { usd: 0, pct: 0, from: 0, to: 0 });
   const fallTip = $derived(`The largest fall in PnL from a high${fall.pct ? ', as a share of the money in the account then' : ''}.${!fall.pct && fall.usd < HALF_CENT ? '' : `\n\n${dated(fall.from)} to ${dated(fall.to)}${zone}`}`);
 
@@ -298,31 +345,31 @@
         {:else}<span class={tone}>{#if point}{@render money(amount, sign)}{:else}—{/if}</span>{/if}
         {#if share}<abbr class={tone} title="PnL as a share of the most money you had in during this period.">{share}</abbr>{/if}
       </div>
-      <div class="when" class:failed={calendar ? calendar.old : failed} class:days={calendar}>
+      <div class="when" class:failed={calendar ? calendar.old : old} class:days={calendar}>
         {#if calendar}<span class:past={calendar.at !== undefined} class:old={calendar.old}>{#if calendar.tip}<abbr title={calendar.tip}>{calendar.time}</abbr>{:else}{calendar.time}{/if}</span>
-        {:else if point}<time class:past={at < end} class:old datetime={new Date(point.t).toISOString()} data-help={old || undefined} title={old ? RETRYING : undefined}>{time}{old ? ' · not updated' : ''}</time>{:else}<span>Loading…</span>{/if}
-        {#if !session.master}<span class="num" data-help title="Watched account, read-only">{fmtAddr(user)}</span>{/if}
+        {:else if point}<time class:past={at < end} class:old datetime={new Date(point.t).toISOString()} data-help={old || undefined} title={old ? RETRYING : undefined}>{time}{old ? ' · not updated' : ''}</time>{:else}<span>{flowed === null ? 'Too many transfers for this period' : view === 'flow' && flowFailed ? 'Not available' : 'Loading…'}</span>{/if}
+        {#if !session.master}<span class="num watched" data-help title="Watched account, read-only">{fmtAddr(user)}</span>{/if}
       </div>
     </div>
     <figure>
       {#if calendar}
         <Calendar {month} {today} of={dayAt} bind:day bind:over />
-      {:else if now && graph && point}
+      {:else if rows && graph && point}
         {@const [x, y] = [graph.x(point.t), graph.y(amount)]}
         <div class="graph" role="slider" tabindex="0" aria-label="Portfolio chart time" aria-valuemin={1} aria-valuemax={end + 1} aria-valuenow={at + 1}
              aria-valuetext={`${time}. ${VIEWS.find(([id]) => id === view)![1]} ${sign}${fmtUsd(amount)}${share && `, ${share}`}.`}
-             bind:this={slider} onpointerdown={(e) => pick(e, now.rows)} onpointermove={(e) => pick(e, now.rows)} onpointerup={(e) => pick(e, now.rows)}
+             bind:this={slider} onpointerdown={(e) => pick(e, rows)} onpointermove={(e) => pick(e, rows)} onpointerup={(e) => pick(e, rows)}
              onpointercancel={(e) => { if (e.isPrimary) clear(); }} onpointerleave={(e) => { if (e.pointerType === 'mouse') clear(); }}
-             onblur={clear} onkeydown={(e) => step(e, now.rows)}>
+             onblur={clear} onkeydown={(e) => step(e, rows)}>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <linearGradient id="summary-tone" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="100">
               {#each [['--buy', -0.5], ['--dim', -0.5], ['--dim', 0.5], ['--sell', 0.5]] as [color, off]}<stop offset="{graph.zero + Number(off)}%" style:stop-color="var({color})" />{/each}
             </linearGradient>
             {#each graph.ticks as tick}<path class="grid" class:zero={tick.zero} d="M0 {tick.y}H100" />{/each}
-            <path class="area" style:fill={view === 'value' ? 'var(--dim)' : TONE} d={graph.area} />
-            <path class="line" style:stroke={view === 'value' ? 'var(--text)' : TONE} d={graph.line} />
+            <path class="area" style:fill={key === 'value' ? 'var(--dim)' : TONE} d={graph.area} />
+            <path class="line" style:stroke={key === 'value' ? 'var(--text)' : TONE} d={graph.line} />
             {#if at < end}<rect x={x} width={102 - x} height="100" /><path class="cursor" d="M{x} 0V100" />{/if}
-            <path class="dot" style:stroke="var({view === 'value' ? '--text' : tone ? `--${tone}` : '--dim'})" d="M{x} {y}h0" />
+            <path class="dot" style:stroke="var({key === 'value' ? '--text' : tone ? `--${tone}` : '--dim'})" d="M{x} {y}h0" />
           </svg>
         </div>
         <div class="scale num" aria-hidden="true">{#each graph.ticks as tick}<span style:top="{tick.y}%">{tick.label}</span>{/each}</div>
@@ -335,10 +382,13 @@
           {@const usd = way * (calendar.total?.[key] ?? 0)}
           <div><dt><abbr title={tip}>{label}</abbr></dt><dd class={['num', key !== 'fees' && toneOf(usd)]} data-testid="summary-{key}">{#if calendar.total}{@render money(usd, plus(usd))}{:else}—{/if}</dd></div>
         {/each}
+      {:else if view === 'flow'}
+        {#each [['in', 'Deposited', 'What came in, transfers from other accounts included.', 1], ['out', 'Withdrawn', 'What left, with withdrawal fees and transfers to other accounts.', -1]] as const as [id, label, tip, way] (id)}
+          <div><dt><abbr title={tip}>{label}</abbr></dt><dd class="num" data-testid="summary-{id}">{#if rows}{@render money(total(way))}{:else}—{/if}</dd></div>
+        {/each}
       {:else}
       <div><dt><abbr title={fallTip}>Max drawdown</abbr></dt><dd class="num" data-testid="summary-drawdown">{#if !now}—{:else if fall.pct}{(fall.pct * 100).toFixed(2)}%{#if fall.usd >= HALF_CENT}{' ('}{@render money(fall.usd)}){/if}{:else}{@render money(fall.usd)}{/if}</dd></div>
       <div><dt><abbr title={view === 'perps' ? 'Perps you traded in this period, buys and sells.' : 'Everything you traded in this period, buys and sells. Your fee tier uses a different count.'}>{view === 'perps' ? 'Perps volume' : 'Volume'}</abbr></dt><dd class="num" data-testid="summary-volume">{#if period}{@render money(period.vlm)}{:else}—{/if}</dd></div>
-      <div class:off={view === 'perps'}><dt><abbr title="Deposits less withdrawals in this period. Not part of PnL.">Net deposits</abbr></dt><dd class="num" data-testid="summary-net">{#if now}{@render money(now.net, plus(now.net))}{:else}—{/if}</dd></div>
       {/if}
     </dl>
   </div>
@@ -361,6 +411,7 @@
   .days { font-size: min(1em, 4.7cqi); }
   .failed { font-size: min(1em, 3.9cqi); }
   .past { color: var(--bright); }
+  .watched { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .old { color: var(--warn-text); }
   abbr { text-decoration: underline dashed var(--faint) 1px; text-underline-offset: 3px; }
   dt abbr { color: var(--dim); }
@@ -382,8 +433,6 @@
   .dates { grid-column: 1; display: flex; justify-content: space-between; padding: 6px 0 10px var(--side); white-space: nowrap; }
   dl { grid-area: figures; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: var(--side); border-top: 1px solid var(--line); }
   dl > div { display: grid; align-content: start; gap: 2px; }
-  /* Keeps its place, so the chart does not move from one view to the next. */
-  .off { visibility: hidden; }
   dt { white-space: nowrap; }
   dd { margin: 0; color: var(--bright); font-weight: 500; }
   @container (max-width: 24em) { .dates span:nth-child(2) { display: none; } }

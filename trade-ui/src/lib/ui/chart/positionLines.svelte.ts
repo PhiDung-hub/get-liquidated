@@ -20,6 +20,7 @@ import { toast } from '$lib/ui/toast.svelte';
 import { phone, watchBack } from '$lib/ui/touch';
 import { fmtIn, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, pxDecimals } from '$lib/util/format';
 import { load, save } from '$lib/util/storage';
+import { aiView } from './aiMarks.svelte';
 import { extremes, type Pt } from './extremes.svelte';
 import { narrow } from './measure.svelte';
 import { css, onTheme } from './theme.svelte';
@@ -32,8 +33,8 @@ interface Row { key: string; o: OpenOrder; cells: string[]; filled: number; proj
 interface Group extends Tag { buy: boolean; wide: number; label: string; text: string; members: string[]; rows: Row[]; up: boolean; room: number; vx: number; vy: number; span: number }
 export interface Box { top: number; bot: number; left: number; w: number; t?: Tag; hit?: boolean }
 interface Held { coin: string; key: string; from: number; px: number; ghost: IPriceLine; sent: boolean; why: string; end: () => void; positionContext?: string; exit?: ReturnType<typeof positionExitForDrag>; finger?: Finger }
-/** A drag by finger: the account and, for its label or a TP or SL, the position it was made for, its label as last shown, whether its price ever moved, and, once it waits for the strip, the kind of exit a position's label sets and that kind's orders as they were; done once Hyperliquid accepted it. */
-interface Finger { account: string; position?: string; line?: Line; moved: boolean; wait: boolean; sz?: number; tp?: boolean; exits?: string; done: boolean }
+/** A drag by finger: the account and, for its label or a TP or SL, the position it was made for, its label as last shown, whether its price ever moved, and, once it waits for the strip, the kind of exit a position's label sets and that kind's orders as they were; done once Hyperliquid accepted it; aim when a press held on the candles made it (see aim), by mouse too. */
+interface Finger { account: string; aim?: boolean; position?: string; line?: Line; moved: boolean; wait: boolean; sz?: number; tp?: boolean; exits?: string; done: boolean }
 type Strip = { at: 'drag' | 'wait'; l: Line; why: string; state: string; sent: boolean; verb: string; act: (send: boolean) => void } | { at: 'tip'; text: string };
 const PAD = 8;
 const GAP = 4;
@@ -42,6 +43,7 @@ const GRAB = 4;
 const DEAD = 4;
 const HOLD = 3000;
 const LIFT = 300;
+const AIM = 500;
 const SWIPE = 10;
 const EDGE = 32;
 const LOW = 100;
@@ -54,7 +56,7 @@ export const signed = (v: number) => ((r) => `${r >= 0 ? '+' : ''}${fmtUsdShort(
 const round = (px: number, dec = 0) => Number(px.toFixed(pxDecimals(px, dec)));
 
 /** Each line's label, centred on its line in the price pane (see follow): y and left in chart pixels, y -1 off the price pane; x when it has a ✕, busy while that ✕'s cancel is in flight or confirmed, under while a later label, the legend or the open group list overlaps it; cap the width an MFE or MAE label clips at off home (0: max), over while one is drawn over the legend's text; named while an order's label also shows its price, because the scale rounds it or a like order's line is under a label's height away. priced on the % scale, which shows no prices, so the orders' labels do. moving from a finger's lift until SETTLE after its change ends, when only its own label takes touches; strip what the chart's strip says of it, or a hint. */
-export const lineLabels = $state({ list: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false, moving: false, strip: null as Strip | null });
+export const lineLabels = $state({ list: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false, moving: false, strip: null as Strip | null, at: null as null | { y: number; left: number; pnl: number; text: string } });
 // Measured widths of group labels by text, so a group can be placed by its longest label while it shows the short one.
 const labelW = new Map<string, number>();
 const widthKey = (label: string) => `${lineLabels.size}|${label}`;
@@ -81,6 +83,12 @@ export function cancelLine(o: OpenOrder) {
   cancelOpenOrder(o)
     .catch((err) => (toast.error(err?.message || 'failed'), false))
     .then((ok) => ok || cancelling.delete(o.oid));
+}
+
+/** What the position would have made at px, and how far px is from its entry. */
+function gainAt(p: Position, px: number) {
+  const pnl = Math.round((px - p.entryPx) * p.szi * 100) / 100;
+  return { pnl, text: `${signed(pnl)}${p.entryPx > 0 ? ` (${fmtPct((px - p.entryPx) / p.entryPx)})` : ''}` };
 }
 
 const words = (...parts: (string | false)[]) => parts.filter(Boolean).join(' ');
@@ -282,7 +290,7 @@ function stack(groups: Group[], position: Box[], others: Box[], text: Box[], h: 
 }
 
 /** Draws the chart coin's position, liquidation and resting-order lines on `series` and keeps each one's label on its line, packed from the left so candles stay clear, left of x `newest()` (the newest bars) when that leaves over half the pane; kick() makes them follow a price scale change. Mirrors them into el's data-lines, and the position's MFE and MAE lines into data-extremes. `scale` turns the price scale's auto-scale back on, or widens it a little at its top or bottom. */
-export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number, ceiling: () => number, scale: { auto: () => void; widen: (top: boolean) => void }) {
+export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number, ceiling: () => number, scale: { auto: () => void; widen: (top: boolean) => void; point: (e: MouseEvent) => void }) {
   const orderBadge = (side: string, panel: string) => {
     const channels = [1, 3, 5].map((i) => {
       const background = parseInt(panel.slice(i, i + 2), 16);
@@ -360,6 +368,20 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   const axisDigits = () => ((f) => ('precision' in f ? f.precision : undefined))(series.options().priceFormat);
   let seen = '';
   let banded = false;
+  let solid: Box[] = [];
+  let cross: number | null = null;
+  /** The position's PnL at the crosshair's price, on its line at the left past the labels there; gone while a change is held, and where it has no room. */
+  const hover = () => {
+    const p = cross === null || held || !settings.chart.indicators.positions.on ? undefined : positionOf(market.coin);
+    const px = p?.szi ? snap(cross!) : null;
+    if (px === null) return void (lineLabels.at = null);
+    const h = lineLabels.size, at = gainAt(p!, px);
+    // Measured by its letters: 0.6 of the font, itself 0.92 of h / 1.4.
+    const w = at.text.length * h * 0.4 + 8;
+    const ai = aiView.labels.filter((l) => l.y >= 0).map((l) => ({ top: l.y - aiView.height / 2, bot: l.y + aiView.height / 2, left: l.left, w: l.w }));
+    const left = slot(cross!, w, h, PAD + inset(), [...solid, ...ai, ...(cross! - h / 2 < legendBottom() ? legendBoxes(el) : [])]);
+    lineLabels.at = left + w > tableW - series.priceScale().width() - GAP ? null : { ...at, y: Math.round(cross!), left };
+  };
   const follow = () => {
     seen = inputs();
     const now = performance.now();
@@ -451,6 +473,8 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       Object.assign(t, { left: x ?? home, under: x === null, over: x !== null && over !== null, cap });
       if (t.y >= 0) near.push({ top: t.y - h / 2, bot: t.y + h / 2, left: t.left, w: t.w || head, t });
     }
+    solid = near;
+    hover();
     // An open list sits below its label, or above it in the lower half of the window, and covers the labels under it. It is drawn in the top layer, so it runs past the pane to the window's edge: vx, vy, span and room are in window pixels.
     const open = lineLabels.groups.find((g) => g.key === lineLabels.open);
     if (open && !phone.current) {
@@ -533,7 +557,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     held = null;
     if (finger) {
       lineLabels.strip = null;
-      setTimeout(() => (lineLabels.moving = !!held?.finger), SETTLE);
+      setTimeout(() => (lineLabels.moving = !!held?.finger && !held.finger.aim), SETTLE);
       autoscale();
       restyle();
     }
@@ -545,12 +569,17 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     return px && px > 0 ? Number(px.toFixed(priceDecimals(px, tickOf()))) : null;
   };
   const near = (y: number) => lineLabels.list.filter((t) => t.o && t.drag && !t.group && t.y >= 0 && Math.abs(t.y - y) <= GRAB).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+  /** The press's y in the price pane, or null off it. */
+  const paneYOf = (e: MouseEvent) => {
+    const r = el.getBoundingClientRect();
+    const [x, y] = [e.clientX - r.left, e.clientY - r.top];
+    return x >= inset() && x < el.clientWidth - series.priceScale().width() && y >= 0 && y < series.getPane().getHeight() ? y : null;
+  };
   const labelAt = (e: MouseEvent): Label | undefined => {
     const tag = (e.target as Element).closest<HTMLElement>('.tag');
     if (tag) return lineLabels.list.find((t) => t.key === tag.dataset.key);
-    const r = el.getBoundingClientRect();
-    const [x, y] = [e.clientX - r.left, e.clientY - r.top];
-    if (x >= inset() && x < el.clientWidth - series.priceScale().width() && y < series.getPane().getHeight()) return near(y);
+    const y = paneYOf(e);
+    return y === null ? undefined : near(y);
   };
   // The plot shows ns-resize where a press grabs an order's line, and all over it while a drag is held.
   // 'top': on 'normal' a study line crossing the order line (a later series) wins the hover, though the press still grabs the order; the tools' primitive, attached first, still wins ties as its press does.
@@ -585,8 +614,9 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   /** Why a finger's change is over: '' if only the market changed, undefined while it can still be sent. */
   const lost = (h: Held, f: Finger): string | undefined => {
     if (h.coin !== market.coin) return '';
-    if (document.hidden) return 'the app was left';
-    if (!width) return 'the chart was left';
+    // One a hold made may only have been a look at a candle, so it goes without a word.
+    if (document.hidden) return f.aim ? '' : 'the app was left';
+    if (!width) return f.aim ? '' : 'the chart was left';
     if (f.account !== account()) return 'account changed';
     if (!trade()) return 'trading ended in this tab';
     if (!settings.chart.indicators.positions.on) return 'the order lines were turned off';
@@ -827,11 +857,62 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     requestAnimationFrame(creep);
     if (!again) return true;
     own();
-    Object.assign(again, { end, finger: { ...again.finger, wait: false, tp: undefined, exits: undefined } });
+    Object.assign(again, { end, finger: { ...again.finger, aim: false, wait: false, tp: undefined, exits: undefined } });
     again.ghost.applyOptions({ lineStyle: LineStyle.Solid });
+    lineLabels.moving = true;
     freeze();
     show();
     return true;
+  };
+
+  /** Leaves the TP or SL px would set waiting in the strip, in place of one an earlier hold made. */
+  const offer = (y: number | null) => {
+    if (y === null) return;
+    const t = lineLabels.list.find((l) => l.kind === 'position');
+    const px = snap(y);
+    if (px === null || !t || !trade() || series.getPane().getHeight() < LOW || (held && (!held.finger?.aim || held.sent))) return;
+    release();
+    const coin = market.coin, context = positionContext(coin);
+    const ghost = series.createPriceLine({ price: px, title: '', color: ghostColor(t), lineWidth: 2, axisLabelVisible: true });
+    held = { coin, key: t.key, from: t.price, px, ghost, sent: false, why: '', end: () => {}, positionContext: context, finger: { account: account(), aim: true, position: context, moved: true, wait: false, done: false } };
+    held.why = refusal(held);
+    ghost.applyOptions({ color: ghostColor(t, held.why) });
+    restyle();
+    show();
+    rest();
+    check();
+  };
+  /** Drops what a hold made, unless it was sent. */
+  const unaim = () => void (held?.finger?.aim && !held.sent && release());
+  /** A press on the candles that no tool, label or line took. Held still, it offers a TP or SL at its price: by mouse after AIM ms, by finger as it lifts, at the crosshair it held and may have slid. A tap or click on any pane drops the offer, and so does a finger that slides on to aim again. */
+  const aim = (e: MouseEvent, finger = false) => {
+    if (e.button || e.shiftKey || !(e.target as Element).closest('.tv-lightweight-charts')) return;
+    const inside = paneYOf(e) !== null;
+    // lightweight-charts slides a crosshair an earlier hold pinned from where it is, so it is brought to the finger first.
+    if (finger && inside && cross !== null && positionOf(market.coin)?.szi) (scale.point(e), (cross = paneYOf(e)), hover());
+    const over = new AbortController();
+    const { signal } = over;
+    let still = true;
+    const end = () => (clearTimeout(timer), over.abort());
+    const timer = finger || !inside ? 0 : setTimeout(() => (offer(cross), (still = !held?.finger?.aim)), AIM);
+    const move = (m: MouseEvent) => {
+      if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < (finger || !still ? SWIPE : DEAD)) return;
+      // By mouse it is a pan, which takes back what this press offered.
+      if (!finger) return end(), void (still || unaim());
+      // A swipe, not a hold: it only slides a crosshair an earlier hold left.
+      if (still && !held?.finger?.aim && m.timeStamp - e.timeStamp < LIFT) return end();
+      still = false;
+      unaim();
+    };
+    const up = (m: MouseEvent) => {
+      end();
+      if (!finger ? still : still && m.timeStamp - e.timeStamp < LIFT) return unaim();
+      if (finger && inside) offer(cross);
+    };
+    window.addEventListener(finger ? 'pointermove' : 'mousemove', move as EventListener, { signal });
+    window.addEventListener(finger ? 'pointerup' : 'mouseup', up as EventListener, { signal });
+    window.addEventListener('blur', end, { signal });
+    if (finger) for (const type of ['pointerdown', 'pointercancel']) window.addEventListener(type, () => (end(), unaim()), { capture: true, signal });
   };
 
   const off = $effect.root(() => {
@@ -905,11 +986,14 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   return {
     kick,
     grab,
+    aim,
+    /** The crosshair's y in the price pane, null off it. */
+    cross: (y: number | null) => ((cross = y), hover()),
     off: () => {
-      if (held?.finger && !held.sent) lose('the chart was left');
+      if (held?.finger && !held.finger.aim && !held.sent) lose('the chart was left');
       release();
       clearTimeout(hint);
-      Object.assign(lineLabels, { moving: false, strip: null });
+      Object.assign(lineLabels, { moving: false, strip: null, at: null });
       for (const type of TOUCH) el.removeEventListener(type, keep);
       el.removeEventListener('contextmenu', noMenu);
       series.detachPrimitive(cursor);

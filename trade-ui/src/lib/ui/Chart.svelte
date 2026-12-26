@@ -831,6 +831,7 @@
     c.timeScale().subscribeVisibleLogicalRangeChange((r) => r && older(r));
     // Over an indicator's row the legend keeps the bar it shows: the latest bar's values can wrap differently, move the row from under the pointer and back again, forever.
     c.subscribeCrosshairMove((p) => (p.point || finger || !el.querySelector('.study:hover')) && onCrosshair(p));
+    c.subscribeCrosshairMove((p) => lines.cross(p.point && !p.paneIndex ? p.point.y : null));
     // CVD and OI delta panes have their own price scales; only the price pane's axis stretches.
     const inStrip = (e: MouseEvent) => {
       const r = el.getBoundingClientRect();
@@ -879,7 +880,7 @@
       readRanges();
     };
     const tools = chartTools(c, candles, el, () => bars, barTimes, () => MS[settings.chart.interval], () => legendH + 4);
-    const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4, () => (narrow.current && !legendOpen ? 28 : legendH + 4), { auto: autoscale, widen });
+    const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4, () => (narrow.current && !legendOpen ? 28 : legendH + 4), { auto: autoscale, widen, point: (e) => pointAt(e) });
     const offCompare = compareLines(c, candles, () => bars, () => canCompare, el, readRanges);
     const offAi = aiMarks(candles, el, () => market.coin, () => leftWidth(c), (t) => c.timeScale().logicalToCoordinate(timeToLogical(barTimes(), t, MS[settings.chart.interval]) as Logical), () => c.timeScale().options().barSpacing / 2, () => legendH + 4);
     const offDemo = demoLevels(candles, () => market.coin, readRanges);
@@ -889,9 +890,7 @@
     // A tap also fires a mousemove, with no mouseout after it to clear the crosshair.
     let finger = false;
     for (const type of ['pointerdown', 'pointermove'] as const) el.addEventListener(type, (e) => void (finger = e.pointerType !== 'mouse'), true);
-    el.addEventListener('mousemove', (e) => {
-      const on = e.target as Element;
-      if (finger || !on.closest('.tag') || on.closest('.rows') || e.buttons || !bars.length) return;
+    const pointAt = (e: MouseEvent) => {
       const r = el.getBoundingClientRect();
       const y = e.clientY - r.top;
       const price = candles.coordinateToPrice(y);
@@ -900,6 +899,10 @@
       c.setCrosshairPosition(price, t, candles);
       hoverTime = timeMs(t);
       showLegend();
+    };
+    el.addEventListener('mousemove', (e) => {
+      const on = e.target as Element;
+      if (!finger && on.closest('.tag') && !on.closest('.rows') && !e.buttons && bars.length) pointAt(e);
     });
     el.addEventListener('mouseout', (e) => {
       const to = e.relatedTarget as Element | null;
@@ -914,10 +917,12 @@
       const on = e.target as Element;
       if (on.closest('button, input, textarea')) return;
       if (claim(e)) return void ((document.activeElement as HTMLElement | null)?.blur(), e.preventDefault(), e.stopPropagation());
-      if (!on.closest('.tag')) pressPlot(e);
+      if (on.closest('.tag')) return;
+      pressPlot(e);
+      if (!finger) lines.aim(e);
     }, true);
     // Not in the capture phase, where the candle card and an armed tool stop a press of their own.
-    el.addEventListener('pointerdown', (e) => void (e.pointerType === 'touch' && e.isPrimary && (e.target as Element).closest('.tag') && lines.grab(e, true)));
+    el.addEventListener('pointerdown', (e) => void (e.pointerType === 'touch' && e.isPrimary && ((e.target as Element).closest('.tag') ? lines.grab(e, true) : lines.aim(e, true))));
     el.addEventListener('dblclick', (e) => {
       if (onAxis(e)) autoscale();
     });
@@ -1469,6 +1474,10 @@
         {/if}
       </div>
     {/each}
+    {#if lineLabels.at}
+      {@const { y, left, pnl, text } = lineLabels.at}
+      <div class="tag quiet" data-testid="hover-pnl" aria-hidden="true" style:left="{left}px" style:transform="translate3d(0,{y}px,0) translateY(-50%)" style:height="{lineLabels.size}px"><span class="pnl" class:buy={pnl > 0} class:sell={pnl < 0}>{text}</span></div>
+    {/if}
     {#each lineLabels.list.filter((t) => !t.group) as t (t.key)}
       {@const quiet = t.kind === 'mfe' || t.kind === 'mae'}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

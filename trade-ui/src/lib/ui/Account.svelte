@@ -7,6 +7,7 @@
   import { fmtNum, fmtUsd } from '$lib/util/format';
   import Coin from './Coin.svelte';
   import IdleYield from './IdleYield.svelte';
+  import { phone } from './touch';
 
   const loaded = $derived(inventory.loaded);
   const s = $derived(summary());
@@ -78,6 +79,17 @@
   const amt = (n: number) => (Number.isFinite(n) ? short(n) : fmtNum(n, 4));
 </script>
 
+{#snippet trading()}
+  <section class="wide group" aria-label="Trading">
+    <h4 data-tone="access">Trading</h4>
+    <span class="dim">Agent</span>
+    <span class="v" class:warn={keyDays !== null && keyDays < 7}>{keyDays === null ? '—' : `${keyDays}d left`}</span>
+    <span class="dim">Mode</span><span class="v">{inventory.abstraction || '—'}</span>
+    <span class="dim">Orders</span><span class="v" class:warn={openOrders.list.length >= 900}>{openOrders.list.length} / 1000</span>
+    <abbr class="dim" title={feeTitle}>Fees</abbr><span class="v" data-testid="inv-fees" data-help title="Perps taker / maker after staking and referral discounts. Staked HYPE is the fee-attributed amount, including confirmed staking links.">{feeTier}</span>
+  </section>
+{/snippet}
+
 <div class="account-block" data-testid="account-block">
   <h4>Account</h4>
   {#if !viewAddress()}
@@ -93,14 +105,7 @@
           {/each}
         </section>
       {/each}
-      <section class="wide group" aria-label="Trading">
-        <h4 data-tone="access">Trading</h4>
-        <span class="dim">Agent</span>
-        <span class="v" class:warn={keyDays !== null && keyDays < 7}>{keyDays === null ? '—' : `${keyDays}d left`}</span>
-        <span class="dim">Mode</span><span class="v">{inventory.abstraction || '—'}</span>
-        <span class="dim">Orders</span><span class="v" class:warn={openOrders.list.length >= 900}>{openOrders.list.length} / 1000</span>
-        <abbr class="dim" title={feeTitle}>Fees</abbr><span class="v" data-testid="inv-fees" data-help title="Perps taker / maker after staking and referral discounts. Staked HYPE is the fee-attributed amount, including confirmed staking links.">{feeTier}</span>
-      </section>
+      {#if !phone.current}{@render trading()}{/if}
     </div>
 
     <div class="detail-groups">
@@ -123,6 +128,8 @@
           </table>
         </section>
       {/if}
+      <IdleYield />
+      {#if phone.current}{@render trading()}{/if}
       {#if exposure.length}
         <section aria-label="Exposure">
           <h4 data-tone="risk">Exposure</h4>
@@ -141,7 +148,6 @@
           </table>
         </section>
       {/if}
-      <IdleYield />
     </div>
   {/if}
 </div>

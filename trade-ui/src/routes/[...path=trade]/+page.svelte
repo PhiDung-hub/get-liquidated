@@ -678,6 +678,8 @@
   .tables { columns: 2 max(280px, calc(var(--fs) * 22.5)); column-gap: 16px; }
   .tables :global(:is(.account-block, .rows, .detail-groups)) { display: contents; }
   .tables :global(:is(.account-block section, .account-summary)), .devices { break-inside: avoid; margin-bottom: 12px; }
+  /* Kept together, so what you own stays on the left, down to the yield on it. */
+  .tables :global(.account-block section:not([aria-label='Idle-asset yield'], [aria-label='Idle-asset yield'] ~ *)) { break-after: avoid; }
   .tables :global(.account-summary) { padding: 0; }
   .devices { padding: 0 8px; }
   .devices :global([data-tone]) { margin-inline: -8px; }

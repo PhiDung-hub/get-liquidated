@@ -63,10 +63,13 @@
     const chats = all.filter((row): row is ChatRow => row.kind === 'chat');
     const turns = chats.filter((row) => row.message.role === 'user').map((q) => ({ q, answers: chats.filter((r) => r.message.replyTo === q.message.id) }));
     const open = (q: ChatRow) => !!agent.answerer?.answering.includes(q.mark.id);
+    const end = (answers: ChatRow[]) => answers.at(-1)?.at ?? Infinity;
     const place = (row: Row): [turn: number, rank: number] => {
       const mine = turns.findIndex(({ q, answers }) => row === q || (row.kind === 'chat' && answers.includes(row)));
       if (mine >= 0) return [turns[mine].q.at, row === turns[mine].q ? 1 : 2];
-      const during = row.kind === 'chat' || row.kind === 'command' ? undefined : turns.find(({ q, answers }) => row.at >= q.at && (answers.length ? row.at <= answers.at(-1)!.at + (row.kind === 'system' ? 0 : DREW_MS) : row.kind !== 'system' || open(q)));
+      const during = row.kind === 'chat' || row.kind === 'command' ? undefined : turns.filter(({ q, answers }) => row.at >= q.at && (answers.length ? row.at <= end(answers) + (row.kind === 'system' ? 0 : DREW_MS) : open(q)))
+        // Of an old question answered late and the one in between, the one answered first.
+        .reduce<(typeof turns)[number] | undefined>((a, b) => (a && end(a.answers) <= end(b.answers) ? a : b), undefined);
       return during ? [during.q.at, row.kind === 'system' ? 0 : 3] : [row.at, 1];
     };
     return all.map((row) => ({ row, at: place(row) })).sort((a, b) => a.at[0] - b.at[0] || a.at[1] - b.at[1]).map(({ row }) => row);

@@ -19,7 +19,8 @@
   let taken = $state(false);
   $effect(() => { if (answering) taken = true; });
   // Every question getliq will answer is in answering, but a new one can be stored just before the state that lists it.
-  const failed = $derived(!!agent.answerer && !answering && (taken || now - (at ?? now) > 5000));
+  const compacting = $derived(!!mark && queue[0] === '/compact');
+  const failed = $derived(!!agent.answerer && !answering && !compacting && (taken || now - (at ?? now) > 5000));
   const done = $derived<Step[]>(run ? run.steps : companion.tune || !answering || !at ? [] : connection.calls.filter((c) => c.at >= at).reverse().map((c) => ({ id: String(c.id), tool: c.tool, at: c.at, ms: c.durationMs, ok: c.status === 'ok' })));
   const word = $derived(queue[0] === '/compact' || run?.state === 'compacting' ? 'Compacting' : run?.state === 'busy' ? 'Claude is busy'
     : run ? (run.steps.some((s) => s.ms === undefined) ? 'Working' : 'Thinking') : mark && queue.indexOf(mark.id) > 0 ? 'Queued' : answering ? 'Working' : 'Waiting');
@@ -42,7 +43,7 @@
     <p class="head failed"><span class="sell" role="status">✗ {agent.answerer?.error ?? (companion.tune ? 'Not answered.' : 'Not answered. Ask again to retry.')}</span>
       {#if companion.tune}<button type="button" class="again" data-testid="ai-retry-answer" disabled={sending} onclick={once(retryAnswer)}>Ask again</button>{/if}</p>
   {:else if agent.answerer}
-    <p class="head"><span class="dot" aria-hidden="true">●</span> <span role="status">{word}</span>{#if at !== undefined}<span class="dim" aria-hidden="true">{seconds} s</span>{/if}
+    <p class="head"><span class="dot" aria-hidden="true">●</span> <span role="status">{word}</span>{#if at !== undefined && !compacting}<span class="dim" aria-hidden="true">{seconds} s</span>{/if}
       {#if companion.tune && answering && mark}<button type="button" class="stop" data-testid="ai-stop" aria-label="Stop" title={sending ? 'Stopping…' : 'Stop'} disabled={sending} onclick={once(stopAnswer)}>■</button>{/if}</p>
     {#if done.length}{@render steps(done)}{/if}
   {:else}

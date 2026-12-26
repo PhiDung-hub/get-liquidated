@@ -535,7 +535,7 @@
       {/snippet}
     </Field></div>
     <SizeSlider {pct} onpct={setPct} />
-    {#if !ticket.reduceOnly && maxSz > 0 && sz > maxSz * 1.0001}<p class="warn" data-testid="panel-max">Max {fmtSz(maxSz, szDecimals)} {spot ? base : symOf(coin)}{spot ? '' : ` at ${levX}x`}</p>{/if}
+    {#if !ticket.reduceOnly && maxSz > 0 && sz > maxSz * 1.0001}<p class="warn" data-testid="panel-max">Max {fmtSz(roundSz(maxSz, szDec), szDecimals)} {spot ? base : symOf(coin)}{spot ? '' : ` at ${levX}x`}</p>{/if}
 
     {#if kind === 'scale'}
       <Field label="Start ({quote})" short="Start" bind:value={scaleFrom} cut={typePx} grouped near={ref} placeholder={defRange.from > 0 ? fmtPx(defRange.from, szDec, spot) : undefined} testid="panel-scale-start" />

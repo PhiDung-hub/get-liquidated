@@ -94,7 +94,7 @@ export function armTool(tool: Tool | 'ruler' | 'eraser' | 'ask') {
 export function placePoint(pt: Pt) {
   const tool = drawings.tool as Tool;
   if (!Number.isFinite(pt.t) || !Number.isFinite(pt.p)) return;
-  if (POINTS[tool] === 2 && !drawings.pending) return void (drawings.pending = pt);
+  if (POINTS[tool] === 2 && !drawings.pending) return void Object.assign(drawings, { pending: pt, hover: null });
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const pts = drawings.pending ? [drawings.pending, pt] : [pt];
   Object.assign(drawings, { tool: null, pending: null, sel: id });
@@ -120,18 +120,19 @@ export function hitDrawing(v: View, x: number, y: number, pad = 0): Grab | null 
   return null;
 }
 
-/** Moves a grabbed point in place, or the whole drawing by the pointer's travel from `start` over its points at the press; the caller commits once the drag ends. */
+/** Moves a grabbed point or the whole drawing by the pointer's travel from `start` over its points at the press; the caller commits once the drag ends. */
 export function dragPoint(g: Grab, pt: Pt, start: Pt, pts0: Pt[], times: number[], step: number) {
   const d = drawings.list.find((x) => x.id === g.id);
   if (!d) return;
-  if (g.handle === 'line') {
-    const shift = timeToLogical(times, pt.t, step) - timeToLogical(times, start.t, step);
-    if (!Number.isFinite(shift) || !Number.isFinite(pt.p - start.p)) return;
-    d.pts = pts0.map((q) => ({ t: logicalToTime(times, timeToLogical(times, q.t, step) + shift, step), p: q.p + pt.p - start.p }));
-    return;
-  }
-  const cur = d.pts[g.handle];
-  d.pts[g.handle] = d.kind === 'h' ? { t: cur.t, p: pt.p } : d.kind === 'v' ? { t: pt.t, p: cur.p } : pt;
+  const shift = timeToLogical(times, pt.t, step) - timeToLogical(times, start.t, step);
+  // On a log axis a parallel move is a ratio.
+  const log = settings.chart.scaleMode === 'log' && start.p > 0;
+  const moved = (q: Pt): Pt => ({
+    t: d.kind === 'h' ? q.t : logicalToTime(times, timeToLogical(times, q.t, step) + shift, step),
+    p: d.kind === 'v' ? q.p : log ? q.p * pt.p / start.p : q.p + pt.p - start.p
+  });
+  const pts = pts0.map((q, i) => (g.handle === 'line' || g.handle === i ? moved(q) : q));
+  if (pts.every((q) => Number.isFinite(q.t) && Number.isFinite(q.p) && (!log || q.p > 0))) d.pts = pts;
 }
 
 export function paintDrawings(ctx: CanvasRenderingContext2D, v: View, c: Colors) {

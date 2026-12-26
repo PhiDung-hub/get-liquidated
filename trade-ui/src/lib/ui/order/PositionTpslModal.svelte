@@ -21,11 +21,14 @@
   const props: { coin: string; focus: 'TP' | 'SL'; tp?: number; sl?: number } = $props();
   const { coin, focus } = untrack(() => ({ ...props }));
   const initial = untrack(() => positionOf(coin));
-  const size = initial?.szi ?? 0;
-  const entry = initial?.entryPx;
+  const p = $derived(positionOf(coin));
+  const long = (initial?.szi ?? 0) > 0;
+  /** The live position while it stays on its side, so fills during the typing are counted. */
+  const held = $derived(p && p.szi !== 0 && p.szi > 0 === long ? p : initial);
+  const size = $derived(held?.szi ?? 0);
+  const entry = $derived(held?.entryPx);
   const owner = untrack(() => viewAddress());
   const network = untrack(() => net.current);
-  const long = size > 0;
   const t = asset(coin);
   const d = t.szDecimals;
   const exits = () => openOrders.list.filter((o) => o.coin === coin && o.isTrigger && !isTrailing(o) && o.reduceOnly && o.side === (long ? 'A' : 'B'));
@@ -44,7 +47,7 @@
   let units = $state<{ TP: Unit; SL: Unit }>({ TP: 'price', SL: 'price' });
   const inputModes = [{ value: 'price', label: 'Price' }, { value: 'percent', label: 'ROE %' }, { value: 'amount', label: 'PnL' }];
   const leverage = initial?.leverage.value ?? 0;
-  const quantity = Math.abs(size);
+  const quantity = $derived(Math.abs(size));
   const quote = quoteOf(coin);
   let amount = $state('');
   /** A typed size places or resizes exits for that much of the position; blank keeps whole-position exits and each exit's own size. */
@@ -67,16 +70,22 @@
     const i = kind === 'TP' ? 0 : 1, own = orders[i][0]?.sz || quantity;
     return Math.min(keeps(i) ? own : (typedSize() ?? own), quantity);
   }
-  const partial = kinds.map((_, i) => orders[i].length === 1 && orders[i][0].sz > 0 && orders[i][0].sz < quantity);
+  const partial = $derived(kinds.map((_, i) => orders[i].length === 1 && orders[i][0].sz > 0 && orders[i][0].sz < quantity));
   const covers = (verb: string) => kinds.flatMap((kind, i) => (partial[i] && (!amount.trim() || keeps(i)) ? [`${kind} ${verb} ${fmtSz(orders[i][0].sz)} of ${fmtSz(quantity)}`] : []));
+  /** The exact price a converted figure stands for, also after a fill; none once another size was typed. */
+  function keptPrice(kind: 'TP' | 'SL', text: string, unit: Unit): number | null {
+    const k = kept[kind];
+    if (!k || k.unit !== unit || k.text !== text) return null;
+    return unit === 'percent' || k.quantity === exitQuantity(kind) || (k.held !== quantity && k.sized === typedSize()) ? k.price : null;
+  }
   function trigger(kind: 'TP' | 'SL', text: string, unit = units[kind]): number | null {
     const value = unit === 'price' ? optPx(text, kind) : text.trim() ? Number(text) : null;
     if (value !== null && !Number.isFinite(value)) throw new Error(`Invalid ${kind} amount.`);
     if (value === null || unit === 'price') return value;
     const i = kind === 'TP' ? 0 : 1;
     if (untouched(i)) return orders[i][0].triggerPx;
-    const k = kept[kind];
-    if (k && k.unit === unit && k.text === text && (unit === 'percent' || k.quantity === exitQuantity(kind))) return k.price;
+    const exact = keptPrice(kind, text, unit);
+    if (exact !== null) return exact;
     if (!(entry && entry > 0 && quantity > 0 && leverage > 0)) throw new Error('Position basis unavailable.');
     const move = unit === 'percent' ? entry * value / (100 * leverage) : value / exitQuantity(kind);
     return entry + (long ? 1 : -1) * (kind === 'TP' ? 1 : -1) * move;
@@ -84,11 +93,13 @@
   /** A trigger price follows the tick rule; ROE % and PnL keep 2 places and may be negative (a stop past entry). */
   const typed = (unit: Unit) => (v: string) => (unit === 'price' ? cutPx(v, t) : cutDecimals(v, 2, true));
   // A 2-place ROE % or PnL cannot hold every tick, so a converted value remembers its exact price until it is retyped.
-  const kept: Record<'TP' | 'SL', { text: string; unit: Unit; quantity: number; price: number } | null> = { TP: null, SL: null };
+  const kept: Record<'TP' | 'SL', { text: string; unit: Unit; quantity: number; held: number; sized: number | null; price: number } | null> = { TP: null, SL: null };
   /** Another box changed: a figure this one no longer shows was for another size. */
   const forget = (from = -1) => kinds.forEach((kind, i) => { if (i !== from && (i ? sl : tp).trim() !== kept[kind]?.text) kept[kind] = null; });
   function changeUnit(kind: 'TP' | 'SL', unit: Unit) {
     const oldText = kind === 'TP' ? tp : sl;
+    // A figure typed for the position before a fill is no price for the one after it.
+    if (units[kind] !== 'price' && oldText.trim() && !untouched(kinds.indexOf(kind)) && keptPrice(kind, oldText, units[kind]) === null && changed()) return;
     let text = oldText;
     try {
       const price = trigger(kind, oldText);
@@ -96,7 +107,7 @@
         const move = (price - entry) * (long ? 1 : -1) * (kind === 'TP' ? 1 : -1);
         const value = unit === 'price' ? price : unit === 'percent' ? move / entry * leverage * 100 : move * exitQuantity(kind);
         text = unit === 'price' ? (value > 0 ? floatToWire(roundPx(value, t, !long)) : '') : String(Number(value.toFixed(2)));
-        kept[kind] = unit === 'price' ? null : { text, unit, quantity: exitQuantity(kind), price };
+        kept[kind] = unit === 'price' ? null : { text, unit, quantity: exitQuantity(kind), held: quantity, sized: typedSize(), price };
       }
     } catch { text = ''; }
     units[kind] = unit;
@@ -121,11 +132,15 @@
   let busy = $state(false);
   let attempted = $state(false);
   let result = $state('');
-  const p = $derived(positionOf(coin));
   const mark = $derived.by(() => { try { return markOf(coin); } catch { return NaN; } });
   const authorized = $derived(!!session.agent && session.holdsSigner && session.master === owner);
   const unauthorized = $derived(session.readOnlyReason ? `${session.readOnlyReason}.` : session.linked ? 'This phone needs a new link to confirm.' : 'Enable trading to confirm.');
-  const changed = () => !p || p.szi !== size || p.entryPx !== entry || viewAddress() !== owner || net.current !== network;
+  /** A ROE % or PnL figure was for the size and entry shown when it was typed; a price holds through a fill. */
+  const figured = () => kinds.some((kind, i) => units[kind] !== 'price' && (i ? sl : tp).trim() && !untouched(i));
+  /** One opened later is another position, also on the same side. */
+  let ended = $state(false);
+  $effect(() => { if (!p || held !== p) ended = true; });
+  const changed = () => ended || !p || held !== p || viewAddress() !== owner || net.current !== network || ((p.szi !== initial?.szi || p.entryPx !== initial.entryPx) && figured());
 
   function preview() {
     if (changed()) throw new Error('Position or account changed. Close and reopen to review it.');

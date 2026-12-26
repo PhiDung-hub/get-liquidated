@@ -174,7 +174,11 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     const before = $state.snapshot(drawings.list);
     const [start, pts0] = [point(v, x, y), before.find((d) => d.id === g.id)!.pts];
     let moved = false;
-    track(x, y, (x2, y2) => ((moved = true), dragPoint(g, point(view(), x2, y2), start, pts0, times(), step())), () => moved && commit(undefined, before));
+    track(x, y, (x2, y2) => {
+      // A click to select it is seldom perfectly still.
+      moved ||= Math.hypot(x2 - x, y2 - y) >= 3;
+      if (moved) dragPoint(g, point(view(), x2, y2), start, pts0, times(), step());
+    }, () => moved && commit(undefined, before));
     return true;
   }
 

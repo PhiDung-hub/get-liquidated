@@ -245,7 +245,7 @@ function leftBy(coin: string): number {
   const end = parts.find((p) => !parts.some((x) => x !== p && Math.abs(x.was - p.now) < 1e-9))?.now ?? 0;
   return Math.abs(end) > 1e-9 ? end : 0;
 }
-type Part = Pick<OpenOrder, 'coin' | 'side' | 'oid' | 'sz' | 'origSz' | 'tp' | 'sl'>;
+type Part = Pick<OpenOrder, 'coin' | 'side' | 'oid' | 'sz' | 'origSz' | 'tp' | 'sl'> & { user?: string | null };
 /** What filled of it, before and after any move, which gives an order a new oid. */
 function got(o: Part): number {
   const now = liveOid(o.oid);
@@ -255,19 +255,21 @@ function got(o: Part): number {
 
 /** An order about to be cancelled: its open-order row, or what this tab sent while the feed does not list it. */
 function partOf({ oid, cloid }: { oid?: number; cloid?: string }): Part[] {
+  const user = viewAddress();
   // The feed can still list a moved order under its old oid.
   const live = oid && liveOid(oid);
   const row = openOrders.list.find((o) => liveOid(o.oid) === live || (!!cloid && o.cloid === cloid));
   const e = !row && cloid ? entryOf(cloid) : undefined;
-  if (!e?.oid || e.reduceOnly || e.kind === 'scale') return row ? [row] : [];
+  if (!e?.oid || e.reduceOnly || e.kind === 'scale') return row ? [{ ...row, user }] : [];
   const exit = (kind: 'tp' | 'sl') => ledger.entries.find((x) => x.group === e.group && x.exit === kind)?.px;
-  return [{ coin: e.coin, side: e.isBuy ? 'B' : 'A', oid: e.oid, sz: e.sz, origSz: e.sz, tp: exit('tp'), sl: exit('sl') }];
+  return [{ coin: e.coin, side: e.isBuy ? 'B' : 'A', oid: e.oid, sz: e.sz, origSz: e.sz, tp: exit('tp'), sl: exit('sl'), user }];
 }
 
 /** HL cancels a part-filled order's TP/SL with it, and can hold the fill back for some 5 s. `rows` are read before the cancel. */
 function watchBare(rows: Part[]) {
   let left = rows.filter((o) => o.tp || o.sl);
   const look = () => {
+    if (viewAddress() !== left[0]?.user) return;
     // One not told yet is looked at again: its row can show the fill before the position does.
     const told = tellBare(left.filter((o) => got(o) > 0));
     left = left.filter((o) => !told.includes(o));

@@ -31,7 +31,7 @@
   import { chartTools, escapeChart, pickSelected } from './chart/tools.svelte';
   import { clearMeasure, measure } from './chart/measure.svelte';
   import { armTool, clearDrawings, deleteSelected, drawings } from './chart/drawings.svelte';
-  import { timeToLogical } from './chart/geometry';
+  import { logicalToTime, timeToLogical } from './chart/geometry';
   import GoTo from './chart/GoTo.svelte';
   import Toasts from './Toasts.svelte';
   import { RANGES, ZonedScale, rangeInterval, reachInterval, today, zoned } from './chart/ranges';
@@ -1062,7 +1062,23 @@
   let heal = () => {};
   let redraw = () => {};
   let older = (_: { from: number }) => {};
-  let goal: { coin: string; from: number; to: number } | null = null;
+  let goal: { coin: string; from: number; to: number; kept?: boolean } | null = null;
+  /** On a computer, a view scrolled back keeps its date and its width in bars through a switch of interval or market: the time a third in, where Go to date puts it. */
+  let leftAt: { at: number; bars: number } | null = null;
+  /** Where the last switch put that date, so a view not moved since keeps it exactly. */
+  let put: { from: number; to: number; end: number } | null = null;
+  let loadedInterval: Interval = settings.chart.interval;
+  function keepDate(coin: string, interval: Interval) {
+    const r = bars.length ? chart!.timeScale().getVisibleLogicalRange() : null;
+    const grown = put ? bars.length - put.end : 0;
+    const still = !!r && !!put && Math.abs(r.to - r.from - put.to + put.from) < 0.5 && [0, grown].some((by) => Math.abs(r.to - put!.to - by) < 0.5);
+    if (!goal?.kept && !still) leftAt = r && r.to < bars.length - 1 ? { at: logicalToTime(barTimes(), r.from + (r.to - r.from) / 3, MS[loadedInterval]), bars: r.to - r.from } : null;
+    loadedInterval = interval;
+    put = null;
+    if (goal && !goal.kept && goal.coin === coin) return;
+    const span = (leftAt?.bars ?? 0) * MS[interval], to = Math.min((leftAt?.at ?? 0) + span * 2 / 3, Date.now());
+    goal = leftAt && !narrow.current ? { coin, from: to - span, to, kept: true } : null;
+  }
   let reveal = () => {};
   $effect(() => {
     if (socket.reconnects) untrack(heal);
@@ -1078,6 +1094,7 @@
     const interval = settings.chart.interval;
     // snapshot/subscribe read reactive socket and meta state; only coin and interval may re-run this.
     return untrack(() => {
+      keepDate(coin, interval);
       // Live bars of the new interval/coin may be older than the last bar shown; update() would throw.
       candles.setData([]);
       volume.setData([]);
@@ -1196,9 +1213,13 @@
         const end = timeToLogical(barTimes(), goal.to, MS[interval]);
         const span = interval === '1M' ? end - beginning : (goal.to - goal.from) / MS[interval];
         const to = beginning < 0 && end >= bars.length - 1 ? Math.min(end, bars.length * 1.03) : Math.max(from + span, end);
+        const { kept, to: until } = goal;
         goal = null;
+        // The candles of this interval or market start after the date.
+        if (kept && until <= bars[0].time) return c.timeScale().scrollToPosition(rightGap(), false);
         c.priceScale('right').setAutoScale(true);
         c.timeScale().setVisibleLogicalRange({ from, to });
+        if (kept) put = { from, to, end: bars.length };
       };
       const off = feed.watch((b) => {
         // A late frame for an older bar: update() would throw on it.

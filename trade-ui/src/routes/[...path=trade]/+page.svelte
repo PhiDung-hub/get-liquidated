@@ -674,6 +674,7 @@
   .account { grid-area: account; }
   .side-tabs { display: flex; position: sticky; top: 0; z-index: 1; background: var(--panel); border-bottom: 1px solid var(--line); }
   .side-tabs button { padding: 5px 8px; }
+  .segments { z-index: 8; }
   .segments button { flex: 1; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .app { height: 100dvh; padding-bottom: 0; } }
   @media (max-height: 500px) { :global(html[data-keyboard]) .topbar { height: 0; overflow: hidden; visibility: hidden; } }

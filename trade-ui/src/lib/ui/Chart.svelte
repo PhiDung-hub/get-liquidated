@@ -1610,6 +1610,7 @@
   .ranges button { display: inline-flex; align-items: center; padding: 2px 6px; }
   .funding { margin-right: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; color: var(--dim); }
   .chart-footer { position: relative; z-index: 2; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; padding: 4px 8px; border-top: 1px solid var(--line); flex-shrink: 0; }
+  .chart-footer:has(.scale-menu) { z-index: 9; }
   .timezone { position: relative; display: inline-flex; align-items: center; gap: 6px; color: var(--chart-axis); padding: 2px 6px; font-variant-numeric: tabular-nums; }
   .timezone:focus-within { outline: 1px solid var(--accent); }
   .timezone select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

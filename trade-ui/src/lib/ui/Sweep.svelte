@@ -36,7 +36,7 @@
   dialogKeys(runSweep, onEsc, () => false);
 </script>
 
-<div class="scrim" role="presentation" onclick={closeSweep}></div>
+<div class="scrim" role="presentation" onclick={(e) => pressedOn(e, opened) && closeSweep()}></div>
 <div class="sheet" role="dialog" data-sheet aria-label={flatten ? 'Flatten' : 'Cancel all'} tabindex="-1" bind:this={dialog} data-testid="sweep" data-kind={sweep.kind}>
   {#if scope}
     <h3 data-testid="sweep-scope">{#if done}No orders left to cancel{:else}Cancel {scoped} {scope.isBuy === undefined ? '' : scope.isBuy ? 'buy ' : 'sell '}order{scoped === 1 ? '' : 's'}{#if scope.coin}{' '}on <Coin coin={scope.coin} />{/if}, TP/SL included{/if}</h3>

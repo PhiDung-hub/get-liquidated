@@ -260,10 +260,18 @@
   let ladderOpen = $state(false);
   // The ladder is rebuilt on every quote; its length seldom changes.
   const rungs = $derived(ladder.length);
+  // Once shown, the Max line keeps its row until the order is edited: a quote that clears it must not pull Place Order up under the pointer.
+  let [maxKey, maxHeld] = ['', false];
+  const overMax = $derived(!ticket.reduceOnly && maxSz > 0 && sz > maxSz * 1.0001);
+  const maxRow = $derived.by(() => {
+    const key = [coin, kind, ticket.isBuy, ticket.reduceOnly, ticket.size, ticket.unit].join();
+    [maxKey, maxHeld] = [key, overMax || (maxHeld && key === maxKey)];
+    return maxHeld;
+  });
   let submitEl: HTMLButtonElement;
   let [submitTop, submitMoved] = [0, 0];
   $effect(() => {
-    void [kind, spot, ticket.tpsl, ticket.reduceOnly, capOn, rungs, ladderOpen];
+    void [kind, spot, ticket.tpsl, ticket.reduceOnly, capOn, rungs, ladderOpen, maxRow];
     const { top } = submitEl.getBoundingClientRect();
     if (top !== submitTop) [submitTop, submitMoved] = [top, Math.max(submitMoved, performance.now())];
   });
@@ -547,7 +555,7 @@
       {/snippet}
     </Field></div>
     <SizeSlider {pct} onpct={setPct} />
-    {#if !ticket.reduceOnly && maxSz > 0 && sz > maxSz * 1.0001}<p class="warn" data-testid="panel-max">Max {fmtSz(roundSz(maxSz, szDec), szDecimals)} {spot ? base : symOf(coin)}{spot ? '' : ` at ${levX}x`}</p>{/if}
+    {#if maxRow}<p class="warn" style:visibility={overMax ? undefined : 'hidden'} data-testid="panel-max">Max {fmtSz(roundSz(maxSz, szDec), szDecimals)} {spot ? base : symOf(coin)}{spot ? '' : ` at ${levX}x`}</p>{/if}
 
     {#if kind === 'scale'}
       <Field label="Start ({quote})" short="Start" bind:value={scaleFrom} cut={typePx} grouped near={ref} placeholder={defRange.from > 0 ? fmtPx(defRange.from, szDec, spot) : undefined} testid="panel-scale-start" />

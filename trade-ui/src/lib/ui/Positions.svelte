@@ -216,7 +216,7 @@
       {@const open = folds.has(k)}
       {@const tone = priceTone(p)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="card" class:open data-testid="position-row" onclick={(e) => !open && !(e.target as Element).closest('button, [data-help], abbr') && folds.toggle(k)}>
+      <div class="card" class:open data-testid="position-row" onclick={(e) => !(e.target as Element).closest('button, [data-help], abbr') && folds.toggle(k)}>
         <button class="chevron" data-testid="position-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {p.coin} position details" onclick={(e) => { e.stopPropagation(); folds.toggle(k); }}>{open ? '▴' : '▾'}</button>
         <div class="position-content">
           <div class="position-heading">{@render coinCell(p)}<span class="head-pnl"><abbr class="label" title="excl. funding & fees">PnL</abbr><span class="value num" class:buy={p.uPnl >= 0} class:sell={p.uPnl < 0}>{@render pnl(p)}</span></span></div>
@@ -304,9 +304,8 @@
   .margin-mode { margin-left: 4px; font-size: max(8px, 0.9em); }
   .margin [data-testid='margin-edit'] { background: none; color: var(--accent); }
   .sweeps { display: flex; justify-content: flex-end; padding: 6px 8px 0; }
-  .card { position: relative; container-type: inline-size; -webkit-tap-highlight-color: transparent; }
+  .card { position: relative; container-type: inline-size; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .cards.trading-rows > div.card { padding-block: 2px; }
-  .card:not(.open) { cursor: pointer; }
   .card:not(.open) .position-content { display: flex; flex-wrap: wrap; gap: 0 12px; }
   .card:not(.open) .summary { flex: 1 0 auto; grid-template-columns: auto auto auto; }
   .card:not(.open) .summary .value { min-height: 0; line-height: 1.2; }

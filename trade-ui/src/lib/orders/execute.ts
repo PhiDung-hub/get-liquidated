@@ -2,7 +2,7 @@ import { orderAction, orderWire, cancelAction, cancelByCloidAction, batchModifyA
 import { BATCH, UNCONFIRMED, batches, sendAction, sendCancels, ExchangeError, statusError, unproven, type Signer, type Status } from '$lib/exchange/send';
 import { applyStatuses, changed, entryOf, ledger, markError, markOwnCancel, markUnknown, newCloid, notFound, track, unsettled, waitAck, type Entry, type OrderKind } from '$lib/exchange/ledger.svelte';
 import { accountName, onAccount, refreshAgentExpiry, session, signer, viewAddress } from '$lib/session/session.svelte';
-import { asset, dexOf, isSpot, kindOf, listed, meta, nameOf, quoteOf } from '$lib/market/meta.svelte';
+import { asset, dexOf, isSpot, kindOf, listed, meta, nameOf, noPosition, quoteOf } from '$lib/market/meta.svelte';
 import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { LAST_ANSWER_MS } from '$lib/transport/clock';
@@ -684,9 +684,9 @@ export function justOpened(): string[] {
   const last = new Map<string, Entry>();
   for (const e of ledger.entries) {
     const moved = e.state === 'filled' || e.filledSz ? Date.now() - (e.movedAt ?? e.t) < 10_000 : e.ioc && unsettled(e) && !e.stale;
-    if (moved && e.user === session.master && !isSpot(e.coin) && !last.has(e.coin)) last.set(e.coin, e);
+    if (moved && e.user === session.master && !noPosition(e.coin) && !last.has(e.coin)) last.set(e.coin, e);
   }
-  const left = [...new Set(fills.list.slice(0, 200).map((f) => f.coin))].filter((c) => !isSpot(c) && leftBy(c));
+  const left = [...new Set(fills.list.slice(0, 200).map((f) => f.coin))].filter((c) => !noPosition(c) && leftBy(c));
   return [...[...last.values()].filter((e) => !e.reduceOnly).map((e) => e.coin), ...left];
 }
 

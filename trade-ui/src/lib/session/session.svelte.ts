@@ -227,6 +227,8 @@ export async function initSession() {
 }
 
 let deferred: { accounts: string[]; drop: () => void } | null = null;
+/** Set while the wallet is locked: the switch that was waiting then, or ''. */
+let lockedOn: string | null = null;
 let offer: { address: string; drop: () => void } | null = null;
 function dropOffer() {
   offer?.drop();
@@ -241,10 +243,12 @@ async function connectOffered(account: string) {
     setWalletAt(account);
     return useMaster(addAccount(account));
   }
+  setWalletAt(null);
+  const done = listed(account) ? 'Not switched to' : 'Added';
   addAccount(account);
   saveAccounts();
   deferred?.drop();
-  deferred = { accounts: [account], drop: toast.sticky(`Added ${fmtAddr(account)} — finish or stop your chases on ${fmtAddr(session.master)} to follow it`) };
+  deferred = { accounts: [account], drop: toast.sticky(`${done} ${fmtAddr(account)} — finish or stop your chases on ${fmtAddr(session.master)} to follow it`) };
 }
 
 /**
@@ -255,13 +259,23 @@ async function connectOffered(account: string) {
 function followWallet(value: unknown) {
   let accounts: string[];
   try { accounts = parseAccounts(value); } catch (e) { toast.error((e as Error).message); return; }
+  const [account] = accounts;
+  const before = lockedOn;
+  lockedOn = account ? null : deferred?.accounts[0] ?? before ?? '';
+  if (account && !deferred && offer?.address === account) return;
   deferred?.drop();
   deferred = null;
   dropOffer();
-  const [account] = accounts;
   if (!account || !session.master || session.linked) return;
   if (account === session.master) return setWalletAt(account);
   if (walletAt === atWallet(account)) return;
+  // An unlock on an account this page never saw the wallet on may be no switch at all, so ask. Once seen, the next unlock there says nothing.
+  if (before !== null && before !== account && !walletAt && listed(account)) {
+    if (visible) setWalletAt(account);
+    const run = () => void connectOffered(account).catch((e) => toast.error(e.message));
+    offer = { address: account, drop: toast.sticky(`Your wallet is on ${fmtAddr(account)} — orders still go to ${fmtAddr(session.master)}`, { label: 'Switch', run }) };
+    return;
+  }
   setWalletAt(null);
   if (walletBlocked()) {
     deferred = { accounts, drop: toast.sticky(`Wallet switched to ${fmtAddr(account)} — ${sheetOpen() ? 'close the open dialog' : `finish or stop your chases on ${fmtAddr(session.master)}`} to ${listed(account) ? 'follow' : 'connect'} it`) };
@@ -337,6 +351,7 @@ export async function useMaster(address: string) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error('Invalid account address');
   dropOffer();
   dropMoved();
+  if (lockedOn) lockedOn = '';
   const g = ++gen;
   agentKey = null;
   session.agent = null;

@@ -3,7 +3,7 @@
   import { orderMargin, type OrderMargin } from '$lib/account/orderMargin.svelte';
   import { chases, stopChase } from '$lib/orders/chase.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
-  import { isSpot, nameOf } from '$lib/market/meta.svelte';
+  import { isSpot, nameOf, noPosition } from '$lib/market/meta.svelte';
   import { fmtIn, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtWhen } from '$lib/util/format';
   import { market } from '$lib/market/market.svelte';
   import { cancelLine, cancelling, SETTLE } from './chart/positionLines.svelte';
@@ -42,7 +42,7 @@
   const valueText = (o: OpenOrder, whole = false) => { const v = valueOf(o); return v === null ? 'Market' : whole ? `$${fmtNum(v, 0)}` : fmtUsd(v); };
   // A position TP/SL closes the whole position: HL sends it with size 0.
   const whole = (o: OpenOrder) => o.isTrigger && !o.sz;
-  const dirOf = (o: OpenOrder) => isSpot(o.coin) ? (o.side === 'B' ? 'Buy' : 'Sell') : o.reduceOnly ? (o.side === 'A' ? 'Close Long' : 'Close Short') : o.side === 'B' ? 'Long' : 'Short';
+  const dirOf = (o: OpenOrder) => noPosition(o.coin) ? (o.side === 'B' ? 'Buy' : 'Sell') : o.reduceOnly ? (o.side === 'A' ? 'Close Long' : 'Close Short') : o.side === 'B' ? 'Long' : 'Short';
   const cardType = (o: OpenOrder) => (isTrailing(o) ? 'Trailing Stop' : `${o.orderType}${o.tif && !o.isTrigger && o.tif !== 'Gtc' ? ` ${o.tif}` : ''}`);
   const sizeText = (o: OpenOrder) => (whole(o) ? 'Whole position' : `${fmtSz(o.sz, dec(o.coin))}${o.sz !== o.origSz ? ` / ${fmtSz(o.origSz, dec(o.coin))}` : ''}`);
   function exitOf(o: OpenOrder, name: string, at: number | undefined, sz: number | undefined) {

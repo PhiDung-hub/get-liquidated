@@ -128,7 +128,12 @@
   // Filled each time the box comes into view or the side changes, unless a price was typed or picked, so it never holds an old mid nor one that crosses.
   $effect(() => {
     const a = meta.byName.get(coin);
-    if (!priced || !shown) return void (seededFor = '');
+    // Never on Stop Limit: today's price is on the side of the trigger that does not fill once the stop fires.
+    if (!priced || kind === 'stopLimit' || !shown) {
+      seededFor = '';
+      if (kind === 'stopLimit') untrack(() => { if (ticket.px === autoPx.text) ticket.px = autoPx.text = ''; });
+      return;
+    }
     const key = `${coin} ${ticket.isBuy}`;
     if (own.time < due || own.coin !== coin || seededFor === key || !a || !(own.bid > 0 && own.ask > 0)) return;
     seededFor = key;

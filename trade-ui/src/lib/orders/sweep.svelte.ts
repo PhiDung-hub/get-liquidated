@@ -1,5 +1,5 @@
 import { inventory } from '$lib/account/inventory.svelte';
-import { listed, nameOf, spotName } from '$lib/market/meta.svelte';
+import { listed, nameOf, noPosition, spotName } from '$lib/market/meta.svelte';
 import { isTrailing, openOrders, unlisted } from '$lib/account/orders.svelte';
 import { ledger, unsettled, type Entry } from '$lib/exchange/ledger.svelte';
 import { session } from '$lib/session/session.svelte';
@@ -100,7 +100,7 @@ export function openSweep(kind: SweepKind, scope: SweepScope | null = null) {
   } else {
     const held = kind === 'flatten' ? [...inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin), ...justOpened()] : [];
     const running = chases.list.filter((c) => c.state !== 'stopped' && (kind === 'cancel' || !spotName(c.coin))).map((c) => c.coin);
-    const ordered = liveOrders().map((o) => o.coin).filter((c) => !spotName(c) || (kind === 'cancel' && listed(c)));
+    const ordered = liveOrders().map((o) => o.coin).filter((c) => !noPosition(c) || (kind === 'cancel' && (!spotName(c) || listed(c))));
     coins = [...new Set([...held, ...ordered, ...running])];
     if (!coins.length) return void toast.error(twapNote(kind, scope) || `nothing to ${kind}`);
   }

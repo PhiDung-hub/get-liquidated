@@ -29,6 +29,8 @@ export const meta = $state({
 export const dexOf = (coin: string) => (coin.includes(':') ? coin.slice(0, coin.indexOf(':')) : '');
 /** HL's spot coin names ('@107', 'PURR/USDC'), told apart before the spot list lands. */
 export const spotName = (coin: string) => coin.startsWith('@') || coin.includes('/');
+/** Trades in it move tokens and never open a position: spot, and HL's outcome markets ('#1230'). */
+export const noPosition = (coin: string) => spotName(coin) || coin.startsWith('#');
 export type CoinKind = 'perp' | 'hip3' | 'spot';
 export const kindOf = (coin: string): CoinKind => (spotName(coin) ? 'spot' : coin.includes(':') ? 'hip3' : 'perp');
 // HL drops the whole socket on a subscription to an unknown dex, so a HIP-3 coin is only subscribed once its dex's meta has it; a spot pair waits for the spot list alike.

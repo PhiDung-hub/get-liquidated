@@ -556,7 +556,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     if (h.positionContext !== positionContext(h.coin)) throw new Error('Position or account changed: drag again');
     return positionExitForDrag(h.coin, h.px);
   };
-  const unmoved = (h: Held) => Math.abs(h.px - h.from) < tickSize(h.from, tickOf()) / 2;
+  const unmoved = (h: Held) => Math.abs(h.px - h.from) < Math.min(tickSize(h.from, tickOf()), tickSize(h.px, tickOf())) / 2;
   const orderOf = (h: Held) => openOrders.list.find((o) => `o${o.oid}` === h.key);
   /** Why the held price would be refused, or ''; for a position it also finds the exit to place or move. */
   const refusal = (h: Held): string => {

@@ -1705,7 +1705,7 @@
   .tag.ai > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .bias { --side: var(--bright); padding: 4px 8px; color: var(--ink, var(--side)); border: 1px solid var(--side); border-radius: var(--radius); background: var(--panel); font-size: var(--fs); font-weight: 600; pointer-events: auto; cursor: pointer; }
   .tag.still { z-index: 2; }
-  .tag.quiet { z-index: 2; pointer-events: none; opacity: 0.7; }
+  .tag.quiet { z-index: 1; pointer-events: none; opacity: 0.7; }
   .tag.quiet > .clip { align-self: center; }
   /* Not a flex box, which would swallow the space before the amount. */
   .tag.quiet > span { display: block; align-self: center; }

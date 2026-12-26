@@ -4,7 +4,7 @@
   import { inventory } from '$lib/account/inventory.svelte';
   import { fills } from '$lib/account/fills.svelte';
   import { funding } from '$lib/account/funding.svelte';
-  import { isSpot, nameOf, spotName } from '$lib/market/meta.svelte';
+  import { isSpot, nameOf, noPosition, spotName } from '$lib/market/meta.svelte';
   import { market } from '$lib/market/market.svelte';
   import { openOrders } from '$lib/account/orders.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
@@ -35,7 +35,7 @@
   const TABS = $derived<[BottomTab, string][]>([spot ? ['balances', 'Balances'] : ['positions', 'Positions'], ['orders', cards.current ? 'Orders' : 'Open Orders'], ['fills', 'Fills'], ['funding', 'Funding']]);
   const canTrade = $derived(!!session.agent && session.holdsSigner);
   const chasing = $derived(chases.list.filter((c) => c.state !== 'stopped'));
-  const closeAll = $derived(cards.current && canTrade && shown === 'positions' && (!!counts.positions || liveOrders().some((o) => !spotName(o.coin)) || chasing.some((c) => !spotName(c.coin))));
+  const closeAll = $derived(cards.current && canTrade && shown === 'positions' && (!!counts.positions || liveOrders().some((o) => !noPosition(o.coin)) || chasing.some((c) => !spotName(c.coin))));
   const cancelAll = $derived(cards.current && canTrade && shown === 'orders' && (!!liveOrders().length || !!chasing.length));
   const SIDES: [AccountSide, string][] = [['all', 'All'], ['long', 'Long'], ['short', 'Short']];
   const coins = $derived([...new Set(

@@ -473,6 +473,11 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       Object.assign(t, { left: x ?? home, under: x === null, over: x !== null && over !== null, cap });
       if (t.y >= 0) near.push({ top: t.y - h / 2, bot: t.y + h / 2, left: t.left, w: t.w || head, t });
     }
+    // One a hold left waits among the others, so it steps past them until a finger lifts it.
+    if (lifted && held?.finger?.aim) {
+      const left = slot(lifted.y, lifted.w, h, home, near);
+      if (left + lifted.w <= pane - GAP) lifted.left = left;
+    }
     solid = near;
     hover();
     // An open list sits below its label, or above it in the lower half of the window, and covers the labels under it. It is drawn in the top layer, so it runs past the pane to the window's edge: vx, vy, span and room are in window pixels.
@@ -744,8 +749,13 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   /** Claims a left press on a draggable label (not its ✕) or within GRAB px of a draggable order's line; it drags once the pointer travels DEAD px, mostly vertically. A finger drags a label it held LIFT ms, or one that waits at once, and its change then waits for the strip's button. */
   const grab = (e: MouseEvent, finger = false): boolean => {
     if (finger) taken = null;
+    const on = e.button === 0 && !e.shiftKey ? labelAt(e) : undefined;
+    // A click on a resting limit's tag, with no drag, opens it for editing, unless the tag is still settling, like its ✕.
+    const onTag = !!on && !!(e.target as Element).closest('.tag') && performance.now() - (clear.get(on.key)?.at ?? -SETTLE) >= SETTLE;
+    if (on && on.kind !== 'exit') unaim();
     const again = finger && held?.finger?.wait ? held : null;
-    const t = e.button === 0 && !e.shiftKey && (!held || again) ? labelAt(e) : undefined;
+    // Read again: letting go of a hold's offer makes the labels draggable.
+    const t = on && (!held || again) ? labelAt(e) : undefined;
     const low = series.getPane().getHeight() < LOW;
     if (!t || !(again ? !low && !again.sent && t.kind === 'exit' : finger ? moves(t) : t.drag)) return false;
     const coin = market.coin;
@@ -832,8 +842,6 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     };
     const cancel = () => (end(), release());
     const key = (k: KeyboardEvent) => k.code === 'Escape' && (k.preventDefault(), k.stopPropagation(), cancel());
-    // A click on a resting limit's tag, with no drag, opens it for editing, unless the tag is still settling, like its ✕.
-    const onTag = !!(e.target as Element).closest('.tag') && performance.now() - (clear.get(t.key)?.at ?? -SETTLE) >= SETTLE;
     const up = (m: MouseEvent) => (held?.finger ? end() : m.button ? cancel() : (end(), held ? drop() : onTag && t.o && edit(t.o)));
     const letGo = (m: MouseEvent) => {
       if (other(m)) return;

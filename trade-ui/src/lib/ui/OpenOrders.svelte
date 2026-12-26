@@ -17,6 +17,8 @@
 
   const folds = new Folds<string | number>();
   const typeOf = (o: OpenOrder) => (isTrailing(o) ? 'Trailing Stop' : `${o.orderType}${o.tif ? ` ${o.tif}` : ''}`);
+  // A position TP/SL closes the whole position: HL sends it with size 0.
+  const whole = (o: OpenOrder) => o.isTrigger && !o.sz;
   // A market trigger's limitPx is only Hyperliquid's slippage bound; it fills near the trigger.
   const atMarket = (o: OpenOrder) => isTrailing(o) || (o.isTrigger && o.orderType.includes('Market'));
   const valueOf = (o: OpenOrder) => (isTrailing(o) ? null : (atMarket(o) ? o.triggerPx : o.limitPx) * o.sz);
@@ -27,7 +29,7 @@
     { key: 'type', label: 'Type', value: typeOf },
     { key: 'side', label: 'Side', value: (o) => o.side === 'B' ? 'Buy' : 'Sell' },
     { key: 'price', label: 'Price', value: (o) => atMarket(o) ? null : o.limitPx },
-    { key: 'size', label: 'Size', value: (o) => o.sz },
+    { key: 'size', label: 'Size', value: (o) => whole(o) ? 0 : o.origSz },
     { key: 'value', label: 'Value', value: valueOf },
     { key: 'margin', label: 'Margin', value: (o) => orderMargin(o).value, title: 'Estimated initial margin, not an exact per-order collateral allocation.' },
     { key: 'trigger', label: 'Trigger', value: (o) => o.isTrigger && !isTrailing(o) ? o.triggerPx : null },
@@ -40,11 +42,10 @@
   const canTrade = $derived(!!session.agent && session.holdsSigner);
   const priceOf = (o: OpenOrder) => (atMarket(o) ? 'Market' : px(o.coin, o.limitPx));
   const valueText = (o: OpenOrder, whole = false) => { const v = valueOf(o); return v === null ? 'Market' : whole ? `$${fmtNum(v, 0)}` : fmtUsd(v); };
-  // A position TP/SL closes the whole position: HL sends it with size 0.
-  const whole = (o: OpenOrder) => o.isTrigger && !o.sz;
   const dirOf = (o: OpenOrder) => noPosition(o.coin) ? (o.side === 'B' ? 'Buy' : 'Sell') : o.reduceOnly ? (o.side === 'A' ? 'Close Long' : 'Close Short') : o.side === 'B' ? 'Long' : 'Short';
   const cardType = (o: OpenOrder) => (isTrailing(o) ? 'Trailing Stop' : `${o.orderType}${o.tif && !o.isTrigger && o.tif !== 'Gtc' ? ` ${o.tif}` : ''}`);
-  const sizeText = (o: OpenOrder) => (whole(o) ? 'Whole position' : `${fmtSz(o.sz, dec(o.coin))}${o.sz !== o.origSz ? ` / ${fmtSz(o.origSz, dec(o.coin))}` : ''}`);
+  const sizeText = (o: OpenOrder) => (whole(o) ? 'Whole position' : `${o.sz !== o.origSz ? `${fmtSz(o.origSz - o.sz, dec(o.coin))} / ` : ''}${fmtSz(o.origSz, dec(o.coin))}`);
+  const sizeHint = (o: OpenOrder) => (whole(o) || o.sz === o.origSz ? sizeText(o) : `Filled / total. ${fmtSz(o.sz, dec(o.coin))} left.`);
   function exitOf(o: OpenOrder, name: string, at: number | undefined, sz: number | undefined) {
     const part = sz && sz < o.origSz * (1 - 1e-9) ? ` (${fmtSz(sz, dec(o.coin))})` : '';
     return at && `${name} ${px(o.coin, at)}${part}`;
@@ -171,7 +172,7 @@
           </div>
         {:else}
           <div class="cols" data-testid="order-summary">
-            <div class="field"><span class="label" class:on={orderSorter.key === 'size'}>Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'} title={sizeText(o)}>{whole(o) ? 'All' : sizeText(o)}</span></div>
+            <div class="field"><span class="label" class:on={orderSorter.key === 'size'}>Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'} title={sizeHint(o)}>{whole(o) ? 'All' : sizeText(o)}</span></div>
             {#if !isTrailing(o)}<div class="field"><span class="label" class:on={orderSorter.key === 'price'}>Price</span>{@render price(o)}</div>{/if}
             {#if trigger}<div class="field" class:wide={isTrailing(o)}><span class="label" class:on={orderSorter.key === 'trigger'}>Trigger</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
           </div>
@@ -195,7 +196,7 @@
           <td>{typeOf(o)}</td>
           <td class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{o.side === 'B' ? 'Buy' : 'Sell'}</td>
           <td class="num">{priceOf(o)}</td>
-          <td class="num">{sizeText(o)}</td>
+          <td class="num" title={sizeHint(o)}>{sizeText(o)}</td>
           <td class="num">{whole(o) ? '—' : valueText(o)}</td>
           <td class="num" title={margin.note} data-testid="order-margin">{marginText(margin)}</td>
           <td class="num"><span data-help-detail={waiting(o)}>{triggerOf(o)}</span></td>

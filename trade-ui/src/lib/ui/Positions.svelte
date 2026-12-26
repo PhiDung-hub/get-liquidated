@@ -20,7 +20,7 @@
   import { dailyFunding, FUNDING_DAY_MS } from '$lib/account/funding.svelte';
   import { isTrailing, openOrders } from '$lib/account/orders.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
-  import { listed, maintenance, meta } from '$lib/market/meta.svelte';
+  import { listed, notListed, maintenance, meta } from '$lib/market/meta.svelte';
   import { market } from '$lib/market/market.svelte';
   import { socket } from '$lib/transport/ws.svelte';
   import { fmtCompact, fmtNum, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, fundingAmount } from '$lib/util/format';
@@ -103,7 +103,7 @@
   }
   function adjust(e: MouseEvent, coin: string) {
     (e.currentTarget as HTMLElement).blur();
-    if (!listed(coin)) return toast.error(`${coin} is not in the market list yet`);
+    if (!listed(coin)) return toast.error(notListed(coin));
     ui.overlay = { kind: 'isoMargin', coin };
   }
 
@@ -116,7 +116,7 @@
   function act(e: MouseEvent, overlay: Modal & { coin: string }) {
     e.stopPropagation();
     (e.currentTarget as HTMLElement).blur();
-    if (!listed(overlay.coin)) return toast.error(`${overlay.coin} is not in the market list yet`);
+    if (!listed(overlay.coin)) return toast.error(notListed(overlay.coin));
     ui.overlay = overlay;
   }
 </script>

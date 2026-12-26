@@ -147,7 +147,7 @@
   let result = $state('');
   const mark = $derived.by(() => { try { return markOf(coin); } catch { return NaN; } });
   const authorized = $derived(!!session.agent && session.holdsSigner && session.master === owner);
-  const unauthorized = $derived(session.readOnlyReason ? `${session.readOnlyReason}.` : session.linked ? 'This phone needs a new link to confirm.' : 'Enable trading to confirm.');
+  const unauthorized = $derived(viewAddress() !== owner ? 'Position or account changed. Close and reopen to review it.' : session.readOnlyReason ? `${session.readOnlyReason}.` : session.linked ? 'This phone needs a new link to confirm.' : 'Enable trading to confirm.');
   /** One opened later is another position, also on the same side. */
   let ended = $state(false);
   $effect(() => { if (!p || held !== p) ended = true; });
@@ -269,7 +269,7 @@
   {#if previewed.changes.length}<div class="changes">
     {#each previewed.changes as change}<div title={change.order ? `Modify order ${change.order.oid}` : 'Add trigger market'}><span>{change.kind} · {change.order ? 'Modify' : 'Market'} {long ? 'sell' : 'buy'}{change.sz ? ` ${fmtSz(change.sz, d)}` : ''}</span><span>{fmtPx(change.px, d)}</span></div>{/each}
   </div>{/if}
-  {#if !authorized}<p class="dim">{unauthorized} Preview is available read-only.</p>{/if}
+  {#if !authorized && viewAddress() === owner}<p class="dim">{unauthorized} Preview is available read-only.</p>{/if}
   {#if !attempted && previewed.error}<p class="err" data-testid="position-tpsl-error">{previewed.error}</p>{/if}
   {#if result}<p role="status" data-testid="position-tpsl-result">{result}</p>{/if}
   <div class="actions">

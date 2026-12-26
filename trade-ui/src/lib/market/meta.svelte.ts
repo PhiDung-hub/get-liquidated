@@ -36,6 +36,8 @@ export const kindOf = (coin: string): CoinKind => (spotName(coin) ? 'spot' : coi
 // HL drops the whole socket on a subscription to an unknown dex, so a HIP-3 coin is only subscribed once its dex's meta has it; a spot pair waits for the spot list alike.
 export const unlisted = (coin: string) => kindOf(coin) !== 'perp' && !meta.byName.has(coin);
 export const listState = (k: CoinKind) => (k === 'perp' ? (meta.loaded ? 'on' : 'loading') : k === 'hip3' ? meta.hip3 : meta.spotState);
+/** Why a coin that is not `listed` cannot open: its list is still loading, or the app leaves it out, such as an outcome or a HIP-3 dex not paid in USDC. */
+export const notListed = (coin: string) => `${coin} is not ${listState(kindOf(coin)) === 'on' && !meta.byName.has(coin) ? 'traded here, use Hyperliquid' : 'in the market list yet'}`;
 export const isSpot = (coin: string) => meta.byName.get(coin)?.spot ?? spotName(coin);
 /** The pair as BASE/QUOTE on spot; the coin itself otherwise. */
 export const nameOf = (coin: string) => {

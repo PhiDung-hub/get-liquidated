@@ -1,11 +1,14 @@
 <script module lang="ts">
   import { chaseOwning } from '$lib/orders/chase.svelte';
   import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
+  import { listed, notListed } from '$lib/market/meta.svelte';
   import { closer, dialogKeys, ui } from '$lib/ui/state.svelte';
+  import { toast } from '$lib/ui/toast.svelte';
 
   /** A resting GTC or ALO limit that no running chase owns. */
   export const editable = (o: OpenOrder) => !o.isTrigger && !isTrailing(o) && (o.tif === 'Gtc' || o.tif === 'Alo') && !(o.cloid && chaseOwning(o.coin, o.side === 'B', o.cloid));
   export function editOrder(o: OpenOrder) {
+    if (!listed(o.coin)) return void toast.error(notListed(o.coin));
     ui.overlay = { kind: 'editOrder', oid: o.oid };
   }
 </script>
@@ -20,7 +23,6 @@
   import { minLabel, moveOrder, openSize, pastExit, quoteIn, spotGrowth, underMin } from '$lib/orders/execute';
   import { MIN_NOTIONAL, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
   import { fmtIn, fmtPx, fmtSz } from '$lib/util/format';
-  import { toast } from '$lib/ui/toast.svelte';
   import Coin from '../Coin.svelte';
   import Dialog from './Dialog.svelte';
   import Field from './Field.svelte';

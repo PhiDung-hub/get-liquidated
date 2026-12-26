@@ -1,6 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity';
 import { market, selectCoin } from '$lib/market/market.svelte';
-import { listed, meta } from '$lib/market/meta.svelte';
+import { listed, notListed, meta } from '$lib/market/meta.svelte';
 import { openSweep, type SweepKind } from '$lib/orders/sweep.svelte';
 import type { BottomTab } from './state.svelte';
 import { toast } from './toast.svelte';
@@ -11,7 +11,7 @@ export const cards = phone;
 
 /** A ticker tap: the chart and ticket follow, and a phone comes back to the top. */
 export function openMarket(coin: string) {
-  if (!listed(coin)) return toast.error(`${coin} is not in the market list yet`);
+  if (!listed(coin)) return toast.error(notListed(coin));
   selectCoin(coin);
   document.querySelector('[data-testid="phone"]')?.scrollTo({ top: 0 });
 }

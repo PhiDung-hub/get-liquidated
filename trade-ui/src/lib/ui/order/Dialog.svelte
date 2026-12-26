@@ -1,15 +1,14 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
-  import { pressedOn } from '../touch';
+  import { heldFocus, pressedOn } from '../touch';
 
   /** An order dialog's card: scrim, ✕, `children`, then Cancel and Confirm. `blocked` says why Confirm is refused; `locked` keeps the card open while its send is out. */
   let { id, sell, busy, locked = busy, blocked, close, confirm, children, ...rest }: {
     id: string; sell: boolean; busy: boolean; locked?: boolean; blocked: string; close: () => void; confirm: () => void; children: Snippet;
   } & HTMLAttributes<HTMLDivElement> = $props();
   const opened = performance.now();
-  // The second press of a double click that opened it would take the focus from the field to type in.
-  const hold = (e: MouseEvent) => performance.now() - opened < 350 && e.preventDefault();
+  const hold = (e: MouseEvent) => heldFocus(e, opened);
 </script>
 
 <div class="scrim" role="presentation" onmousedown={hold} onclick={(e) => pressedOn(e, opened) && close()}></div>

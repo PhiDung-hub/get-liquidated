@@ -7,8 +7,10 @@
   import { positionOf } from '$lib/account/inventory.svelte';
   import { setLeverage } from '$lib/orders/execute';
   import { closer } from '$lib/ui/state.svelte';
-  import { isTouch } from '$lib/ui/touch';
+  import { heldFocus, isTouch, pressedOn } from '$lib/ui/touch';
 
+  const opened = performance.now();
+  const hold = (e: MouseEvent) => heldFocus(e, opened);
   const props: { coin?: string } = $props();
   const coin = untrack(() => props.coin ?? market.coin);
   const a = asset(coin);
@@ -54,8 +56,8 @@
   }
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" tabindex="-1" data-sheet aria-label="Adjust Leverage" data-testid="leverage-modal" bind:this={modal} {@attach (el) => el.focus()}>
+<div class="scrim" role="presentation" onmousedown={hold} onclick={(e) => pressedOn(e, opened) && close()}></div>
+<div class="modal" role="dialog" tabindex="-1" onmousedown={hold} data-sheet aria-label="Adjust Leverage" data-testid="leverage-modal" bind:this={modal} {@attach (el) => el.focus()}>
   <button class="x" aria-label="Close" onclick={close}>✕</button>
   <h3>Adjust Leverage</h3>
   <p>Control the leverage used for {coin} positions. The maximum leverage is {a.maxLeverage}x.</p>

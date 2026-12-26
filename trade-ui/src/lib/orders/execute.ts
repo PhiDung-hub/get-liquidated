@@ -268,23 +268,27 @@ function partOf({ oid, cloid }: { oid?: number; cloid?: string }): Part[] {
 function watchBare(rows: Part[]) {
   let left = rows.filter((o) => o.tp || o.sl);
   const look = () => {
-    const filled = left.filter((o) => got(o) > 0);
-    left = left.filter((o) => !filled.includes(o));
-    tellBare(filled);
+    // One not told yet is looked at again: its row can show the fill before the position does.
+    const told = tellBare(left.filter((o) => got(o) > 0));
+    left = left.filter((o) => !told.includes(o));
   };
   look();
   if (left.length) setTimeout(fillEvents.on(look), 10_000);
 }
 
-/** Silent while another exit of the kind that went still covers the position. */
-function tellBare(rows: Part[]) {
+/** Silent while other exits of the kind that went still cover the position. */
+function tellBare(rows: Part[]): Part[] {
   const bare = rows.filter((o) => {
-    const [isBuy, szi] = [o.side === 'B', positionOf(o.coin)?.szi || leftBy(o.coin)];
-    const covered = openOrders.list.some((x) => x.coin === o.coin && x.reduceOnly && (x.side === 'B') !== isBuy && x.orderType.includes(o.sl ? 'Stop' : 'Take Profit'))
-      || unlisted().some((e) => e.coin === o.coin && e.trigger && e.reduceOnly && e.isBuy !== isBuy);
-    return (isBuy ? szi > 0 : szi < 0) && !covered;
+    const [isBuy, szi] = [o.side === 'B', sizeShown(o.coin)], held = Math.abs(szi);
+    const listed = openOrders.list.filter((x) => x.coin === o.coin && x.reduceOnly && (x.side === 'B') !== isBuy && x.orderType.includes(o.sl ? 'Stop' : 'Take Profit'));
+    // An entry's own exits count once it has filled whole.
+    const waits = (e: Entry) => ledger.entries.some((x) => x.group === e.group && !x.reduceOnly && x.state !== 'filled');
+    const sent = unlisted().filter((e) => e.coin === o.coin && e.reduceOnly && e.isBuy !== isBuy && e.exit === (o.sl ? 'sl' : 'tp') && !waits(e));
+    // A size of 0 is the whole position's.
+    const covered = [...listed, ...sent].reduce((t, x) => t + (x.sz || held), 0);
+    return (isBuy ? szi > 0 : szi < 0) && covered < held * (1 - 1e-9);
   });
-  if (!bare.length) return;
+  if (!bare.length) return bare;
   const what = bare.map((o) => `${fmtSz(got(o), meta.byName.get(o.coin)?.szDecimals)} ${nameOf(o.coin)}`).join(', ');
   const user = viewAddress()!;
   const tell = () => toast.sticky(`${what} had filled${onAccount(user)}. Hyperliquid cancelled its TP/SL with the rest of the order: check your TP/SL`, { label: 'Add TP/SL', run: () => {
@@ -293,6 +297,7 @@ function tellBare(rows: Part[]) {
     toast.error(`Switch to ${accountName(user)} first`);
   } });
   tell();
+  return bare;
 }
 
 const filledFirst = (n: number) => toast.error(`${n} order(s) filled before the cancel. Check Positions`, undefined, true);

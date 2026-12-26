@@ -394,10 +394,13 @@ export function startRecheck() {
     if (session.master && !session.agent && e.key === storeKey(session.master)) return adoptStored();
     if (e.key !== (session.linked ? linkedKey(net.current) : accountsKey)) return;
     const next = session.linked ? linkedAccounts() : load<SavedAccounts | null>(accountsKey, null);
-    if (!next) return;
-    accounts.list = parseList(next);
+    const list = next ? parseList(next) : [];
+    // A phone's Disconnect clears the key before the list; a wallet that takes over an account keeps its key.
+    const dropped = session.linked && !!session.master && !storedAgent(session.master) && !list.some((a) => a.address === session.master);
+    if (!next && !dropped) return;
+    accounts.list = list;
     // Only Disconnect saves no active account: a removal keeps its own tab's.
-    left = !!session.master && !session.linked && next.active === null && !accounts.list.length;
+    left = dropped || (!!session.master && !session.linked && (next as SavedAccounts).active === null && !list.length);
   };
   seen();
   addEventListener('storage', follow);

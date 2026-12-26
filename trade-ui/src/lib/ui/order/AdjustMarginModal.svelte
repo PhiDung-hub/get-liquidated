@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { heldFocus, isTouch, pressedOn } from '$lib/ui/touch';
   import { untrack } from 'svelte';
   import { inventory, positionOf } from '$lib/account/inventory.svelte';
   import { assetData } from '$lib/account/assetData.svelte';
@@ -12,6 +13,8 @@
   import { closer, enter } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
 
+  const opened = performance.now();
+  const hold = (e: MouseEvent) => heldFocus(e, opened);
   const STRICT = 'Strict isolated: margin cannot be removed, it is released as the position closes.';
   const props: { coin: string } = $props();
   const coin = untrack(() => props.coin);
@@ -97,8 +100,8 @@
   }
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" tabindex="-1" data-sheet aria-label="Adjust Margin" data-testid="margin-adjust-modal" {@attach (el) => el.focus()}>
+<div class="scrim" role="presentation" onmousedown={hold} onclick={(e) => pressedOn(e, opened) && close()}></div>
+<div class="modal" role="dialog" tabindex="-1" onmousedown={hold} data-sheet aria-label="Adjust Margin" data-testid="margin-adjust-modal" {@attach (el: HTMLElement) => (isTouch() ? el : (el.querySelector('input') ?? el)).focus()}>
   <button class="x" aria-label="Close" onclick={close}>✕</button>
   <h3 title="Decrease the chance of liquidation by adding margin, or remove excess margin to use elsewhere.">Adjust Margin <span class="dim"><Coin {coin} quote={dexOf(coin) ? quoteOf(coin) : 'USD'} /></span></h3>
   <div class="tabs">

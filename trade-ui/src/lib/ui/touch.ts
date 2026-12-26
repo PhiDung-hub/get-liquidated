@@ -124,6 +124,9 @@ export function pressedOn(e: MouseEvent, since = 0) {
   return !e.detail || !e.isTrusted || !press || pointerType === '' || (press.at >= since && !press.beside && !press.second && press.path.includes(e.currentTarget!));
 }
 
+/** For a dialog's mousedown: the second press of a double click that opened it would take the focus from the field to type in. */
+export const heldFocus = (e: MouseEvent, opened: number) => performance.now() - opened < 350 && e.preventDefault();
+
 /** The second tap of a double tap that began on anything but `own` buttons, such as the market list or a sheet that then closed. */
 export function strayTap(e: MouseEvent, own: string) {
   const press = presses.find((p) => p.id !== 1 && p.id === (e as PointerEvent).pointerId) ?? presses[0];

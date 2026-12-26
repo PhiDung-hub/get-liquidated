@@ -217,6 +217,15 @@ function validCompare(raw: Record<string, unknown>, warn: string[]): Record<stri
 }
 
 const stored = load<any>(KEY, undefined);
+// Each tab reopens on its own order type and size unit, whichever tab saved last.
+const PANEL_KEY = 'trade-ui:tab-panel';
+try {
+  const own = JSON.parse(sessionStorage.getItem(PANEL_KEY) ?? 'null');
+  if (stored && own) stored.panel = own;
+} catch { /* no session storage */ }
+function keepPanel(panel: Settings['panel']) {
+  try { sessionStorage.setItem(PANEL_KEY, JSON.stringify(panel)); } catch { /* it opens on the last saved one */ }
+}
 const initial = merge(DEFAULTS, upgrade(stored), '', []) as Settings;
 // An unknown stored order type opens on Limit, not the Market default, so one click can't send a market order.
 if (stored?.panel?.kind !== undefined && initial.panel.kind !== stored.panel.kind) initial.panel.kind = 'limit';
@@ -224,6 +233,7 @@ if (stored?.panel?.kind !== undefined && initial.panel.kind !== stored.panel.kin
 if (initial.display.layout.book === 320 && initial.display.layout.panel === 340) Object.assign(initial.display.layout, { book: 0, panel: 0 });
 // The phone tabs replaced the collapsible phone chart; a chart left open becomes the Market tab.
 if (stored?.display?.phoneTab === undefined && stored?.display?.mobileChart === true) initial.display.phoneTab = 'market';
+keepPanel(initial.panel);
 export const settings = $state<Settings>(initial);
 /** MFE & MAE belong to the position, so they show only with Positions & orders. */
 export const extremesOn = () => settings.chart.indicators.extremes.on && settings.chart.indicators.positions.on;
@@ -285,17 +295,17 @@ export function useSizes(master: string | null) {
 }
 export const forgetSizes = (master: string) => saveEntry(master.toLowerCase(), null);
 
-/** Another tab saved: take its settings and this account's sizes when that tab changed them, so this tab neither trades on stale sizes nor writes them back. An entry another tab removed keeps this tab's sizes, and its next save writes them back. The timeframe and zen view stay this tab's own. */
+/** Another tab saved: take its settings and this account's sizes when that tab changed them, so this tab neither trades on stale sizes nor writes them back. An entry another tab removed keeps this tab's sizes, and its next save writes them back. The timeframe, zen view, order type and size unit stay this tab's own. */
 globalThis.addEventListener?.('storage', (e) => {
   if (!e.newValue || (e.key !== KEY && e.key !== SIZES_KEY)) return;
   const live = sizesOf(settings), kept = sizesOf(saved);
   if (e.key === KEY) {
-    const { interval, scaleMode } = settings.chart, { zen, zenOpen } = settings.display;
+    const { panel } = settings, { interval, scaleMode } = settings.chart, { zen, zenOpen } = settings.display;
     const next = merge(DEFAULTS, upgrade(load(KEY, undefined)), '', []) as Settings;
     // Written in place: a new chart object, or an interval that changes and changes back, rebuilds this tab's chart.
     const chart = Object.assign(settings.chart, { ...next.chart, interval, scaleMode });
     const display = Object.assign(settings.display, { ...next.display, zen, zenOpen });
-    Object.assign(settings, { ...next, chart, display });
+    Object.assign(settings, { ...next, chart, display, panel });
     globalSizes = sizesOf(settings);
   }
   const entry = owner && e.key === SIZES_KEY && accounts()[owner];
@@ -314,6 +324,7 @@ export function persist(): string[] {
   if (owner) saveEntry(owner, sizesOf(saved));
   else globalSizes = sizesOf(saved);
   save(KEY, { ...saved, ...globalSizes });
+  keepPanel(saved.panel);
   return bad;
 }
 export const exportJson = () =>

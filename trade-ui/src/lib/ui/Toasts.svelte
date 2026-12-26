@@ -8,7 +8,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ADL, entrySizeOf, fillEvents, liveFills, netPnl, shownPx, type Fill } from '$lib/account/fills.svelte';
-  import { fillProgress, lostOrders } from '$lib/account/orders.svelte';
+  import { fillProgress, lostOrders, openOrders } from '$lib/account/orders.svelte';
   import { isSpot, meta, nameOf } from '$lib/market/meta.svelte';
   import { entryOf, ledger, notFound, unsettled } from '$lib/exchange/ledger.svelte';
   import { onAccount, session } from '$lib/session/session.svelte';
@@ -69,8 +69,9 @@
       const decimals = meta.byName.get(fill.coin)?.szDecimals;
       const progress = fillProgress(fill);
       const status = progress?.partial ? 'Partially filled' : 'Filled';
+      const waits = progress?.partial && progress.working && openOrders.list.some((o) => o.oid === fill.oid && (o.tp || o.sl)) ? '. Its TP/SL start once it fills whole' : '';
       const remaining = progress?.partial ? ` · ${fmtSz(progress.remaining, decimals)} ${progress.working ? 'remaining' : 'unfilled'}` : '';
-      toast.info(`${status} ${side} ${fmtSz(sz, decimals)} ${nameOf(fill.coin)} @ ${fmtPx(value / sz, decimals, isSpot(fill.coin))}${remaining}`, side);
+      toast.info(`${status} ${side} ${fmtSz(sz, decimals)} ${nameOf(fill.coin)} @ ${fmtPx(value / sz, decimals, isSpot(fill.coin))}${remaining}${waits}`, side);
     }
   }));
 </script>

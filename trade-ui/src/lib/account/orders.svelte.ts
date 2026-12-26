@@ -9,8 +9,8 @@ import { dexOf } from '$lib/market/meta.svelte';
 export interface OpenOrder {
   coin: string; side: 'B' | 'A'; limitPx: number; sz: number; origSz: number; origSzKnown?: boolean; oid: number; cloid?: string; timestamp: number;
   reduceOnly: boolean; isTrigger: boolean; triggerPx: number; orderType: string; tif: string | null; triggerCondition: string;
-  /** Trigger prices of the TP and SL a resting entry carries until it fills. */
-  tp?: number; sl?: number;
+  /** Trigger prices of the TP and SL a resting entry carries until it fills, and their sizes. */
+  tp?: number; sl?: number; tpSz?: number; slSz?: number;
 }
 /** `at` is when the feed last pushed. */
 export const openOrders = new (class {
@@ -51,15 +51,15 @@ export function fillProgress(f: Fill) {
 }
 
 /** Never throws: an odd child must not drop the feed. */
-function childPx(o: any, type: 'Take Profit' | 'Stop') {
-  const px = Array.isArray(o.children) ? Number(o.children.find((c: any) => String(c?.orderType).startsWith(type))?.triggerPx) : NaN;
-  return px > 0 && px < Infinity ? px : undefined;
+function child(o: any, type: 'Take Profit' | 'Stop', field: 'triggerPx' | 'sz') {
+  const n = Array.isArray(o.children) ? Number(o.children.find((c: any) => String(c?.orderType).startsWith(type))?.[field]) : NaN;
+  return n > 0 && n < Infinity ? n : undefined;
 }
 const order = (o: any): OpenOrder => ({
   coin: str(o.coin, 'coin'), side: o.side === 'B' ? 'B' : 'A', limitPx: num(o.limitPx, 'limitPx'), sz: num(o.sz, 'sz'),
   origSz: num(o.origSz ?? o.sz, 'origSz'), origSzKnown: o.origSz != null, oid: num(o.oid, 'oid'), cloid: o.cloid ?? undefined, timestamp: num(o.timestamp, 'timestamp'),
   reduceOnly: !!o.reduceOnly, isTrigger: !!o.isTrigger, triggerPx: Number(o.triggerPx ?? 0), orderType: o.orderType ?? 'Limit', tif: o.tif ?? null,
-  triggerCondition: o.triggerCondition ?? '', tp: childPx(o, 'Take Profit'), sl: childPx(o, 'Stop')
+  triggerCondition: o.triggerCondition ?? '', tp: child(o, 'Take Profit', 'triggerPx'), sl: child(o, 'Stop', 'triggerPx'), tpSz: child(o, 'Take Profit', 'sz'), slSz: child(o, 'Stop', 'sz')
 });
 /** By type, never isTrigger: what a live row carries there is unknown. Not an SL: its trigger moves, and it can neither be moved nor edited. */
 export const isTrailing = (o: { oid: number; orderType?: string }) => o.orderType === 'Trailing Stop Market';

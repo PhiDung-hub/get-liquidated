@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { heldFocus, pressedOn } from '$lib/ui/touch';
   import { market } from '$lib/market/market.svelte';
   import { asset, dexOf, isolatedOnly, quoteOf } from '$lib/market/meta.svelte';
   import Coin from '../Coin.svelte';
@@ -7,6 +8,8 @@
   import { setLeverage } from '$lib/orders/execute';
   import { closer } from '$lib/ui/state.svelte';
 
+  const opened = performance.now();
+  const hold = (e: MouseEvent) => heldFocus(e, opened);
   const MODES = [
     {
       cross: true, id: 'margin-cross', label: 'Cross',
@@ -54,8 +57,8 @@
   }
 </script>
 
-<div class="scrim" role="presentation" onclick={close}></div>
-<div class="modal" role="dialog" tabindex="-1" data-sheet aria-label="Margin Mode" data-testid="margin-modal" {@attach (el) => el.focus()}>
+<div class="scrim" role="presentation" onmousedown={hold} onclick={(e) => pressedOn(e, opened) && close()}></div>
+<div class="modal" role="dialog" tabindex="-1" onmousedown={hold} data-sheet aria-label="Margin Mode" data-testid="margin-modal" {@attach (el) => el.focus()}>
   <button class="x" aria-label="Close" onclick={close}>✕</button>
   <h3><Coin {coin} quote={dexOf(coin) ? quoteOf(coin) : 'USD'} /> Margin Mode</h3>
   {#each MODES as m (m.id)}

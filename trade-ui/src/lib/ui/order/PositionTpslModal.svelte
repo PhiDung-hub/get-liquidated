@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isTouch, pressedOn } from '$lib/ui/touch';
+  import { heldFocus, isTouch, pressedOn } from '$lib/ui/touch';
   import { untrack } from 'svelte';
   import { positionOf } from '$lib/account/inventory.svelte';
   import { feeFor } from '$lib/account/fees.svelte';
@@ -39,6 +39,7 @@
   let tp = $state(untrack(() => start(props.tp, 0)));
   let sl = $state(untrack(() => start(props.sl, 1)));
   const opened = performance.now();
+  const hold = (e: MouseEvent) => heldFocus(e, opened);
   type Unit = 'price' | 'percent' | 'amount';
   let units = $state<{ TP: Unit; SL: Unit }>({ TP: 'price', SL: 'price' });
   const inputModes = [{ value: 'price', label: 'Price' }, { value: 'percent', label: 'ROE %' }, { value: 'amount', label: 'PnL' }];
@@ -206,8 +207,8 @@
   });
 </script>
 
-<div class="scrim" role="presentation" onclick={(e) => pressedOn(e, opened) && close()}></div>
-<div class="modal" role="dialog" data-sheet aria-modal="true" aria-label="Position TP/SL" data-testid="position-tpsl-modal">
+<div class="scrim" role="presentation" onmousedown={hold} onclick={(e) => pressedOn(e, opened) && close()}></div>
+<div class="modal" role="dialog" tabindex="-1" onmousedown={hold} data-sheet aria-modal="true" aria-label="Position TP/SL" data-testid="position-tpsl-modal">
   <header><h3>Take Profit / Stop Loss</h3><span class="how" data-help data-testid="position-tpsl-how" title={`Exits are reduce-only trigger market orders. With Size blank a new exit covers the whole position and follows it as it changes; a size places it for that much only, or resizes exits that have their own size. Changing one price with a size leaves the other exit as it is. Existing exits keep their order type. A blank price leaves an exit unchanged; remove exits in Open orders.\n\nPositive values mean profit for TP and loss for SL; negative values reverse that direction. ROE uses entry margin at ${leverage}× leverage. PnL targets are before fees; the preview subtracts closing fees. Funding and slippage are excluded.`}>How it works</span><button class="x" aria-label="Close TP/SL" disabled={busy} onclick={close}>✕</button></header>
   <div class="position"><Coin {coin} /><span class:buy={long} class:sell={!long}>{long ? 'Long' : 'Short'} {Math.abs(size)}</span></div>
   {#if plain}<p class="warn" data-testid="position-tpsl-plain">{plain}</p>{/if}

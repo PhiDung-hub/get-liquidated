@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { FUNDING_DAY_MS, FUNDING_LIMIT, funding, type Funding } from '$lib/account/funding.svelte';
+  import { FUNDING_DAY_MS, FUNDING_LIMIT, funding, fundingPx, type Funding } from '$lib/account/funding.svelte';
   import { cards, Folds, inFilter, Sorter, szDecimals as dec } from './tables.svelte';
   const folds = new Folds<string>();
   const sorter = new Sorter<Funding>([
@@ -12,7 +12,7 @@
 </script>
 
 <script lang="ts">
-  import { fmtCompact, fmtNum, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fmtWhen, fundingAmount } from '$lib/util/format';
+  import { fmtCompact, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fmtWhen, fundingAmount } from '$lib/util/format';
   import CardSort from './CardSort.svelte';
   import SortHead from './SortHead.svelte';
   import Coin from './Coin.svelte';
@@ -66,6 +66,12 @@
             <div class="field"><span class="label" class:on={sorter.key === 'size'}>Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{open ? fmtSz(f.szi, dec(f.coin)) : size}</span></div>
             <div class="field"><span class="label" class:on={sorter.key === 'rate'}>Rate</span><span class="value num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</span></div>
             <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim" title="{fmtTime(f.time)} UTC">{open ? fmtTime(f.time) : fmtWhen(f.time)}</span></div>
+            {#if open}
+              {@const at = fundingPx(f)}
+              {@const value = at ? at.px * Math.abs(f.szi) : NaN}
+              <div class="field"><span class="label">Value</span><span class="value num" data-testid="funding-value">{at?.rough ? '≈ ' : ''}{value >= 1000 ? `$${fmtNum(value, 0)}` : fmtUsd(value)}</span></div>
+              <div class="field"><abbr class="label" title="The oracle price this payment was charged at">Price</abbr><span class="value num" data-testid="funding-price">{at?.rough ? '≈ ' : ''}{at ? fmtPx(at.px, dec(f.coin)) : '—'}</span></div>
+            {/if}
           </div>
         </div>
       {/each}
@@ -101,6 +107,6 @@
   .net { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
   .chevron { min-width: 24px; min-height: 24px; padding: 0; background: none; color: var(--dim); }
   .more { align-self: center; padding: 4px 10px; background: none; color: var(--dim); }
-  .cols { padding-bottom: 2px; }
-  .cols .field:last-child { align-items: flex-end; text-align: right; }
+  .cards.funding .cols { row-gap: 4px; padding-bottom: 2px; }
+  .cols .field:nth-child(3) { align-items: flex-end; text-align: right; white-space: nowrap; }
 </style>

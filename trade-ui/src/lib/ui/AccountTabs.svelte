@@ -158,8 +158,7 @@
   :where(.body) :global(.cards) { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; }
   .body :global(.cards .card) { gap: 4px; padding: 6px 10px; }
   .body :global(.trading-rows) { gap: 8px; padding: 6px 8px; }
-  .body :global(.trading-rows > .card) { background: var(--surface); border: 0; border-radius: var(--radius); }
-  .body :global(.trading-rows > .card.open) { background: color-mix(in srgb, var(--surface) 55%, var(--panel)); }
+  .body :global(.trading-rows > .card) { background: color-mix(in srgb, var(--surface) 55%, var(--panel)); border: 0; border-radius: var(--radius); }
   :where(.body) :global(:where(.cards) .head) { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   :where(.body) :global(:where(.cards) .head b) { font-weight: 600; }
   :where(.body) :global(:where(.cards) .head > .num) { flex: none; white-space: nowrap; }

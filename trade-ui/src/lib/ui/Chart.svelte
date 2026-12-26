@@ -20,13 +20,15 @@
   import { extremesOn, settings, persist } from '$lib/settings/settings.svelte';
   import { fmtCompact, fmtIn, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
   import { toast } from './toast.svelte';
-  import { phone as narrow, pressedOn } from './touch';
+  import { isTouch, phone as narrow, pressedOn } from './touch';
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
   import { modal, openSettings, ui } from './state.svelte';
   import { chartFont } from './display.svelte';
   import Menu, { menuOpen } from './order/Menu.svelte';
   import { cancelLine, closeLine, lineLabels, measured, positionLines, signed, toggleGroup } from './chart/positionLines.svelte';
   import { bindingsFor, keyLabel, type ActionId } from '$lib/hotkeys/keymap';
+  import { armed, setArmed } from '$lib/hotkeys/armed.svelte';
+  import { session } from '$lib/session/session.svelte';
   import ZenToggle from './ZenToggle.svelte';
   import { chartTools, escapeChart, pickSelected } from './chart/tools.svelte';
   import { clearMeasure, measure } from './chart/measure.svelte';
@@ -309,10 +311,11 @@
   });
   const loadCoach = () => import('./ai/ChartCoach.svelte').then((m) => m.default).catch(() => { coach.open = false; toast.error('Chart coach could not load. Reload the page and try again.'); return null; });
   const showZen = $derived(!narrow.current && fullscreen);
+  const showArm = $derived(showZen && !!session.master && !isTouch());
   // The top bar's three widths, by the plot's own width (a desktop chart column can be narrow too) less the view controls.
   const compact = $derived(chartWidth > 0 && chartWidth < 560);
   const inlineRanges = $derived(chartWidth >= Math.max(672, 48 * settings.display.fs));
-  const room = $derived(chartWidth - (narrow.current || showZen ? 6 * settings.display.fs : 0) - (narrow.current ? 0 : 32) - (fullscreen ? 64 : 0) - (copilotButtonWidth ?? 0));
+  const room = $derived(chartWidth - (narrow.current || showZen ? 6 * settings.display.fs : 0) - (showArm ? 6.5 * settings.display.fs : 0) - (narrow.current ? 0 : 32) - (fullscreen ? 64 : 0) - (copilotButtonWidth ?? 0));
   const shortCompare = $derived(compact && room < 17.5 * settings.display.fs);
   const blocked = $derived(askBlocked());
   const toggleTool = (t: Parameters<typeof armTool>[0]) => (drawings.tool === t ? escapeChart() : armTool(t));
@@ -1370,6 +1373,7 @@
       {#if !narrow.current}<button data-testid="chart-funding-toggle" class:on={fundingOn} aria-label="Funding history" aria-pressed={fundingOn} disabled={spot} title={spot ? 'Funding is available on perpetual markets only' : 'Show hourly funding history and live rates'} onclick={(e) => (e.currentTarget.blur(), toggleFunding())}>{compact ? 'FR' : 'Funding'}</button>{/if}
       {#if !noAi()}<button class="copilot-launch" bind:offsetWidth={copilotButtonWidth} data-testid="chart-copilot" title="AI co-pilot: your own Claude Code, Codex or other MCP client coaches you on this chart" aria-expanded={ui.panelTab === 'ai'} onclick={(e) => { if (e.detail) e.currentTarget.blur(); ui.panelTab = ui.panelTab === 'ai' ? 'trade' : 'ai'; }}>Co-pilot{#if agent.suggestions.length}<span>{agent.suggestions.length}</span>{/if}{#if ui.panelTab === 'ai'}<span aria-hidden="true">✕</span>{/if}</button>{/if}
     </span>
+    {#if showArm}<button class="arm" class:armed={armed.on} data-testid="chart-arm" title="Arm / disarm the execution keys" onclick={(e) => (e.currentTarget.blur(), setArmed(!armed.on))}>{armed.on ? 'ARMED' : 'disarmed'}</button>{/if}
     {#if showZen}<ZenToggle />{/if}
     <button class="chart-full" class:on={fullscreen} data-testid="chart-fullscreen" aria-label={fullscreenLabel} aria-pressed={fullscreen} title={fullscreenLabel} onclick={toggleFullscreen}>{@render icon(fullscreen ? 'M2 6h4V2m6 0v4h4M2 12h4v4m6 0v-4h4' : 'M2 7V2h5m4 0h5v5M2 11v5h5m4 0h5v-5')}</button>
   </div>
@@ -1699,6 +1703,8 @@
   .tag.still { z-index: 2; }
   .tag.quiet { z-index: 2; pointer-events: none; opacity: 0.7; }
   .tag.quiet > .clip { align-self: center; }
+  /* Not a flex box, which would swallow the space before the amount. */
+  .tag.quiet > span { display: block; align-self: center; }
   .tag.quiet > * + * { padding-left: 0; }
   .tag.over:not(.under) { z-index: 5; opacity: 1; }
   .tag > .x { flex: none; border-left: 0; }
@@ -1736,23 +1742,25 @@
   /* Very long numbers can still make the table wider than the phone: the totals stay in view while it scrolls sideways. */
   .sheet-rows .group-totals { left: 0; justify-self: start; box-sizing: border-box; width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)); }
   .row .pnl { white-space: nowrap; }
-  .row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; color: color-mix(in srgb, var(--text) 70%, transparent); }
-  .row .n { color: color-mix(in srgb, var(--dim) 70%, transparent); }
+  /* Dimmed next to the header, which would leave too little contrast on Paper. */
+  :global(:root[data-theme='paper']) { --child: 100%; }
+  .row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; color: color-mix(in srgb, var(--text) var(--child, 70%), transparent); }
+  .row .n { color: var(--dim); }
   .row > .x { position: sticky; right: 0; background: var(--panel); z-index: 1; }
   .group-heading > span:last-child { right: 0; z-index: 2; }
-  .row .price { color: color-mix(in srgb, var(--ink) 70%, transparent); font-weight: 500; }
-  .row .detail { flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; text-align: right; white-space: normal; overflow-wrap: normal; color: color-mix(in srgb, var(--dim) 70%, transparent); }
+  .row .price { color: color-mix(in srgb, var(--ink) var(--child, 70%), transparent); font-weight: 500; }
+  .row .detail { flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; text-align: right; white-space: normal; overflow-wrap: normal; color: color-mix(in srgb, var(--dim) var(--child, 70%), transparent); }
   .row .detail b { font-weight: 500; }
   .effect-separator { display: none; }
   .row.opening > * { background: color-mix(in srgb, var(--side) 8%, var(--panel)); }
   .row.through > * { background: color-mix(in srgb, var(--side) 16%, var(--panel)); }
   .row:focus-visible { outline: 0; }
-  .row.opening .detail { color: color-mix(in srgb, var(--ink) 70%, transparent); font-weight: 500; }
+  .row.opening .detail { color: color-mix(in srgb, var(--ink) var(--child, 70%), transparent); font-weight: 500; }
   .row .cumulative { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 1px; min-width: 90px; }
   .cumulative b { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 0.3em; font-weight: 500; white-space: normal; }
   .cumulative b span { white-space: nowrap; }
-  .cumulative b.buy { color: color-mix(in srgb, var(--buy-text) 70%, transparent); }
-  .cumulative b.sell { color: color-mix(in srgb, var(--sell-text) 70%, transparent); }
+  .cumulative b.buy { color: color-mix(in srgb, var(--buy-text) var(--child, 70%), transparent); }
+  .cumulative b.sell { color: color-mix(in srgb, var(--sell-text) var(--child, 70%), transparent); }
   .row > span { display: flex; align-items: center; justify-content: flex-end; padding: 0 0.45em; }
   .row > span + span { border-left: 1px solid var(--line); }
   .row > * { border-top: 1px solid color-mix(in srgb, var(--side) 12%, transparent); }
@@ -1763,6 +1771,8 @@
   .x:disabled { opacity: 0.4; cursor: default; }
   .x:enabled:hover { color: var(--side); background: color-mix(in srgb, var(--side) 25%, transparent); }
   .chart-full { display: grid; place-items: center; min-width: 32px; min-height: 32px; }
+  .intervals .arm { min-width: 6.5em; font-family: var(--mono); font-size: max(8px, calc(var(--fs) * 0.917)); text-align: center; }
+  .intervals .armed { background: var(--warn); color: var(--bg); font-weight: 700; }
   .intervals .chart-full:hover { background: var(--surface); color: var(--bright); }
   .intervals > * { flex-shrink: 0; }
   @media (pointer: coarse) {

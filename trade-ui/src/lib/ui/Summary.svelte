@@ -395,7 +395,7 @@
 {/if}
 
 <style>
-  .summary { --side: 12px; --graph: clamp(170px, 40dvh, 340px); container-type: inline-size; display: grid; align-content: start; grid-template: 'nav' 'now' 'chart' 'figures' / minmax(0, 1fr); }
+  .summary { --side: 12px; container-type: inline-size; display: grid; grid-template: 'nav' auto 'now' auto 'chart' 1fr 'figures' auto / minmax(0, 1fr); }
   p { margin: 0; padding: 16px 12px; }
   p button { padding-inline: 4px; background: none; color: var(--accent); font-weight: 600; }
   nav { grid-area: nav; display: flex; border-bottom: 1px solid var(--line); }
@@ -415,8 +415,8 @@
   .old { color: var(--warn-text); }
   abbr { text-decoration: underline dashed var(--faint) 1px; text-underline-offset: 3px; }
   dt abbr { color: var(--dim); }
-  figure { grid-area: chart; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto; margin: 0; color: var(--dim); font-size: max(10px, .857em); }
-  .graph { position: relative; isolation: isolate; height: var(--graph); cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  figure { grid-area: chart; display: grid; grid-template: minmax(170px, 1fr) auto / minmax(0, 1fr) auto; margin: 0; color: var(--dim); font-size: max(10px, .857em); }
+  .graph { position: relative; isolation: isolate; cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
   .graph:focus-visible { outline-offset: -2px; }
   /* Under the focus ring of .graph, which the rect would dim. */
   svg { position: absolute; z-index: -1; width: 100%; height: 100%; overflow: visible; }
@@ -437,9 +437,7 @@
   dd { margin: 0; color: var(--bright); font-weight: 500; }
   @container (max-width: 24em) { .dates span:nth-child(2) { display: none; } }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
-    .summary { --side: 8px; grid-template-rows: auto auto 1fr; }
-    figure { grid-template-rows: minmax(170px, 1fr) auto; }
-    .graph { height: auto; }
+    .summary { --side: 8px; }
     p { padding: 8px; }
     nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
     dl { display: block; padding: 0; border-top-width: .5px; }

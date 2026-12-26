@@ -10,6 +10,7 @@
   import { toast } from './toast.svelte';
   import { strayTap } from './touch';
   import Coin from './Coin.svelte';
+  import CardSort from './CardSort.svelte';
   import SortHead from './SortHead.svelte';
   import { cards, Folds, inFilter, openMarket, Sorter, sweepOf, szDecimals as dec } from './tables.svelte';
   import { editable, editOrder } from './order/EditOrderModal.svelte';
@@ -52,7 +53,7 @@
   const waiting = (o: OpenOrder) => (!o.isTrigger && o.sz < o.origSz && exitsOf(o) ? 'Hyperliquid places these once the order has filled whole. Until then they do not cover the filled part.' : undefined);
   const triggerOf = (o: OpenOrder) => (isTrailing(o) ? o.triggerCondition || '—' : o.isTrigger ? px(o.coin, o.triggerPx) : exitsOf(o) || '—');
   const marginText = (margin: OrderMargin) => margin.value !== null ? fmtIn(margin.value, margin.quote) : margin.kind === 'spot' ? 'N/A' : margin.kind === 'conditional' ? 'Not reserved' : '—';
-  const matches = (o: { coin: string; isBuy?: boolean; side?: string }) => inFilter(o.coin, o.isBuy ?? (o.side === undefined ? undefined : o.side === 'B'));
+  const matches = (o: { coin: string; isBuy?: boolean; side?: string }) => inFilter('orders', o.coin, o.isBuy ?? (o.side === undefined ? undefined : o.side === 'B'));
   // A modify rests the order under a new oid and keeps its cloid.
   const foldKey = (o: OpenOrder) => o.cloid ?? o.oid;
   // An order cancelled here keeps its row, faded, until 2 s after the last Cancel, so a run of presses meets the rows it is aimed at.
@@ -145,6 +146,7 @@
 {#if !list.length}
   <p class="dim" data-testid="account-empty">{viewAddress() && !openOrders.loaded ? 'Loading orders…' : openOrders.list.length ? 'No open orders match the filter.' : 'No open orders.'}</p>
 {:else if cards.current}
+  <CardSort sorter={orderSorter} name="orders" keys={['coin', 'size', 'price', 'trigger', 'value', 'time']} />
   <div class="cards trading-rows">
     {#each list as o (o.oid)}
       {@const open = folds.has(foldKey(o))}

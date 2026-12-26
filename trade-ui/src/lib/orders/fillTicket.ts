@@ -3,6 +3,8 @@ import { selectCoin } from '$lib/market/market.svelte';
 import { kindOf, listed, listState, meta } from '$lib/market/meta.svelte';
 import { persist, settings } from '$lib/settings/settings.svelte';
 import { cutPx, roundSz } from '$lib/signing/wire';
+import { chartCmd } from '$lib/ui/Chart.svelte';
+import { ui } from '$lib/ui/state.svelte';
 import { inZen } from '$lib/ui/zen';
 import { autoPx, ticket } from './ticket.svelte';
 
@@ -34,5 +36,6 @@ export async function fillTicket(s: Terms) {
   settings.panel.sizeUnit = s.unit;
   settings.display.minimized.trade = false;
   if (inZen()) settings.display.zenOpen.order = true;
+  if (ui.chartFull) chartCmd('fullscreen');
   persist();
 }

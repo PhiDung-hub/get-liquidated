@@ -11,18 +11,20 @@
   import { chases } from '$lib/orders/chase.svelte';
   import { liveOrders } from '$lib/orders/sweep.svelte';
   import Positions from './Positions.svelte';
-  import CardSort from './CardSort.svelte';
-  import OpenOrders, { orderSorter } from './OpenOrders.svelte';
+  import OpenOrders from './OpenOrders.svelte';
   import Fills from './Fills.svelte';
   import Funding from './Funding.svelte';
   import Balances from './Balances.svelte';
   import Menu from './order/Menu.svelte';
   import { ui, type BottomTab } from './state.svelte';
-  import { accountView, cardFold, cards, sweepOf, type AccountSide } from './tables.svelte';
+  import { toast } from './toast.svelte';
+  import { pressedRow } from './touch';
+  import { accountViews, cardFold, cards, sweepOf, type AccountSide } from './tables.svelte';
 
   // A spot pair has no position: its first tab is the spot balances, and a perp brings Positions back.
   const spot = $derived(isSpot(market.coin));
   const shown = $derived<BottomTab>(spot && ui.bottomTab === 'positions' ? 'balances' : !spot && ui.bottomTab === 'balances' ? 'positions' : ui.bottomTab);
+  const view = $derived(accountViews[shown]);
   const counts = $derived<Record<BottomTab, number | null>>({
     positions: inventory.positions.filter((p) => p.szi !== 0).length,
     balances: inventory.balances.filter((b) => b.total !== 0).length,
@@ -43,9 +45,20 @@
     : shown === 'funding' ? funding.list.map((f) => f.coin) : []
   )].sort((a, b) => nameOf(a).localeCompare(nameOf(b))));
   $effect(() => {
-    if (shown === 'balances' || !accountView.coin || accountView.coin === 'active') return;
-    if (!coins.includes(accountView.coin)) accountView.coin = '';
+    if (shown === 'balances' || !view.coin || view.coin === 'active') return;
+    if (!coins.includes(view.coin)) view.coin = '';
   });
+  /** A finger lifts on whatever row is under it by then, which an update may have moved there. */
+  function aimed(body: HTMLElement) {
+    const click = (e: MouseEvent) => {
+      const target = e.target as Element, row = target.closest<HTMLElement>('.card, tr');
+      if (!row || pressedRow(e, row)) return;
+      e.stopPropagation();
+      if (target.closest('button')) toast.info(`${shown[0].toUpperCase()}${shown.slice(1)} just moved: check the row, then press again`);
+    };
+    body.addEventListener('click', click, true);
+    return () => body.removeEventListener('click', click, true);
+  }
   const coinOptions = $derived([
     { value: '', label: 'All coins', testid: 'account-coin-all' },
     { value: 'active', label: 'Active', testid: 'account-filter-active' },
@@ -65,12 +78,11 @@
     {#if viewAddress() && shown !== 'balances' && !settings.display.minimized.positions}
       <div class="tools">
         <div class="filter" role="group" aria-label="Filter">
-          <span class="coin-filter" class:on={!!accountView.coin}><Menu value={accountView.coin} options={coinOptions} onpick={(coin) => accountView.coin = coin} testid="account-coin-filter" ariaLabel="Filter by coin" dropdown /></span>
+          <span class="coin-filter" class:on={!!view.coin}><Menu value={view.coin} options={coinOptions} onpick={(coin) => view.coin = coin} testid="account-coin-filter" ariaLabel="Filter by coin" dropdown /></span>
           {#each SIDES as [id, label] (id)}
-            <button class="ui-tab" class:on={accountView.side === id} aria-label={id === 'all' ? 'All sides' : label} aria-pressed={accountView.side === id} data-testid="account-filter-{id}" onclick={(e) => ((accountView.side = id), e.detail && e.currentTarget.blur())}>{label}</button>
+            <button class="ui-tab" class:on={view.side === id} aria-label={id === 'all' ? 'All sides' : label} aria-pressed={view.side === id} data-testid="account-filter-{id}" onclick={(e) => ((view.side = id), e.detail && e.currentTarget.blur())}>{label}</button>
           {/each}
         </div>
-        {#if cards.current && shown === 'orders'}<CardSort sorter={orderSorter} name="orders" />{/if}
         <span class="acts">
           {#if cardFold.run}<button class="fold" data-testid="cards-toggle-all" aria-expanded={cardFold.open} onclick={(e) => (cardFold.run?.(), e.currentTarget.blur())}>{cardFold.open ? 'Collapse All' : 'Expand All'}</button>{/if}
           {#if closeAll}<button class="sweep" data-testid="flatten-open" onclick={(e) => sweepOf(e, 'flatten')}>Close All</button>{/if}
@@ -80,7 +92,7 @@
     {/if}
     <button class="minimize" data-testid="minimize-positions" aria-label={settings.display.minimized.positions ? 'Expand positions panel' : 'Minimize positions panel'} aria-expanded={!settings.display.minimized.positions} onclick={async (e) => { const bar = e.currentTarget; settings.display.minimized.positions = !settings.display.minimized.positions; persist(); await tick(); if (!settings.display.minimized.positions) bar.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }}>{settings.display.minimized.positions ? '+' : '−'}</button>
   </div>
-  <div class="body" hidden={settings.display.minimized.positions}>
+  <div class="body" hidden={settings.display.minimized.positions} {@attach aimed}>
     {#if !viewAddress()}
       <p class="dim empty" data-testid="account-empty">Connect a wallet, or open with ?user=0x… to view an account read-only.</p>
     {:else}
@@ -121,9 +133,11 @@
     nav button { padding: 8px 3px; }
     .filter .ui-tab.on { background: none; color: var(--accent); font-weight: 600; }
     .minimize { padding: 7px 8px; }
-    .tools { order: 1; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 4px 8px; border-top: 1px solid var(--line); }
-    .filter { flex-wrap: wrap; padding: 0; overflow: visible; }
-    .filter button { min-height: 32px; }
+    .tools { order: 1; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 8px; border-top: 1px solid var(--line); }
+    .filter { flex-wrap: wrap; gap: 2px; padding: 0; overflow: visible; }
+    .acts { gap: 4px; }
+    .filter button { min-height: 32px; padding-inline: 6px; }
+    .coin-filter { padding-inline: 0 6px; }
     .coin-filter :global(button) { min-height: 32px; }
   }
   .tools .sweep { min-height: 32px; }

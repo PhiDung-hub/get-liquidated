@@ -35,7 +35,7 @@
   import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
   import { isTrigger } from '$lib/orders/trigger';
   import { ticketDrafts } from '$lib/orders/entry';
-  import { assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, readable, underMin } from '$lib/orders/execute';
+  import { assertFree, assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, readable, reduceNeeds, underMin } from '$lib/orders/execute';
   import { startChase, capFromPct } from '$lib/orders/chase.svelte';
   import type { Grouping, Tif } from '$lib/exchange/actions';
   import { MIN_NOTIONAL, cutDecimals, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
@@ -400,12 +400,15 @@
       const maximum = maxSize(c, isBuy);
       if (!(maximum > 0)) {
         assertPositionsLoaded();
-        throw new Error(`Reduce Only ${isBuy ? 'buy' : 'sell'} requires a ${isBuy ? 'short' : 'long'} position`);
+        throw new Error(reduceNeeds(isBuy));
       }
       if (size > maximum) throw new Error('Reduce Only size exceeds the current position');
     }
     if (!(size > 0) && typedSize()) throw new Error(`${sizeText || ticket.size} ${ticket.unit === 'usd' ? quoteOf(c) : symOf(c)} rounds to 0 ${symOf(c)}: below Hyperliquid's ${minLabel(c)} minimum`);
-    if (!(size > 0)) throw new Error('enter a size');
+    if (!(size > 0)) {
+      assertFree(c, isBuy, sizing(), orderPx);
+      throw new Error('enter a size');
+    }
     if (k === 'chase') {
       const p = { coin: c, isBuy, sz: size, cap: capFromPct(isBuy, refPx(c), capPct()), timeoutSec: settings.chase.timeoutSec, onStop: settings.chase.onStop, reduceOnly: ticket.reduceOnly };
       const first = limitDraft(c, isBuy, refPx(c), size, 'Alo', p.reduceOnly);

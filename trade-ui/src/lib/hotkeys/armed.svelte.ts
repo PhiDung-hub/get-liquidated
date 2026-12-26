@@ -33,7 +33,7 @@ export function startArmWatch(): () => void {
 
 export type Barrier = 'acked' | 'read' | 'sized' | null;
 /** `kept`: nothing takes it back any more. */
-export interface Queued { a: ActionDef; coin: string; user: string | null; ticket: string; barrier: Barrier; started: boolean; running: boolean; kept?: boolean }
+export interface Queued { a: ActionDef; coin: string; user: string | null; ticket: string; barrier: Barrier; at: number; started: boolean; running: boolean; kept?: boolean }
 // Per coin, in press order, until each settles.
 export const queues = new SvelteMap<string, Queued[]>();
 export const queued = () => queues.size > 0;

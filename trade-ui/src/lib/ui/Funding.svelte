@@ -27,7 +27,7 @@
   });
   const start = $derived(days ? now - days * FUNDING_DAY_MS : 0);
   const partial = $derived(funding.list.length === FUNDING_LIMIT && funding.list[FUNDING_LIMIT - 1].time > start);
-  const shown = $derived(funding.list.filter(f => f.time >= start && inFilter(f.coin, f.szi > 0)));
+  const shown = $derived(funding.list.filter(f => f.time >= start && inFilter('funding', f.coin, f.szi > 0)));
   const rows = $derived(sorter.sort(shown));
   const total = $derived(shown.reduce((s, f) => s + f.usdc, 0));
   const keyOf = (f: Funding) => `${f.time}:${f.coin}`;
@@ -43,7 +43,6 @@
       <button aria-pressed={days === d} onclick={() => days = d}>{d === 1 ? '24h' : d ? d + 'd' : 'All'}</button>
     {/each}
   </div>
-  {#if cards.current}<CardSort {sorter} name="funding" />{/if}
   <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? `Partial total. Loaded history covers up to the latest ${FUNDING_LIMIT} payments.` : undefined}>{partial ? `Since ${fmtWhen(funding.list[FUNDING_LIMIT - 1].time)}` : 'Total shown'}: {fmtUsd(total)}</span>
 </div>
 
@@ -51,6 +50,7 @@
   <p class="dim" data-testid="account-empty">{funding.list.length ? 'No funding payments match the filter.' : funding.ready ? 'No funding payments yet.' : 'Loading funding…'}</p>
 {:else}
   {#if cards.current}
+    <CardSort {sorter} name="funding" keys={['coin', 'size', 'rate', 'payment', 'time']} />
     <div class="cards trading-rows funding">
       {#each rows.slice(0, cardsShown) as f (keyOf(f))}
         {@const k = keyOf(f)}

@@ -9,7 +9,7 @@ import { marketBuyPx, resolveSize, refPx } from '$lib/orders/size';
 import { limitDraft, bestPx } from '$lib/orders/limit';
 import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
 import { marketEntry, withExits } from '$lib/orders/entry';
-import { place, cancelCloids, closePosition, closeAll, assertPerp, assertPositionsLoaded, sizeShown, REDUCE_SPOT } from '$lib/orders/execute';
+import { assertFree, place, cancelCloids, closePosition, closeAll, assertPerp, assertPositionsLoaded, sizeShown, REDUCE_SPOT } from '$lib/orders/execute';
 import { startChase, stopChase, chaseHolding, capFromPct } from '$lib/orders/chase.svelte';
 import { openSweep, stopThenCancel } from '$lib/orders/sweep.svelte';
 import { ticket, nudgeSize } from '$lib/orders/ticket.svelte';
@@ -36,6 +36,7 @@ const size = (isBuy: boolean, t: HotkeyType, held?: number, px?: number, at?: nu
   const sz = resolveSize(coin(), isBuy, s, held, px);
   if (sz > 0) return sz;
   if (s.basis === 'position' && s.unit === 'pct' && !(held ?? positionOf(coin())?.szi)) throw new Error(`no ${coin()} position to size ${s.value}% of`);
+  assertFree(coin(), isBuy, s, px);
   throw new Error(`${t} size resolves to 0 — set it in Settings › Execution`);
 };
 
@@ -87,10 +88,14 @@ async function chaseKey(isBuy: boolean, sz: number) {
 /** A sized Scale ticket on the key's side is placed as staged, with its own size and range; otherwise the key uses its hotkey size. */
 export const scaleFromTicket = (isBuy: boolean) => ticket.kind === 'scale' && ticket.isBuy === isBuy && ticket.size > 0 && ticketOpen();
 
-/** The ticket's size box, or a refusal while a fullscreen chart, Zen Mode or a folded panel hides it. */
-function shownSize(): HTMLInputElement {
+/** The ticket's size box, unless a fullscreen chart, Zen Mode or a folded panel hides it. */
+const sizeBox = () => {
   const el = document.querySelector<HTMLInputElement>('[data-testid="panel-size"]');
-  if (ui.chartFull || !el?.getClientRects().length) throw new Error('open the order panel first');
+  return !ui.chartFull && el?.getClientRects().length ? el : null;
+};
+function shownSize(): HTMLInputElement {
+  const el = sizeBox();
+  if (!el) throw new Error('open the order panel first');
   return el;
 }
 async function placeShown() {
@@ -167,7 +172,9 @@ export const HANDLERS: Record<ActionId, (held?: number) => unknown> = {
   focusSize,
   reduceToggle: () => {
     if (isSpot(coin())) throw new Error(REDUCE_SPOT);
+    const exits = ticket.tpsl;
     ticket.reduceOnly = !ticket.reduceOnly;
+    if (!sizeBox()) toast.info(`Reduce Only ${ticket.reduceOnly ? 'on' : 'off'}${ticket.reduceOnly && exits ? ', TP/SL off' : ''}`);
   },
   escape: () => {
     const el = document.activeElement as HTMLElement | null;

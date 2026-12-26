@@ -32,7 +32,7 @@
 <style>
   nav { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: thin; white-space: nowrap; padding: 2px 4px; font-size: max(8px, calc(var(--fs) * 0.917)); }
   button { flex-shrink: 0; background: none; color: var(--dim); padding: 3px 5px; }
-  .market { display: flex; align-items: baseline; gap: 6px; }
+  .market { display: flex; align-items: center; gap: 6px; }
   .market[aria-current='true'] { background: var(--surface); color: var(--bright); }
   .price { color: var(--text); }
   .edit { color: var(--faint); }

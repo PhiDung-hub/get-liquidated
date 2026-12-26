@@ -1,10 +1,11 @@
 <script module lang="ts">
-  import { accounts, inFlight, session, useMaster } from '$lib/session/session.svelte';
+  import { accountName, accounts, inFlight, session, useMaster } from '$lib/session/session.svelte';
   import { busy } from '$lib/orders/chase.svelte';
   import { fmtAddr } from '$lib/util/format';
   import { ui } from './state.svelte';
   import { toast } from './toast.svelte';
   import { watchBack } from './touch';
+  import { inZen } from './zen';
 
   /** Closes the open account list; null while none is. */
   export const accountList = { close: null as (() => void) | null };
@@ -28,7 +29,11 @@
     const list = accounts.list;
     if (!session.master || list.length < 2) throw new Error('add another account from the address menu first');
     const i = list.findIndex((a) => a.address === session.master);
-    return switchAccount(list[(i + 1) % list.length].address);
+    const { address } = list[(i + 1) % list.length];
+    const switched = switchAccount(address);
+    // Nothing on screen names the account there.
+    if (session.master === address && (ui.chartFull || inZen())) toast.info(`Orders now go to ${accountName(address)}`);
+    return switched;
   }
 </script>
 

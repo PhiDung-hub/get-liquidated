@@ -1,22 +1,21 @@
 <script lang="ts" generics="T">
-  import Menu from './order/Menu.svelte';
   import type { Sorter } from './tables.svelte';
 
-  const { sorter, name }: { sorter: Sorter<T>; name: string } = $props();
-  const options = $derived(sorter.columns.map(({ key, label }) => ({
-    value: key, label: label.split(' (')[0]
-  })));
-  const current = $derived(options.find(o => o.value === sorter.key)?.label);
+  /** The table's sortable headings on a phone: those in `keys`, then a sort picked on the wide table that is not among them. */
+  const { sorter, name, keys }: { sorter: Sorter<T>; name: string; keys: string[] } = $props();
+  const shown = $derived([...new Set([...keys, sorter.key])].flatMap((k) => sorter.columns.find((c) => c.key === k) ?? []));
 </script>
 
-<div class="card-sort">
-  <Menu value={sorter.key} text="Sort: {current}" {options} onpick={key => key !== sorter.key && sorter.toggle(key)}
-    testid="{name}-sort" ariaLabel="Sort {name} by" dropdown />
-  <button aria-label="Sort {name} {sorter.desc ? 'ascending' : 'descending'}" onclick={() => sorter.toggle(sorter.key)}>{sorter.desc ? '↓' : '↑'}</button>
+<div class="card-sort" role="group" aria-label="Sort {name}" data-testid="{name}-sort">
+  {#each shown as c (c.key)}
+    {@const on = sorter.key === c.key}
+    {@const label = c.label.split(' (')[0]}
+    <button class:on aria-pressed={on} aria-label={on ? `${label}, ${sorter.desc ? 'descending' : 'ascending'}` : label} onclick={(e) => (sorter.toggle(c.key), e.detail && e.currentTarget.blur())}>{label}{on ? (sorter.desc ? ' ↓' : ' ↑') : ''}</button>
+  {/each}
 </div>
 
 <style>
-  .card-sort { display: flex; align-items: center; color: var(--accent); }
-  .card-sort :global(button) { min-height: 28px; font-weight: 600; }
-  button { background: none; color: inherit; min-width: 28px; padding: 0; font-size: max(14px, 1em); }
+  .card-sort { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid var(--line); font-size: max(8px, min(calc(var(--fs) * 0.917), 4.1vw)); }
+  button { min-height: 32px; padding: 0 2px; background: none; color: var(--dim); font: inherit; white-space: nowrap; }
+  .on { color: var(--accent); font-weight: 600; }
 </style>

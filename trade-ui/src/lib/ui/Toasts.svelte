@@ -90,7 +90,7 @@
   .toast { display: flex; align-items: flex-start; gap: 6px; background: var(--surface); color: var(--bright); font-weight: 600; border: 1px solid color-mix(in srgb, var(--dim) 30%, var(--line)); border-radius: var(--radius); box-shadow: 0 4px 16px #0003; padding: 6px 10px; font-size: var(--fs); font-family: var(--mono); font-variant-ligatures: none; overflow-wrap: anywhere; }
   /* A click on one that stays is meant for it, not for the button it hides. */
   .stays { pointer-events: auto; }
-  .text { flex: 1; min-width: 0; }
+  .text { flex: 1; align-self: center; min-width: 0; }
   .toast button { pointer-events: auto; background: none; font-weight: 600; }
   .action { margin-left: 10px; padding: 1px 8px; border: 1px solid var(--line); color: var(--accent); }
   .dismiss { flex: none; display: grid; place-items: center; min-width: 24px; min-height: 24px; padding: 0; border: 0; color: var(--dim); }

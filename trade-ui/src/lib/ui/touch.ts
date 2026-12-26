@@ -118,10 +118,21 @@ export const notePress = (e: PointerEvent) => {
 };
 /** Phones hand a button taps that landed a few px beside it: Safari its click, Chrome the press too. A click no press led to (a key, a screen reader) counts. One pressed before `since`, when the button came to where it is, was aimed at what was there. */
 export function pressedOn(e: MouseEvent, since = 0) {
+  const press = pressOf(e);
+  return !press || (press.at >= since && !press.beside && !press.second && press.path.includes(e.currentTarget!));
+}
+
+/** The press behind a click, or none for a click no press led to. */
+function pressOf(e: MouseEvent) {
   const { pointerId, pointerType } = e as PointerEvent;
+  if (!e.detail || !e.isTrusted || pointerType === '') return;
   // 1 is always the mouse, and some WebKit builds give it to a finger's click.
-  const press = presses.find((p) => p.id !== 1 && p.id === pointerId) ?? presses[0];
-  return !e.detail || !e.isTrusted || !press || pointerType === '' || (press.at >= since && !press.beside && !press.second && press.path.includes(e.currentTarget!));
+  return presses.find((p) => p.id !== 1 && p.id === pointerId) ?? presses[0];
+}
+/** The press began on this row, which an edit may have drawn anew under the same `data-row`. */
+export function pressedRow(e: MouseEvent, row: HTMLElement) {
+  const press = pressOf(e);
+  return !press || press.path.some((t) => t === row || (t instanceof HTMLElement && !!t.dataset.row && t.dataset.row === row.dataset.row));
 }
 
 /** For a dialog's mousedown: the second press of a double click that opened it would take the focus from the field to type in. */

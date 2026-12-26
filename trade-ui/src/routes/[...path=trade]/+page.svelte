@@ -15,6 +15,7 @@
   import { address, keepUrl, market, readCoin, restoreCoin, startCoin } from '$lib/market/market.svelte';
   import { topChips } from '$lib/market/views.svelte';
   import { fmtPx } from '$lib/util/format';
+  import { load, save } from '$lib/util/storage';
   import { chases } from '$lib/orders/chase.svelte';
   import { sweep } from '$lib/orders/sweep.svelte';
   import { moving } from '$lib/orders/execute';
@@ -264,6 +265,23 @@
   $effect(() => {
     if (updated.current) return untrack(() => toast.sticky('A new version is out.', { label: 'Reload', run: reload }));
   });
+
+  const PORTFOLIO_SIZE = 'trade-ui:portfolio-size';
+  /** The Portfolio pop-up's size once dragged. */
+  let popup = $state<{ w?: number; h?: number }>({ ...load(PORTFOLIO_SIZE, {}) });
+  let corner = [0, 0];
+  function grabPopup(e: PointerEvent & { currentTarget: HTMLElement }) {
+    if (e.button) return;
+    const { right, bottom } = e.currentTarget.parentElement!.getBoundingClientRect();
+    corner = [right - e.clientX, bottom - e.clientY];
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function sizePopup(e: PointerEvent & { currentTarget: HTMLElement }) {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    // It stays centred, so each side moves as far as the pointer.
+    const [w, h] = [2 * (e.clientX + corner[0]) - innerWidth, 2 * (e.clientY + corner[1]) - innerHeight].map(Math.round);
+    popup = { w: Math.max(440, w), h: Math.max(420, h) };
+  }
 
   function fitSummary(el: HTMLElement) {
     void [settings.display.fs, settings.display.theme, tall];
@@ -575,12 +593,14 @@
     </dialog>
   {/if}
   {#if ui.overlay === 'summary'}{#await lazy.summary() then Summary}
-    <dialog class="data-dialog flush" aria-label="Portfolio"
+    <dialog class="data-dialog portfolio" aria-label="Portfolio" style:--w={popup.w ? `${popup.w}px` : null} style:--h={popup.h ? `${popup.h}px` : null}
       {@attach (dialog) => { dialog.showModal(); return () => dialog.close(); }}
       onkeydown={(e) => { if (e.key === 'Escape') e.stopPropagation(); }}
       onclose={() => { if (ui.overlay === 'summary') ui.overlay = null; }}>
       <header><strong>Portfolio</strong><button class="ui-tab" aria-label="Close portfolio" onclick={(e) => e.currentTarget.closest('dialog')?.close()}>✕</button></header>
       {#key viewAddress()}<Summary />{/key}
+      <span class="grip" role="presentation" data-testid="portfolio-grip" title="Drag to resize, double-click to reset"
+        onpointerdown={grabPopup} onpointermove={sizePopup} onlostpointercapture={() => save(PORTFOLIO_SIZE, popup)} ondblclick={() => save(PORTFOLIO_SIZE, (popup = {}))}></span>
     </dialog>
   {:catch}{/await}{/if}
   {#if ui.overlay === 'help'}{#await lazy.help() then Help}<Help activate={activateAction} />{:catch}{/await}{/if}
@@ -606,8 +626,12 @@
   .data-dialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
   .data-dialog::backdrop { background: #0009; }
   .data-dialog > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 8px 6px; }
-  .data-dialog.flush { padding: 0; }
-  .data-dialog.flush > header { padding: 10px 12px 2px; }
+  .portfolio { display: flex; flex-direction: column; min-width: min(440px, 100vw - 24px); min-height: min(420px, 100dvh - 24px); width: min(var(--w, max(680px, min(84vw, 1200px))), calc(100vw - 24px)); height: min(var(--h, max(600px, min(84dvh, 860px))), calc(100dvh - 24px)); padding: 0; overflow: hidden; }
+  .portfolio > header { padding: 10px 12px 2px; }
+  .portfolio > :global(.summary) { flex: 1; min-height: 0; overflow: auto; }
+  .grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; border: solid var(--dim); border-width: 0 1px 1px 0; border-bottom-right-radius: var(--radius); opacity: 0.5; }
+  .grip:hover { opacity: 1; }
+  @media (pointer: coarse) { .grip::after { content: ''; position: absolute; inset: -14px 0 0 -14px; } }
   .app {
     display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); height: 100vh;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -676,14 +700,14 @@
   .trade-book { display: flex; flex-direction: column; contain: size; overflow: hidden; }
   .me, .summary-tab { flex: 1 0 auto; }
   .summary-tab { display: grid; grid-template-columns: minmax(0, 1fr); }
-  /* One column on a folded phone, two packed ones where they fit. */
+  /* One column on a folded phone, two packed ones where they fit. The gaps are padding, as Safari carries a margin over to the next column. */
   .tables { columns: 2 max(280px, calc(var(--fs) * 22.5)); column-gap: 16px; }
   .tables :global(:is(.account-block, .rows, .detail-groups)) { display: contents; }
-  .tables :global(:is(.account-block section, .account-summary)), .devices { break-inside: avoid; margin-bottom: 12px; }
+  .tables :global(:is(.account-block section, .account-summary)), .devices { break-inside: avoid; padding-bottom: 12px; }
   /* Kept together, so what you own stays on the left, down to the yield on it. */
   .tables :global(.account-block section:not([aria-label='Idle-asset yield'], [aria-label='Idle-asset yield'] ~ *)) { break-after: avoid; }
-  .tables :global(.account-summary) { padding: 0; }
-  .devices { padding: 0 8px; }
+  .tables :global(.account-summary) { padding: 0 0 12px; }
+  .devices { padding: 0 8px 12px; }
   .devices :global([data-tone]) { margin-inline: -8px; }
   .tabbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line); }
   .tabbar button { height: 48px; padding-inline: 0; font-size: min(1em, 4.4vw); }

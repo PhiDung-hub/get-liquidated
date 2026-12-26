@@ -293,6 +293,7 @@
   .bar { gap: 6px; padding: calc(6px + env(safe-area-inset-top)) 10px 6px; overflow: visible; }
   .bar > :not(.quick-strip, .spacer) { flex-shrink: 0; }
   .bar .logo { border-radius: var(--radius); }
+  :global(:root[data-theme='paper']) .bar .logo { filter: brightness(0.4); }
   .bar [data-testid='settings-button'] { background: none; border: 1px solid var(--line); border-radius: var(--radius); font-size: calc(var(--fs) * 1.333); }
   .spacer { flex: 1 0 0; }
   .bar .chip[aria-current='true'] { background: none; }

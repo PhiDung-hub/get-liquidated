@@ -2,6 +2,7 @@ import { SvelteSet } from 'svelte/reactivity';
 import { market, selectCoin } from '$lib/market/market.svelte';
 import { listed, meta } from '$lib/market/meta.svelte';
 import { openSweep, type SweepKind } from '$lib/orders/sweep.svelte';
+import type { BottomTab } from './state.svelte';
 import { toast } from './toast.svelte';
 import { phone } from './touch';
 
@@ -37,18 +38,22 @@ export class Folds<K> extends SvelteSet<K> {
 
 export const szDecimals = (coin: string) => meta.byName.get(coin)?.szDecimals;
 
-export const accountView = $state({ coin: '', side: 'all' as AccountSide });
+const view = () => ({ coin: '', side: 'all' as AccountSide });
+/** Each list's own filter. */
+export const accountViews = $state<Record<BottomTab, ReturnType<typeof view>>>({ positions: view(), balances: view(), orders: view(), fills: view(), funding: view() });
 // 'active' follows the chart's coin, as Hyperliquid's Active filter does.
-const filterCoin = () => (accountView.coin === 'active' ? market.coin : accountView.coin);
-export const inFilter = (coin: string, long?: boolean) => {
-  const selected = filterCoin();
-  return (!selected || coin === selected) && (accountView.side === 'all' || long === undefined || long === (accountView.side === 'long'));
+const filterCoin = (tab: BottomTab) => (accountViews[tab].coin === 'active' ? market.coin : accountViews[tab].coin);
+export const inFilter = (tab: BottomTab, coin: string, long?: boolean) => {
+  const selected = filterCoin(tab);
+  const { side } = accountViews[tab];
+  return (!selected || coin === selected) && (side === 'all' || long === undefined || long === (side === 'long'));
 };
-/** `filtered`: Cancel All takes the tab's coin and side filter as it stands, with no checklist. */
+/** `filtered`: Cancel All takes the orders' coin and side filter as it stands, with no checklist. */
 export function sweepOf(e: MouseEvent, kind: SweepKind, filtered = false) {
   (e.currentTarget as HTMLElement).blur();
+  const { side } = accountViews.orders;
   try {
-    openSweep(kind, filtered ? { coin: filterCoin(), isBuy: accountView.side === 'all' ? undefined : accountView.side === 'long' } : null);
+    openSweep(kind, filtered ? { coin: filterCoin('orders'), isBuy: side === 'all' ? undefined : side === 'long' } : null);
   } catch (err) {
     toast.error((err as Error).message);
   }

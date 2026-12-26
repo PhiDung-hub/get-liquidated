@@ -45,7 +45,9 @@ const lastPress = new Map<string, number>();
 const GLOBAL = new Set<ActionId>(['cancelAll', 'flatten', 'closeAll', 'closeAllAlo']);
 /** A Close all not answered yet: an entry pressed after it waits, so the close takes only what was open before. */
 let closingAll: Promise<unknown> | undefined;
-const CLOSE_ALL_MS = 3000;
+/** An entry never goes out longer than this after its press. */
+const ENTRY_MS = 3000;
+const isEntry = (a: ActionDef) => a.gate === 'X' && a.id !== 'closeLimit';
 // These read positions, open orders or the last placement, so they start once everything pressed before them on the coin has settled; so does a key sized at a % of the position.
 // Cancels wait only for the acks ahead of them: x and Alt+B/S add what was acked but is not listed yet, and z cancels by cloid.
 const CANCELS = new Set<ActionId>(['cancelMarket', 'cancelBuys', 'cancelSells', 'cancelLast']);
@@ -209,14 +211,14 @@ const changed = (q: Queued) => q.a.gate === 'X' && q.ticket !== uses(q.a);
 
 async function start(q: Queued) {
   q.started = true;
-  const late = !!closingAll && q.a.gate === 'X' && (await Promise.race([closingAll.then(() => false), sleep(CLOSE_ALL_MS).then(() => true)]));
+  const late = !!closingAll && q.a.gate === 'X' && (await Promise.race([closingAll.then(() => false), sleep(Math.max(0, q.at + ENTRY_MS - Date.now())).then(() => true)]));
   const closing = q.a.id === 'close' || q.a.id === 'closeLimit';
   // A market order sent by a click is in no queue.
   const sent = closing || ofPosition(q.a) ? await landed(q.coin) : [];
   const held = q.barrier === 'read' || q.barrier === 'sized' ? await caughtUp(q.coin, q.barrier === 'read', closing, sent) : undefined;
   if (!queues.get(q.coin)?.includes(q)) return pump(q.coin);
   q.running = true;
-  const why = q.coin !== market.coin ? 'market switched' : q.user !== viewAddress() ? 'account switched' : changed(q) ? 'ticket changed' : late ? 'Close all is not answered yet' : blocked(q.a, true);
+  const why = q.coin !== market.coin ? 'market switched' : q.user !== viewAddress() ? 'account switched' : changed(q) ? 'ticket changed' : late ? 'Close all is not answered yet' : isEntry(q.a) && Date.now() - q.at > ENTRY_MS ? 'it waited over 3 s' : blocked(q.a, true);
   if (why) toast.error(`${q.a.label} dropped: ${why}${q.kept ? '. Its stop is cancelled too' : ''}`, SIDE[q.a.id]);
   else await run(q.a, held);
   const rest = (queues.get(q.coin) ?? []).filter((x) => x !== q);
@@ -230,11 +232,18 @@ function enqueue(a: ActionDef) {
   const q = queues.get(coin) ?? [];
   if (q.length >= QUEUE_CAP) return void toast.error(`${nameOf(coin)}: ${QUEUE_CAP} actions already queued (${a.label})`);
   if (!q.length) since.set(coin, Date.now());
-  const press: Queued = { a, coin, user: viewAddress(), ticket: uses(a), barrier: barrierOf(a), started: false, running: false };
+  const press: Queued = { a, coin, user: viewAddress(), ticket: uses(a), barrier: barrierOf(a), at: Date.now(), started: false, running: false };
   queues.set(coin, [...q, press]);
   // Past a scale that is itself a barrier, which stops pump().
   if (CANCELS.has(a.id) && !press.barrier) void start(press);
   pump(coin);
+  if (isEntry(a) && !press.started) setTimeout(() => expire(coin, press), ENTRY_MS);
+}
+function expire(coin: string, press: Queued) {
+  const q = queues.get(coin);
+  if (press.started || !q?.includes(press)) return;
+  queues.set(coin, q.filter((x) => x !== press));
+  toast.error(`${press.a.label} dropped: the key before it has not finished`, SIDE[press.a.id]);
 }
 
 export function activateAction(a: ActionDef): boolean {

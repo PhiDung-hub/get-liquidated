@@ -106,7 +106,7 @@ td { padding: 3px 8px; white-space: nowrap; }
   :root { --ctl: max(40px, calc(var(--fs) * 2.75)); }
   .ui-tab { min-height: 36px; }
   /* A phone account section's title bar, in the colour of what it holds. The doubled attribute outweighs a component's own h4 rule. */
-  :root [data-tone][data-tone] { margin-block: 0; padding: 6px 8px; border: 0; background: color-mix(in srgb, var(--tone) 10%, var(--panel)); color: color-mix(in srgb, var(--tone) 88%, var(--bright)); font-weight: 600; }
+  :root [data-tone][data-tone]:not(.link-modal *) { margin-block: 0; padding: 6px 8px; border: 0; background: color-mix(in srgb, var(--tone) 10%, var(--panel)); color: color-mix(in srgb, var(--tone) 88%, var(--bright)); font-weight: 600; }
   [data-tone='funds'] { --tone: var(--ai-term); }
   [data-tone='risk'] { --tone: var(--ai-mark); }
   [data-tone='access'] { --tone: var(--ai-why); }

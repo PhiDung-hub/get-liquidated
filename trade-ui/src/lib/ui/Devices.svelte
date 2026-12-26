@@ -73,7 +73,7 @@
         <span class="num" data-testid="device-days" class:warn={days !== null && days < 7}>{days === null ? 'no expiry' : `${Math.max(0, Math.floor(days))}d left`}</span>
         <span class="num dim">{fmtAddr(d.address)}</span>
         {#if source && !mine(d)}
-          <span class="act">
+          <span class="act" class:wide={confirming === d.address}>
             {#if confirming === d.address}
               <button class="danger" data-testid="device-revoke-confirm" disabled={revoking} onclick={(e) => revoke(e, d)}>{revoking ? 'Revoking…' : 'Revoke trading key'}</button>
               <button data-testid="device-revoke-cancel" disabled={revoking} onclick={(e) => (e.currentTarget.blur(), (confirming = ''))}>Cancel</button>

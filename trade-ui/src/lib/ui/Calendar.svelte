@@ -62,8 +62,8 @@
 </div>
 
 <style>
-  .days { grid-area: 1 / 1 / -1 / -1; container-type: inline-size; display: grid; grid-template: auto / repeat(7, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 2px; min-height: calc(var(--graph) + 1.4em + 16px); padding: 0 min(var(--side), 1.5cqi) 6px; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-  .days > * { font-size: min(1em, 3.4cqi); line-height: 1.25; text-align: center; }
+  .days { grid-area: 1 / 1 / -1 / -1; container-type: inline-size; display: grid; grid-template: auto / repeat(7, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 2px; padding: 0 min(var(--side), 1.5cqi) 6px; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  .days > * { font-size: min(max(1em, 1.4cqi), 3.4cqi); line-height: 1.25; text-align: center; }
   span { padding-bottom: 2px; }
   button { display: grid; align-content: center; justify-items: center; min-width: 0; min-height: 36px; padding: 2px 0; background: none; color: var(--dim); white-space: nowrap; }
   button:is(.buy, .sell) { background: color-mix(in srgb, var(--tint) var(--ink), transparent); }
@@ -72,7 +72,7 @@
   button:disabled { opacity: .4; }
   button:focus-visible { outline-offset: -2px; }
   i { font-style: normal; }
-  b { font-size: min(var(--fs), 3.4cqi); font-weight: 500; }
+  b { font-size: min(max(var(--fs), 1.6cqi), 3.4cqi); font-weight: 500; }
   :is(.buy, .sell) i { color: color-mix(in srgb, var(--dim), var(--text)); }
   .buy b { color: var(--buy-text); }
   .sell b { color: var(--sell-text); }
@@ -80,7 +80,6 @@
   .on i { color: color-mix(in srgb, var(--accent) 75%, var(--bright)); }
   .on > * { font-weight: 700; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
-    .days { min-height: 0; }
     button { min-height: 40px; }
   }
 </style>

@@ -12,20 +12,20 @@ import { inventory, positionOf } from '$lib/account/inventory.svelte';
 import { filledSizeOf, fillEvents, fills } from '$lib/account/fills.svelte';
 import { isTrailing, openCount, openOrders, unlisted, type OpenOrder } from '$lib/account/orders.svelte';
 import { grow, near, reprove, spotFree } from '$lib/account/spotPending';
-import { settings } from '$lib/settings/settings.svelte';
+import { settings, type Sizing } from '$lib/settings/settings.svelte';
 import { MAX_OPEN, MAX_SCALE, MIN_NOTIONAL, roundSz, tickSize } from '$lib/signing/wire';
 import { fmtIn, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
 import { arr, num, str } from '$lib/util/parse';
 import { ui } from '$lib/ui/state.svelte';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
-import { markOf } from './size';
+import { markOf, maxSize } from './size';
 import { marketDraft, type Draft } from './market';
 import { limitDraft, bestPx } from './limit';
 import { tpslDrafts } from './tpsl';
 import { triggerDraft } from './trigger';
 import { chases } from './chase.svelte';
 import { sweep } from './sweep.svelte';
-import { closing } from './ticket.svelte';
+import { closing, ticket } from './ticket.svelte';
 
 const isLimit = (d: Draft): d is Draft & { type: { tif: string } } => 'tif' in d.type;
 const side = (isBuy: boolean) => (isBuy ? 'BUY' : 'SELL');
@@ -164,6 +164,15 @@ export function spotFunds(coin: string, drafts: Pick<Draft, 'isBuy' | 'px' | 'sz
   const [free, cash] = [spotFree(a.base), spotFree(quote)];
   if (sell > 0 && sell > free * (1 + 1e-12) + 1e-12) throw new Error(`only ${fmtSz(Math.max(0, free))} ${a.base} free to sell`);
   if (cost > 0 && cost > cash + 1e-6) throw new Error(`only ${fmtNum(Math.max(0, cash), 2)} ${quote} free to buy`);
+}
+
+export const reduceNeeds = (isBuy: boolean) => `Reduce Only ${isBuy ? 'buy' : 'sell'} requires a ${isBuy ? 'short' : 'long'} position`;
+/** Says why a % of the balance came to nothing, when nothing is free. */
+export function assertFree(coin: string, isBuy: boolean, s: Sizing, px?: number) {
+  if (ticket.reduceOnly) assertPositionsLoaded();
+  if (s.unit !== 'pct' || (s.basis !== 'balance' && !ticket.reduceOnly) || !(s.value > 0) || roundSz(maxSize(coin, isBuy, undefined, undefined, px), asset(coin).szDecimals) > 0) return;
+  if (isSpot(coin)) return spotFunds(coin, [{ isBuy, px: 1, sz: Infinity }]);
+  throw new Error(ticket.reduceOnly ? reduceNeeds(isBuy) : `no margin available to ${isBuy ? 'buy' : 'sell'} ${nameOf(coin)}`);
 }
 
 export function precheck(coin: string, drafts: Draft[]) {

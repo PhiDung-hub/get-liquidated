@@ -32,7 +32,7 @@
   const IMPROVED = "This fill price was more favorable to you than the price chart at that time, because your order provided liquidity to another user's liquidation.";
   const DELEVERAGED = 'Hyperliquid closed this position against a liquidated trader when the book could not take the liquidation. None of your orders were involved.';
   const liqLabel = (f: Fill) => f.dir.startsWith('Liquidated ') ? ['Backstop Liquidation', f.dir.slice(11)] : f.liquidation ? ['Market Order Liquidation', f.dir] : null;
-  const shown = $derived(fills.list.filter((f) => inFilter(f.coin, f.side === 'B')));
+  const shown = $derived(fills.list.filter((f) => inFilter('fills', f.coin, f.side === 'B')));
   const orders = $derived(groupFills(shown));
   const rows = $derived(sorter.sort(orders).slice(0, 500));
   const placed = $derived(new Map(ledger.entries.map((e) => [e.cloid, e])));
@@ -64,7 +64,6 @@
 {#if cards.current}
   <div class="bar">
     <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? `Since ${fmtWhen(fills.from)}. ` : ''}TWAP slice fills are not listed. Net of fees.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
-    <CardSort {sorter} name="fills" />
     <span class="num" class:buy={net >= 0} class:sell={net < 0}>{fmtUsd(net)}</span>
   </div>
 {:else}
@@ -85,6 +84,7 @@
 {#if !rows.length}
   <p class="dim" data-testid="account-empty">{!fills.seeded ? 'Loading fills…' : fills.list.length ? 'No fills match the filter.' : 'No fills.'}</p>
 {:else if cards.current}
+  <CardSort {sorter} name="fills" keys={['coin', 'size', 'entry', 'exit', 'pnl', 'time']} />
   <div class="cards trading-rows">
     {#each rows.slice(0, cardsShown) as f (f.id)}
       {@const open = folds.has(f.id)}

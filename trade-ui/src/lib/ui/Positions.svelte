@@ -25,15 +25,15 @@
   import { socket } from '$lib/transport/ws.svelte';
   import { fmtCompact, fmtNum, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, fundingAmount } from '$lib/util/format';
   import { toast } from './toast.svelte';
+  import CardSort from './CardSort.svelte';
   import Coin from './Coin.svelte';
   import { ui, type Modal } from './state.svelte';
   import SortHead from './SortHead.svelte';
 
   let { totalsOnly = false }: { totalsOnly?: boolean } = $props();
   const openPositions = $derived(inventory.positions.filter((p) => p.szi !== 0));
-  const matching = $derived(openPositions.filter((p) => inFilter(p.coin, p.szi > 0)));
-  // Position cards have no sort control to show or undo a sort made on the table.
-  const rows = $derived(cards.current ? matching : sorter.sort(matching));
+  const matching = $derived(openPositions.filter((p) => inFilter('positions', p.coin, p.szi > 0)));
+  const rows = $derived(sorter.sort(matching));
   let dayStart = $state<number | null>(null);
   onMount(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -209,6 +209,7 @@
   {#if canTrade && !cards.current && (openOrders.list.length || inventory.positions.some((p) => p.szi !== 0))}<div class="sweeps">{@render closeAll()}</div>{/if}
   <p class="dim" data-testid="account-empty">{viewAddress() && !inventory.loaded ? 'Loading positions…' : inventory.positions.some((p) => p.szi !== 0) ? 'No positions match the filter.' : 'No open positions.'}</p>
 {:else if cards.current}
+  <CardSort {sorter} name="positions" keys={['coin', 'size', 'entry', 'liq', 'pnl']} />
   <div class="cards trading-rows">
     {#each rows as p (keyOf(p))}
       {@const k = keyOf(p)}

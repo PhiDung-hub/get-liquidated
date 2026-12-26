@@ -133,6 +133,14 @@
   .body :global(.pin-last :is(th, td):last-child) { position: sticky; right: 0; background: var(--panel); }
   .body :global(.pin-last th) { z-index: 1; }
   .body :global(.pin-last tbody tr:hover > td:last-child) { background: var(--surface); }
+  /* What scrolls under the pinned buttons fades out, so a cut figure never reads as a whole one. */
+  .body :global(.pin-last :is(th, td):last-child::before) { content: ''; position: absolute; inset: 0 100% 0 auto; width: 20px; background: linear-gradient(to right, transparent, var(--panel)); pointer-events: none; }
+  .body :global(.pin-last tbody tr:hover > td:last-child::before) { background: linear-gradient(to right, transparent, var(--surface)); }
+  /* Only while something is under them: with nothing to scroll the timeline is off, and at its end the fade is gone. */
+  @supports (animation-timeline: scroll()) {
+    .body :global(.pin-last :is(th, td):last-child::before) { opacity: 0; animation: cut linear; animation-timeline: scroll(nearest inline); }
+  }
+  @keyframes cut { from, 95% { opacity: 1; } to { opacity: 0; } }
   :where(.body) :global(.cards) { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; }
   .body :global(.cards .card) { gap: 4px; padding: 6px 10px; }
   .body :global(.trading-rows) { gap: 8px; padding: 6px 8px; }

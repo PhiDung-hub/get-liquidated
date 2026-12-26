@@ -78,6 +78,13 @@
     const c = meta.ctxs.get(a.name);
     return c?.openInterest != null ? fmtUsdShort(c.openInterest * c.markPx) : '—';
   };
+  // Three figures, so a phone's second line fits beside the 24h change.
+  const BRIEF = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 });
+  const brief = (n: number, quote = 'USDC') => (quote === 'USDC' ? `$${BRIEF.format(n)}` : `${BRIEF.format(n)} ${quote}`);
+  const oiBrief = (a: Asset) => {
+    const c = meta.ctxs.get(a.name);
+    return c?.openInterest != null ? brief(c.openInterest * c.markPx) : '—';
+  };
   const changeText = (a: Asset) => {
     const c = meta.ctxs.get(a.name);
     if (!c) return '—';
@@ -207,7 +214,7 @@
             <button class="star" class:on aria-pressed={on} aria-label="Favourite {a.name}" title="Favourite" onclick={(e) => (e.stopPropagation(), toggleFav(a.name))}>★</button>
           </td>{/if}
           <!-- A phone shows each row on two lines: volume and OI under the market, the 24h change under the price. -->
-          <td><Coin coin={a.name} quote={a.collateral} lev={a.maxLeverage} /><span class="line2 dim" data-testid="picker-vol-oi">Vol {volText(a)}{a.spot ? '' : ` · OI ${oiText(a)}`}</span></td>
+          <td><Coin coin={a.name} quote={a.collateral} lev={a.maxLeverage} /><span class="line2 dim" data-testid="picker-vol-oi">Vol {brief(vol(a.name), a.spot ? a.collateral : undefined)}{a.spot ? '' : ` · OI ${oiBrief(a)}`}</span></td>
           <td class="num"><span data-testid="picker-px">{c ? fmtPx(c.markPx, a.szDecimals, a.spot) : '—'}</span><span class="line2" class:buy={c && c.markPx >= c.prevDayPx} class:sell={c && c.markPx < c.prevDayPx}>{changeText(a)}</span></td>
           <td class="num wide" data-testid="picker-change" class:buy={c && c.markPx >= c.prevDayPx} class:sell={c && c.markPx < c.prevDayPx}>{changeText(a)}</td>
           <td class="num wide" data-testid="picker-vol">{volText(a)}</td>
@@ -257,7 +264,7 @@
     .wide { display: none; }
     .line2 { display: block; }
     table { font-size: min(calc(var(--fs) * 1.167), 5.4vw); }
-    .line2 { font-size: min(var(--fs), 3.7vw); }
+    .line2 { font-size: min(var(--fs), 3.35vw); }
     th, td { padding: 8px 4px; }
     td { white-space: normal; }
   }

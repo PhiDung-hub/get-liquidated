@@ -87,8 +87,19 @@ async function chaseKey(isBuy: boolean, sz: number) {
 /** A sized Scale ticket on the key's side is placed as staged, with its own size and range; otherwise the key uses its hotkey size. */
 export const scaleFromTicket = (isBuy: boolean) => ticket.kind === 'scale' && ticket.isBuy === isBuy && ticket.size > 0 && ticketOpen();
 
+/** The ticket's size box, or a refusal while a fullscreen chart, Zen Mode or a folded panel hides it. */
+function shownSize(): HTMLInputElement {
+  const el = document.querySelector<HTMLInputElement>('[data-testid="panel-size"]');
+  if (ui.chartFull || !el?.getClientRects().length) throw new Error('open the order panel first');
+  return el;
+}
+async function placeShown() {
+  shownSize();
+  await placeTicket();
+}
+
 async function scale(isBuy: boolean, held?: number) {
-  if (scaleFromTicket(isBuy)) return placeTicket();
+  if (scaleFromTicket(isBuy)) return placeShown();
   const ref = isBuy ? bbo.bid : bbo.ask;
   const { count, skew, shape, rangePct, offsetPct } = settings.scale;
   const ladder = { ...scaleRange(isBuy, ref, rangePct, offsetPct), count, skew, shape };
@@ -136,8 +147,7 @@ function positionExit(kind: 'TP' | 'SL') {
 async function focusSize() {
   // Run from Help, the page first lets go of any field as the overlay closes.
   await tick();
-  const el = document.querySelector<HTMLInputElement>('[data-testid="panel-size"]');
-  if (ui.chartFull || !el?.getClientRects().length) throw new Error('open the order panel first');
+  const el = shownSize();
   el.focus();
   el.select();
 }
@@ -191,7 +201,7 @@ export const HANDLERS: Record<ActionId, (held?: number) => unknown> = {
   scaleSell: (held) => scale(false, held),
   closeLimit,
   closeAllAlo: () => closeAll('limit'),
-  placeTicket: () => placeTicket(),
+  placeTicket: placeShown,
   chartUp: () => chartCmd('up'),
   chartDown: () => chartCmd('down'),
   chartReset: () => chartCmd('reset'),

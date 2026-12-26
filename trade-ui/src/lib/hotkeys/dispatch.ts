@@ -43,6 +43,9 @@ const chatBox = () => !chat?.isConnected ? null : chat.querySelector('textarea')
   ?? document.querySelector<HTMLElement>('.copilot textarea, .copilot [data-testid="ai-pair-code"]') ?? document.querySelector<HTMLElement>('.copilot');
 const lastPress = new Map<string, number>();
 const GLOBAL = new Set<ActionId>(['cancelAll', 'flatten', 'closeAll', 'closeAllAlo']);
+/** A Close all not answered yet: an entry pressed after it waits, so the close takes only what was open before. */
+let closingAll: Promise<unknown> | undefined;
+const CLOSE_ALL_MS = 3000;
 // These read positions, open orders or the last placement, so they start once everything pressed before them on the coin has settled; so does a key sized at a % of the position.
 // Cancels wait only for the acks ahead of them: x and Alt+B/S add what was acked but is not listed yet, and z cancels by cloid.
 const CANCELS = new Set<ActionId>(['cancelMarket', 'cancelBuys', 'cancelSells', 'cancelLast']);
@@ -206,13 +209,14 @@ const changed = (q: Queued) => q.a.gate === 'X' && q.ticket !== uses(q.a);
 
 async function start(q: Queued) {
   q.started = true;
+  const late = !!closingAll && q.a.gate === 'X' && (await Promise.race([closingAll.then(() => false), sleep(CLOSE_ALL_MS).then(() => true)]));
   const closing = q.a.id === 'close' || q.a.id === 'closeLimit';
   // A market order sent by a click is in no queue.
   const sent = closing || ofPosition(q.a) ? await landed(q.coin) : [];
   const held = q.barrier === 'read' || q.barrier === 'sized' ? await caughtUp(q.coin, q.barrier === 'read', closing, sent) : undefined;
   if (!queues.get(q.coin)?.includes(q)) return pump(q.coin);
   q.running = true;
-  const why = q.coin !== market.coin ? 'market switched' : q.user !== viewAddress() ? 'account switched' : changed(q) ? 'ticket changed' : blocked(q.a, true);
+  const why = q.coin !== market.coin ? 'market switched' : q.user !== viewAddress() ? 'account switched' : changed(q) ? 'ticket changed' : late ? 'Close all is not answered yet' : blocked(q.a, true);
   if (why) toast.error(`${q.a.label} dropped: ${why}${q.kept ? '. Its stop is cancelled too' : ''}`, SIDE[q.a.id]);
   else await run(q.a, held);
   const rest = (queues.get(q.coin) ?? []).filter((x) => x !== q);
@@ -241,7 +245,10 @@ export function activateAction(a: ActionDef): boolean {
   if (a === escape) clearQueued();
   // One not sent yet would go out only for this key to cancel it, and hold the cancel up.
   if (CANCELS.has(a.id) && a.id !== 'cancelLast') clearQueued((q) => q.coin === market.coin && RESTS.has(q.a.id) && (!SIDE[a.id] || SIDE[q.a.id] === SIDE[a.id]));
-  if (a.gate === 'A' || GLOBAL.has(a.id)) void run(a);
+  if (a.id === 'closeAll' || a.id === 'closeAllAlo') {
+    clearQueued((q) => q.a.gate === 'X');
+    const going = (closingAll = Promise.all([closingAll, run(a)]).then(() => void (closingAll === going && (closingAll = undefined))));
+  } else if (a.gate === 'A' || GLOBAL.has(a.id)) void run(a);
   else enqueue(a);
   return true;
 }

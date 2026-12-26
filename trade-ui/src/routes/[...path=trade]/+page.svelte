@@ -373,17 +373,19 @@
     persist();
   }
 
-  const CHART_MIN = 320, TOP_MIN = 320, BOTTOM_MIN = 140, SUMMARY_MIN = 140, TALL_BOOK_MIN = 120, TALL_PANEL_MIN = 240;
+  const CHART_MIN = 320, TOP_MIN = 320, BOTTOM_MIN = 140, SUMMARY_MIN = 140, TALL_PANEL_MIN = 240;
   const DESKTOP_RESERVE = 0.2, DEFAULT_BOOK = 240;
   let gridW = $state(0), gridH = $state(0), vh = $state(0), marketBandH = $state(0);
   let sidebarH = $state(0), sidebarTradeH = $state(0), phoneH = $state(0);
   const quickCoins = $derived(topChips());
   const quickRow = $derived(!zen && quickCoins.length > 0);
   const ticketH = $derived(180 + 33 * settings.display.fs);
+  // Its bars and three rows a side, which grow with the text.
+  const tallBookMin = $derived(Math.ceil(14.5 * settings.display.fs));
   const portrait = new MediaQuery('max-aspect-ratio: 3/4');
   const tallScreen = $derived(!phone.current && portrait.current && vh >= 1440);
   const defaultTallBottom = $derived(Math.round(vh * 0.2));
-  const tall = $derived(tallScreen && !zen && gridH >= ticketH + TALL_BOOK_MIN + SUMMARY_MIN + defaultTallBottom);
+  const tall = $derived(tallScreen && !zen && gridH >= ticketH + 120 + SUMMARY_MIN + defaultTallBottom);
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
   // Measured on every window resize, so a size saved on a wider screen shrinks to fit without being overwritten.
   function fit(l: Layout): Layout & { phone: number } {
@@ -398,7 +400,7 @@
     // Tall portrait stacks the book above the ticket in one column, so only that column's width is kept.
     const tallPanel = clamp(l.tallPanel || Math.max(PANEL_MIN, Math.round(gridW * 0.25)), TALL_PANEL_MIN, cols);
     const rows = gridH ? gridH - (tall ? marketBandH + 3 : 2) - Math.max(TOP_MIN, ticketH) : Infinity;
-    const defaultTallSummary = Math.min(Math.round(vh * 0.18), rows - TALL_BOOK_MIN - defaultTallBottom);
+    const defaultTallSummary = Math.min(Math.round(vh * 0.18), rows - tallBookMin - defaultTallBottom);
     const tallMid = tall ? clamp(l.tallMid || defaultTallSummary, SUMMARY_MIN, rows - BOTTOM_MIN) : l.tallMid;
     const tallBottom = tall ? clamp(l.tallBottom || defaultTallBottom, BOTTOM_MIN, rows - tallMid) : l.tallBottom;
     const bottom = clamp(l.bottom || Math.ceil((gridH - 1) * DESKTOP_RESERVE), BOTTOM_MIN, gridH ? gridH - 1 - TOP_MIN : Infinity);
@@ -518,7 +520,7 @@
   {:else}
     <main
       class="grid" class:tall bind:clientWidth={gridW} bind:clientHeight={gridH}
-      style:grid-template-columns={columns} style:grid-template-rows={tall ? `${summaryH}px auto ${min.book ? 'auto minmax(0, 1fr)' : `minmax(${TALL_BOOK_MIN}px, 1fr) minmax(0, auto)`} ${bottomH}px` : shown.account ? `minmax(0, 1fr) ${gridH ? `${bottomH}px` : `max(${BOTTOM_MIN}px, ${DESKTOP_RESERVE * 100}%)`}` : 'minmax(0, 1fr)'} style:grid-template-areas={areas}
+      style:grid-template-columns={columns} style:grid-template-rows={tall ? `${summaryH}px auto ${min.book ? 'auto minmax(0, 1fr)' : `minmax(${tallBookMin}px, 1fr) minmax(0, auto)`} ${bottomH}px` : shown.account ? `minmax(0, 1fr) ${gridH ? `${bottomH}px` : `max(${BOTTOM_MIN}px, ${DESKTOP_RESERVE * 100}%)`}` : 'minmax(0, 1fr)'} style:grid-template-areas={areas}
     >
       {#if tall}<div class="market-band" bind:offsetHeight={marketBandH}>
         {@render pinnedMarkets()}

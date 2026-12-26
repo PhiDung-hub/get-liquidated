@@ -133,7 +133,7 @@
       {#if exposure.length}
         <section aria-label="Exposure">
           <h4 data-tone="risk">Exposure</h4>
-          <table>
+          <table class="exposure">
             <thead><tr><th>Coin</th><th>Position</th><th class="buy">Buys</th><th class="sell">Sells</th></tr></thead>
             <tbody>
               {#each exposure as x (x.coin)}
@@ -180,6 +180,7 @@
   th:first-child, td:first-child { width: 100%; min-width: 5ch; max-width: 0; padding-left: 0; overflow: hidden; text-overflow: ellipsis; }
   th:not(:first-child), td:not(:first-child) { text-align: right; }
   .balances th:not(:first-child), .balances td:not(:first-child) { padding-left: 5px; }
+  .exposure th:not(:first-child), .exposure td:not(:first-child) { padding-left: 8px; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .account-block { padding: 0; border-top-width: .5px; }
     .account-block > h4:first-child { display: none; }

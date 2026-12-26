@@ -272,6 +272,7 @@
   let corner = [0, 0];
   function grabPopup(e: PointerEvent & { currentTarget: HTMLElement }) {
     if (e.button) return;
+    e.preventDefault();
     const { right, bottom } = e.currentTarget.parentElement!.getBoundingClientRect();
     corner = [right - e.clientX, bottom - e.clientY];
     e.currentTarget.setPointerCapture(e.pointerId);

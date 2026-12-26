@@ -14,7 +14,7 @@ import { toast } from '$lib/ui/toast.svelte';
 import { enter, ui } from '$lib/ui/state.svelte';
 import { ticket } from '$lib/orders/ticket.svelte';
 import { isTouch, isTyping, openDialog } from '$lib/ui/touch';
-import { MODIFIER_CODES, ACTIONS, SIDE, bindingsFor, codeOf, keyLabel, dropShadowed, lookup, type ActionDef, type ActionId } from './keymap';
+import { MODIFIER_CODES, ACTIONS, SIDE, altGr, bindingsFor, codeOf, keyLabel, dropShadowed, lookup, type ActionDef, type ActionId } from './keymap';
 import { armed, touch, queues, clearQueued, type Barrier, type Queued } from './armed.svelte';
 import { HANDLERS, SIZED, scaleFromTicket } from './actions';
 import { settings } from '$lib/settings/settings.svelte';
@@ -277,6 +277,11 @@ function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Enter' && e.target === document.body && !ui.overlay && !menus.open) {
     const box = chatBox();
     if (box instanceof HTMLTextAreaElement && box.value) return e.preventDefault(), box.focus();
+  }
+  if (altGr(e)) {
+    const meant = !isTyping(e.target) && lookup(codeOf(e) || e.code, e.shiftKey, true);
+    if (meant) toast.error(`${meant.label} not run: use the left Alt key`);
+    return;
   }
   if (!isTyping(e.target) && !e.altKey && !e.shiftKey) {
     if (!ui.overlay && !menus.open && !lookup(codeOf(e), false, false) && /^[0-9]$/.test(e.key)) {

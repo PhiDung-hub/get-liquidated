@@ -217,14 +217,19 @@ function validCompare(raw: Record<string, unknown>, warn: string[]): Record<stri
 }
 
 const stored = load<any>(KEY, undefined);
-// Each tab reopens on its own order type and size unit, whichever tab saved last.
-const PANEL_KEY = 'trade-ui:tab-panel';
+// Each tab reopens on its own order type, size unit, timeframe, scale and Zen Mode, whichever tab saved last.
+const PANEL_KEY = 'trade-ui:tab-panel', VIEW_KEY = 'trade-ui:tab-view';
 try {
   const own = JSON.parse(sessionStorage.getItem(PANEL_KEY) ?? 'null');
   if (stored && own) stored.panel = own;
+  const view = JSON.parse(sessionStorage.getItem(VIEW_KEY) ?? 'null');
+  if (stored && view) (stored.chart = { ...stored.chart, ...view.chart }), (stored.display = { ...stored.display, ...view.display });
 } catch { /* no session storage */ }
-function keepPanel(panel: Settings['panel']) {
-  try { sessionStorage.setItem(PANEL_KEY, JSON.stringify(panel)); } catch { /* it opens on the last saved one */ }
+function keepTab({ panel, chart: { interval, scaleMode }, display: { zen, zenOpen } }: Settings) {
+  try {
+    sessionStorage.setItem(PANEL_KEY, JSON.stringify(panel));
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify({ chart: { interval, scaleMode }, display: { zen, zenOpen } }));
+  } catch { /* it opens on the last saved one */ }
 }
 const initial = merge(DEFAULTS, upgrade(stored), '', []) as Settings;
 // An unknown stored order type opens on Limit, not the Market default, so one click can't send a market order.
@@ -233,7 +238,7 @@ if (stored?.panel?.kind !== undefined && initial.panel.kind !== stored.panel.kin
 if (initial.display.layout.book === 320 && initial.display.layout.panel === 340) Object.assign(initial.display.layout, { book: 0, panel: 0 });
 // The phone tabs replaced the collapsible phone chart; a chart left open becomes the Market tab.
 if (stored?.display?.phoneTab === undefined && stored?.display?.mobileChart === true) initial.display.phoneTab = 'market';
-keepPanel(initial.panel);
+keepTab(initial);
 export const settings = $state<Settings>(initial);
 /** MFE & MAE belong to the position, so they show only with Positions & orders. */
 export const extremesOn = () => settings.chart.indicators.extremes.on && settings.chart.indicators.positions.on;
@@ -324,7 +329,7 @@ export function persist(): string[] {
   if (owner) saveEntry(owner, sizesOf(saved));
   else globalSizes = sizesOf(saved);
   save(KEY, { ...saved, ...globalSizes });
-  keepPanel(saved.panel);
+  keepTab(saved);
   return bad;
 }
 export const exportJson = () =>

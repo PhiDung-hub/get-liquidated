@@ -1151,7 +1151,10 @@
         format(snap[snap.length - 1].close);
         draw();
         drawFlowSoon();
+        // The range event of setData came before these bars counted as loaded; a date to show moves the view and brings its own.
+        const view = goal ? null : c.timeScale().getVisibleLogicalRange();
         reveal();
+        if (view) older(view);
       };
       load();
       // Bars that came while another phone tab hid the chart.
@@ -1567,7 +1570,7 @@
   .intervals .copilot-launch:hover, .intervals .copilot-launch[aria-expanded='true'] { background: var(--surface); color: var(--bright); }
   .copilot-launch span { color: var(--accent); }
   .wrap > :global(.annotation-chat.top) { top: 40px; }
-  .wrap:has(> :global(.copilot:not(.free))) > :global(.annotation-chat) { right: min(calc(var(--axis-w, 0px) + var(--dock-w, 340px) + 16px), 12px + 50%); }
+  .wrap:has(> :global(.copilot:not(.free))) > :global(.annotation-chat) { right: clamp(12px, 100% - min(var(--aw, 380px), 100% - 24px) - 12px, var(--axis-w, 0px) + var(--dock-w, 340px) + 16px); }
   .chart-refresh { position: absolute; z-index: 2; transform: translateX(-50%); opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0.15s; }
   .chart-refresh.shown, .chart-refresh:focus-within { opacity: 1; visibility: visible; }
   .chart-refresh button { width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0; border-radius: 0; border: 0; background: none; color: var(--dim); font-size: 16px; line-height: 1; }

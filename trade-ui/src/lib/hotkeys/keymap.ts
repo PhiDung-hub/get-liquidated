@@ -123,6 +123,9 @@ export function keyLabel(b: Binding): string {
   return mods ? mods + (base.length === 1 ? base.toUpperCase() : base) : base;
 }
 
+/** Right Alt on UK, German and similar layouts reports no Alt, so its keys would run the plain action. Firefox on a Mac sets AltGraph beside Alt for Option. */
+export const altGr = (e: KeyboardEvent) => !e.altKey && e.getModifierState('AltGraph');
+
 export type Capture = { binding: Binding; warning?: string } | { error: string };
 
 const RESERVED_WITH_MOD = new Set(['KeyW', 'KeyT', 'KeyN', 'KeyR', 'KeyL', 'Tab']);
@@ -140,6 +143,7 @@ export function checkCapture(e: KeyboardEvent): Capture {
     if (RESERVED_WITH_MOD.has(code)) return { error: `${mod}+${name} is reserved by the browser` };
     return { error: `${mod} combinations are ignored by the hotkey listener` };
   }
+  if (altGr(e)) return { error: 'The right Alt key types symbols on this keyboard. Use the left Alt.' };
   if (!code) return { error: `${e.key} cannot be a hotkey on this keyboard layout` };
   if (RESERVED_BARE.has(code) || (code === 'Escape' && e.shiftKey) || (e.altKey && RESERVED_ALT.has(code))) return { error: `${name} is reserved by the browser` };
   if (code === 'Escape') return { error: 'Esc closes overlays and cannot be rebound' };

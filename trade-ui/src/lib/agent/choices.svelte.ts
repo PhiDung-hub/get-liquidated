@@ -106,7 +106,8 @@ function order(c: Kind<'order'>, x: Ctx): View {
   const wrong = px ? legs.find((l) => reached(buy, l, px, a)) : undefined;
   // An entry away from price can have a target price was past all along: only one it passed since the answer is over.
   const ahead = legs.filter((l) => !px || l.name === 'SL' || !reached(buy, l, seen.px, a));
-  const flipped = Math.sign(p?.szi ?? 0) !== Math.sign(seen.szi);
+  // From flat, a position is the first part of the same plan.
+  const flipped = !!seen.szi && Math.sign(p?.szi ?? 0) !== Math.sign(seen.szi);
   return {
     label: `${buy ? 'Buy' : 'Sell'} ${fmtSz(size)} ${px ? `at ${show(px, a)}` : 'at market'}`,
     beside: legs.length ? [{ text: legs.map((l) => `${l.name} ${show(l.px, a)}`).join(' · ') }] : [],

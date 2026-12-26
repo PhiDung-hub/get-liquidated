@@ -7,7 +7,7 @@
   import { ui } from './state.svelte';
   import Coin from './Coin.svelte';
   import { compared, toggleCompare } from './chart/compare.svelte';
-  import { isTouch } from './touch';
+  import { isTouch, pressedRow } from './touch';
 
   /** compare: a pick adds or removes a compared market on the chart and the picker stays open. */
   let { compare = false }: { compare?: boolean } = $props();
@@ -209,9 +209,9 @@
       {#each list.slice(0, limit) as a, i (a.name)}
         {@const c = meta.ctxs.get(a.name)}
         {@const on = settings.favourites.includes(a.name)}
-        <tr data-testid="picker-row" data-coin={a.name} class:picked={compare && compared().includes(a.name)} class:hi={i === hi} onclick={() => choose(a.name)}>
+        <tr data-testid="picker-row" data-coin={a.name} class:picked={compare && compared().includes(a.name)} class:hi={i === hi} onclick={(e) => pressedRow(e, e.currentTarget) && choose(a.name)}>
           {#if !compare}<td class="stars">
-            <button class="star" class:on aria-pressed={on} aria-label="Favourite {a.name}" title="Favourite" onclick={(e) => (e.stopPropagation(), toggleFav(a.name))}>★</button>
+            <button class="star" class:on aria-pressed={on} aria-label="Favourite {a.name}" title="Favourite" onclick={(e) => (e.stopPropagation(), pressedRow(e, e.currentTarget.closest('tr')!) && toggleFav(a.name))}>★</button>
           </td>{/if}
           <!-- A phone shows each row on two lines: volume and OI under the market, the 24h change under the price. -->
           <td><Coin coin={a.name} quote={a.collateral} lev={a.maxLeverage} /><span class="line2 dim" data-testid="picker-vol-oi">Vol {brief(vol(a.name), a.spot ? a.collateral : undefined)}{a.spot ? '' : ` · OI ${oiBrief(a)}`}</span></td>

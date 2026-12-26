@@ -120,11 +120,11 @@ function report(coin: string, entries: Entry[], group: string, head: string) {
   const show = () => {
     const bad = entries.map((e) => [e, problem(coin, e)] as const).filter((x): x is readonly [Entry, string] => x[1] !== null);
     const why = new Map<string, number>();
-    // A failed bracket exit is named, so a missing stop-loss is never hidden behind the entry's side.
+    // A failed exit is named, so a missing stop-loss is never hidden behind the entry's side.
     // Definite failures first, then the stop-loss, so no other leg's text can push one out of the shown reasons.
     const rank = (e: Entry) => 2 * +(e.state === 'unknown') + +(e.exit !== 'sl');
     for (const [e, p] of bad.toSorted(([a], [b]) => rank(a) - rank(b))) {
-      const k = e.exit && entries.length > 1 ? `${e.exit.toUpperCase()} ${e.triggerPx}: ${p}` : p;
+      const k = e.exit ? `${e.exit.toUpperCase()} ${e.triggerPx}: ${p}` : p;
       why.set(k, (why.get(k) ?? 0) + 1);
     }
     const reasons = [...why].slice(0, 2).map(([p, n]) => (n > 1 && why.size > 1 ? `${p} (×${n})` : p)).join(' · ') + (why.size > 2 ? ` · +${why.size - 2} more` : '');

@@ -347,8 +347,8 @@ fillEvents.on(() => chases.list.forEach(onFills));
 
 const named = (c: Chase) => `chase ${c.isBuy ? 'buy' : 'sell'} ${nameOf(c.coin)}`;
 
-/** Always sends: after a modify the ledger state of a chase cloid is not authoritative. True once the exchange answered, so nothing rests under the cloid. */
-async function cancelOwn(c: Chase): Promise<boolean> {
+/** Always sends: after a modify the ledger state of a chase cloid is not authoritative. True once the exchange answered, so nothing rests under the cloid. `quiet` when another follows. */
+async function cancelOwn(c: Chase, quiet = false): Promise<boolean> {
   if (!c.cloid) return false;
   markOwnCancel([c.cloid], true);
   try {
@@ -359,11 +359,11 @@ async function cancelOwn(c: Chase): Promise<boolean> {
     if (st === 'success') c.cleared = true;
     const err = statusError(st);
     if (err && BENIGN_CANCEL.test(err)) cancelIfLands(c.coin, [c.cloid]);
-    else if (err) toast.error(`${named(c)} cancel: ${err}`, sideOf(c.isBuy));
+    else if (err && !quiet) toast.error(`${named(c)} cancel: ${err}`, sideOf(c.isBuy));
     return st !== undefined;
   } catch (e) {
     if (!unproven(e)) markOwnCancel([c.cloid], false);
-    toast.error(`${named(c)} ${cancelFailure(e)}`, sideOf(c.isBuy));
+    if (!quiet) toast.error(`${named(c)} ${cancelFailure(e)}`, sideOf(c.isBuy));
     return false;
   }
 }
@@ -432,19 +432,22 @@ function ending(c: Chase, work: () => Promise<void>): Promise<void> {
   return done;
 }
 
-/** Marks the chase stopping and tears it down at once; the promise settles after its cleanup. `abort` vetoes a market leg still to come, also on a chase already stopping. */
-export function stopChase(id: string, reason: string, abort = false): Promise<void> {
+/** Cancels beside an unanswered reprice, which keeps the cloid, so this reaches whichever order is live. */
+const cancelEarly = (c: Chase, rt?: Runtime) => (rt?.op && !rt.reading && c.cloid && !c.cleared ? cancelOwn(c, true) : undefined);
+
+/** Marks the chase stopping and tears it down at once; the promise settles after its cleanup. `abort` vetoes a market leg still to come, also on a chase already stopping. `now` cancels beside an unanswered reprice; off when the caller cancels the order itself. */
+export function stopChase(id: string, reason: string, abort = false, now = abort): Promise<void> {
   const c = chases.list.find((x) => x.id === id);
   if (!c) return Promise.resolve();
   if (abort) c.abort = true;
-  if (c.state !== 'chasing') return stops.get(id) ?? Promise.resolve();
-  c.reason = reason;
   const rt = runtime.get(id);
+  if (c.state !== 'chasing') return void (now && c.state === 'stopping' && cancelEarly(c, rt)), stops.get(id) ?? Promise.resolve();
+  c.reason = reason;
   // HL can hold a fill back for some 5 s, so one that raced the last reprice can show after the stop.
   c.watched = true;
   setTimeout(() => (runtime.delete(id), (c.watched = false)), 10_000);
   rt?.offs.forEach((off) => off());
-  return ending(c, () => cleanup(c, rt, reason));
+  return ending(c, () => cleanup(c, rt, reason, now));
 }
 
 /** An order a stop leaves resting is cut to what is left, again if a fill raced the cut, else cancelled. */
@@ -456,12 +459,14 @@ async function trim(c: Chase, rt: Runtime) {
   if (c.abort || c.uncertain || excess(c)) await cancelOwn(c);
 }
 
-async function cleanup(c: Chase, rt: Runtime | undefined, reason: string) {
+async function cleanup(c: Chase, rt: Runtime | undefined, reason: string, now: boolean) {
+  const early = now ? cancelEarly(c, rt) : undefined;
   // Let an in-flight placement or modify land first, so c.cloid names the order that is actually live.
   if (!(rt?.reading && CANCELS.has(reason))) await rt?.op?.catch(() => {});
+  if (early) await early;
   if (reason !== 'filled' && reason !== 'cancelled') toast.error(`${named(c)} stopped: ${reason}`, sideOf(c.isBuy));
   try {
-    if (CANCELS.has(reason) || c.abort || (reason === 'filled' && excess(c))) await cancelOwn(c);
+    if (CANCELS.has(reason) || c.abort || (reason === 'filled' && excess(c))) c.cleared || (await cancelOwn(c));
     else if (marketsOnStop(c, reason) && cancelledElsewhere(c)) toast.error(`${named(c)}: cancelled elsewhere, market leg skipped`, sideOf(c.isBuy));
     else if (marketsOnStop(c, reason)) await marketRest(c);
     else if (rt && reason !== 'cancelled elsewhere' && excess(c)) await trim(c, rt);

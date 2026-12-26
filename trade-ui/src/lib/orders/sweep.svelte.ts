@@ -11,9 +11,9 @@ import { clearQueued } from '$lib/hotkeys/armed.svelte';
 
 const onSide = (isBuy: boolean | undefined, buy: boolean) => isBuy === undefined || isBuy === buy;
 
-/** Marks every chase in scope (on one side when `isBuy` is given) stopped, also one already stopping, and vetoes its market leg, without waiting on its in-flight op. */
-const stopChases = (inScope: (coin: string) => boolean, isBuy?: boolean) =>
-  chases.list.filter((c) => c.state !== 'stopped' && inScope(c.coin) && onSide(isBuy, c.isBuy)).map((c) => stopChase(c.id, 'cancelled', true));
+/** Marks every chase in scope (on one side when `isBuy` is given) stopped, also one already stopping, and vetoes its market leg, without waiting on its in-flight op. The orders in `own` are the caller's to cancel. */
+const stopChases = (inScope: (coin: string) => boolean, isBuy?: boolean, own: { cloid?: string }[] = []) =>
+  chases.list.filter((c) => c.state !== 'stopped' && inScope(c.coin) && onSide(isBuy, c.isBuy)).map((c) => stopChase(c.id, 'cancelled', true, !own.some((o) => o.cloid === c.cloid)));
 
 /** Every order a cancel has to reach. A running chase's unlisted order is left out: its stop cancels it. */
 export const restingOrders = () => [
@@ -50,7 +50,7 @@ export async function stopThenCancel(inScope: (coin: string) => boolean, include
   // Read before the stops, which end a chase's claim on its order.
   const orders = restingOrders();
   const groups = unsureGroups((e) => inScope(e.coin) && onSide(isBuy, e.isBuy) && (includeTriggers || !e.trigger));
-  const stopping = stopChases(inScope, isBuy);
+  const stopping = stopChases(inScope, isBuy, orders);
   assertOrdersLoaded();
   const cleared = new Set(chases.list.filter((c) => c.cleared).map((c) => c.cloid));
   const apart = new Set(groups.flat().map((e) => e.cloid));

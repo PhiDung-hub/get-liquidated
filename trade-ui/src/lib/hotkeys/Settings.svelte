@@ -353,7 +353,10 @@
   .display-options label + label { border-top: 1px solid var(--line); }
   .display-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 
-  .exec { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .exec { display: flex; flex-wrap: wrap; }
+  .exec > * { flex: 1 1 18em; min-width: 0; }
+  .exec > :first-child { flex: 1.3 1 26em; }
+  .exec label { grid-template-columns: minmax(0, 1fr) max(120px, 9.6em); }
   section, .hotkey-group { min-width: 0; padding: 10px 12px; background: color-mix(in srgb, var(--surface) 48%, var(--panel)); border: 1px solid var(--line); border-radius: calc(var(--radius) + 2px); }
   .row { display: grid; grid-template-columns: 1fr 70px auto auto; gap: 6px; align-items: center; padding: 1px 0; }
   .keys { font-family: var(--mono); color: var(--accent); }
@@ -367,7 +370,7 @@
   .u { position: relative; display: flex; }
   .u input { width: 100%; padding-right: 2.4em; }
   .u i { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); color: var(--dim); font-style: normal; pointer-events: none; }
-  .hks { display: grid; grid-template-columns: auto auto minmax(0, 1fr) minmax(0, 1fr); gap: 5px 8px; align-items: center; }
+  .hks { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 5px 8px; align-items: center; }
   .hks .keys { justify-self: start; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: max(8px, 0.9em); }
   .hks h4 { grid-column: 1 / -1; }
   .hk { display: contents; }
@@ -384,7 +387,8 @@
     .display-footer { align-items: stretch; flex-direction: column; }
   }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
-    .exec { grid-template-columns: 1fr; }
+    .exec { display: grid; grid-template-columns: minmax(0, 1fr); }
+    .exec label { grid-template-columns: minmax(0, 1fr) max(150px, 9.6em); }
     label { min-height: 36px; }
     .io textarea { font-size: max(16px, 1em); }
     .hks .keys { display: none; }

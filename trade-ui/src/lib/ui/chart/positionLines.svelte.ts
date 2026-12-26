@@ -127,6 +127,12 @@ function extremeLines(p: Position, dec: number | undefined): Line[] {
   return [line('mfe', mfe), line('mae', mae)];
 }
 
+/** The side of the entry the mark is on, for the position line's colour. Apart from the lines, so a price frame redraws them only when it flips. */
+const gain = $derived.by(() => {
+  const p = positionOf(market.coin), mark = market.ctx?.markPx;
+  return p ? Math.sign(mark ? (mark - p.entryPx) * Math.sign(p.szi) : p.uPnl) : 0;
+});
+
 /** The coin's lines, resting limits' tags first (they sit under every other label); a held drag shows its order's label at the held price, or for the position the exit it would place, with why that would be refused in place of its PnL. By finger the order's own label stays and the moving one says only what and where, as the strip has the rest. */
 function linesFor(coin: string, held?: Held | null): Line[] {
   const dec = meta.byName.get(coin)?.szDecimals;
@@ -142,7 +148,7 @@ function linesFor(coin: string, held?: Held | null): Line[] {
   const drawn = moved ? [orderLine({ ...moved, sz: openSize(moved) || moved.sz }, p, dec, held!.px)] : p && held?.key === 'position' ? [refused(exitLine(p, held.px, dec, held.exit?.order, held.finger?.tp))] : [];
   const exit = mouse ? drawn : drawn.map((l): Line => ({ ...l, key: 'exit', kind: 'exit', o: undefined, tag: false, parts: [`${l.name} ${l.px}`] }));
   if (!p) return [...tags, ...orders, ...exit];
-  const pos: Line = { key: 'position', kind: 'position', price: round(p.entryPx, dec), parts: [`PnL ${fmtUsdShort(p.uPnl)}`, fmtSz(p.szi, dec)], hint: `Funding since open: ${fmtUsd(-p.fundingSinceOpen)} (positive received, negative paid)`, buy: p.szi > 0, pnl: p.uPnl, gain: market.ctx?.markPx ? (market.ctx.markPx - p.entryPx) * Math.sign(p.szi) : p.uPnl };
+  const pos: Line = { key: 'position', kind: 'position', price: round(p.entryPx, dec), parts: [`PnL ${fmtUsdShort(p.uPnl)}`, fmtSz(p.szi, dec)], hint: `Funding since open: ${fmtUsd(-p.fundingSinceOpen)} (positive received, negative paid)`, buy: p.szi > 0, pnl: p.uPnl, gain };
   const liq: Line[] = [];
   if (p.liqPx && p.liqPx > 0) {
     const price = `Liq ${fmtPx(p.liqPx, dec)}`;

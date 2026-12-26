@@ -33,7 +33,6 @@ export async function fillTicket(s: Terms) {
   Object.assign(ticket, { kind: s.kind, isBuy: s.side === 'buy', ...(s.px !== null && { px: px(s.px) }), size, unit: s.unit, reduceOnly: false, tpsl, tp: px(s.tp), sl: px(s.sl) });
   if (s.px !== null) autoPx.text = '';
   if (s.kind === 'limit') ticket.tif = 'Gtc';
-  settings.panel.sizeUnit = s.unit;
   settings.display.minimized.trade = false;
   if (inZen()) settings.display.zenOpen.order = true;
   if (ui.chartFull) chartCmd('fullscreen');

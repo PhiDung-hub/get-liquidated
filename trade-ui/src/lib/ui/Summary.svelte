@@ -73,12 +73,15 @@
   function figures(points: Point[], sized: boolean) {
     const none = { usd: 0, pct: 0, from: 0, to: 0 }, start = { t: points[0].t, pnl: 0, value: 0, worth: 1 };
     // `worth` is what $1 left in the account became, whatever was put in or taken out.
-    let [put, last, top, high, byPct, byUsd] = [0, start, start, start, none, none];
+    let [put, last, top, high, byPct, byUsd, run, unmeasured] = [0, start, start, start, none, none, 0, 0];
     const rows = points.map((p): Row => {
       put = Math.max(put, p.value - p.pnl);
       const gain = p.pnl - last.pnl, money = Math.max(MIN_MONEY, last.value, p.value - gain);
-      last = { ...p, worth: last.worth * (1 + Math.max(-1, gain / money)) };
-      if (last.worth > top.worth) top = last;
+      // Deposited, traded and withdrawn between two points: there is no telling what the gain was a share of.
+      const blind = last.value < MIN_MONEY && p.value < MIN_MONEY;
+      if (blind) unmeasured = Math.max(unmeasured, (run = Math.max(0, run - gain)));
+      last = { ...p, worth: blind ? last.worth : last.worth * (1 + Math.max(-1, gain / money)) };
+      if (last.worth > top.worth || (blind && last.worth === top.worth)) top = last;
       if (p.pnl > high.pnl) high = last;
       const pct = 1 - last.worth / top.worth, usd = high.pnl - p.pnl;
       if (pct > byPct.pct) byPct = { usd: top.pnl - p.pnl, pct, from: top.t, to: p.t };
@@ -87,7 +90,7 @@
       return { ...p, share: sized && put >= MIN_MONEY && Math.abs(p.pnl) >= HALF_CENT && shown ? share : NaN };
     });
     const first = points[0];
-    return { rows, fall: sized && put >= MIN_MONEY && byPct.pct >= MIN_SHARE ? byPct : byUsd, net: last.value - last.pnl - (first.value - first.pnl) };
+    return { rows, fall: sized && put >= MIN_MONEY && byPct.pct >= MIN_SHARE && byPct.usd >= unmeasured ? byPct : byUsd, net: last.value - last.pnl - (first.value - first.pnl) };
   }
 
   /** Inline, as WebKit may look for a stylesheet's #id in the stylesheet. */

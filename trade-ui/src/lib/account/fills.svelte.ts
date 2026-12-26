@@ -25,6 +25,8 @@ export const liveFills = emitter<Fill[]>();
 /** A spot buy's fee is taken out of the coins it brought, and a maker's rebate on a sell is paid in the coin sold: priced at the fill, as Hyperliquid does. */
 export const feeInCoin = (f: Fill) => isSpot(f.coin) && f.feeToken !== quoteOf(f.coin) && (f.side === 'B' || f.feeToken === symOf(f.coin));
 export const netPnl = (f: Fill) => f.closedPnl - (feeInCoin(f) ? f.fee * f.px : f.fee);
+/** For totals: a spot buy's fee in coins is already in the closed PnL of the sale, as Hyperliquid's entry price counts only the coins received. */
+export const bookedPnl = (f: Fill) => (feeInCoin(f) && f.side === 'B' ? f.closedPnl : netPnl(f));
 const filledByOrder = $derived.by(() => {
   const totals = new Map<string, number>();
   for (const f of fills.list) {

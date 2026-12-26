@@ -33,6 +33,8 @@
   const d = t.szDecimals;
   const order = $derived(openOrders.list.find((o) => o.oid === first.oid));
   let pxText = $state(String(first.limitPx));
+  /** The size the box last followed: it follows fills until another is typed. */
+  let seen = $state(first.sz);
   let sizeText = $state(String(first.sz));
   let top = $state(untrack(() => (coin === market.coin ? { bid: bbo.bid, ask: bbo.ask } : { bid: 0, ask: 0 })));
   let busy = $state(false);
@@ -47,10 +49,17 @@
   const sz = $derived(roundSz(Number(sizeText) || 0, d));
   const held = $derived(Math.abs(positionOf(coin)?.szi ?? 0));
   const no = $derived(order ? pastExit(order, px) || spotGrowth(order, px, sz) : '');
-  const left = $derived(order ? openSize(order) : 0);
+  const left = $derived(order ? roundSz(openSize(order), d) : 0);
+  $effect(() => {
+    if (busy || !(left > 0) || left === seen || sizeText !== String(seen)) return;
+    // Never under the cursor: the next key would land in another number.
+    if (document.activeElement?.matches('[data-testid="edit-size"]')) return;
+    sizeText = String(left);
+    seen = left;
+  });
   const error = $derived(
     !order ? 'The order has left the book.'
-    : left < first.sz - 1e-9 || order.sz !== first.sz ? `Its size is now ${fmtSz(left, d)}: close and reopen to edit it.`
+    : left !== seen ? `Its size is now ${fmtSz(left, d)}: close and reopen to edit it.`
     : !(px > 0) ? 'Enter a price.'
     : !(Number(sizeText) > 0) ? 'Enter a size.'
     : !(sz > 0) ? `Size rounds to 0 at ${d} decimals.`
@@ -60,7 +69,7 @@
     : order.reduceOnly && sz > held + 1e-12 ? `Reduce-only: more than the ${fmtSz(held, d)} position.`
     : !order.reduceOnly && sz * px < MIN_NOTIONAL ? `Below HL's ${minLabel(coin)} minimum: ${underMin(coin, sz * px)}.`
     : no ? no
-    : px === order.limitPx && sz === order.sz ? 'No change.'
+    : px === order.limitPx && sz === left ? 'No change.'
     : ''
   );
 
@@ -90,7 +99,7 @@
   <Field label="Size" bind:value={sizeText} cut={(v) => cutSz(v, d)} testid="edit-size" placeholder="0">
     {#snippet suffix()}{symOf(coin)}{/snippet}
   </Field>
-  <p class="dim">Was {fmtSz(first.sz, d)} at {fmtPx(first.limitPx, d, t.spot)}. Same side, TIF and reduce-only; one modify, nothing sent before Confirm.</p>
+  <p class="dim">Was {fmtSz(seen, d)} at {fmtPx(first.limitPx, d, t.spot)}. Same side, TIF and reduce-only; one modify, nothing sent before Confirm.</p>
   {#if error}<p class="err" data-testid="edit-error">{error}</p>{/if}
   <p data-testid="edit-summary"><span class:buy={isBuy} class:sell={!isBuy}>{isBuy ? 'Buy' : 'Sell'}</span> {sz} {symOf(coin)}{px > 0 ? ` at ${px} · ${fmtIn(sz * px, quoteIn(coin))}` : ''}</p>
 </Dialog>

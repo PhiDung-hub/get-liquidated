@@ -4,7 +4,7 @@ import { lastHeard, serverNow } from '$lib/transport/clock';
 import { net } from '$lib/transport/network';
 import { arr, num } from '$lib/util/parse';
 import { load, note } from '$lib/util/storage';
-import { feeInCoin, fill, fills, netPnl, type Fill } from './fills.svelte';
+import { bookedPnl, fill, fills, type Fill } from './fills.svelte';
 
 export const DAY_MS = 86_400_000;
 export const dayOf = (t: number) => Math.floor(t / DAY_MS);
@@ -14,8 +14,7 @@ export interface Day { closed: number; fees: number; funding: number }
 const none = (): Day => ({ closed: 0, fees: 0, funding: 0 });
 function trade(day: Day, f: Fill) {
   day.closed += f.closedPnl;
-  // A spot buy's fee in coins is already in the closed PnL of the sale: Hyperliquid's entry price counts only the coins received.
-  if (!(feeInCoin(f) && f.side === 'B')) day.fees += f.closedPnl - netPnl(f);
+  day.fees += f.closedPnl - bookedPnl(f);
 }
 
 const KEY = 'trade-ui:days', KEPT_DAYS = 92, KEPT_ACCOUNTS = 5;

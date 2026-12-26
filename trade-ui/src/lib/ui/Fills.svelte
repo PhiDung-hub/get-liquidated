@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { ADL, asGroup, entrySizeOf, fills, groupFills, netPnl, REPRICED_MS, type Fill, type FillGroup } from '$lib/account/fills.svelte';
+  import { ADL, asGroup, bookedPnl, entrySizeOf, fills, groupFills, REPRICED_MS, type Fill, type FillGroup } from '$lib/account/fills.svelte';
   import { cards, Folds, inFilter, Sorter, szDecimals as dec } from './tables.svelte';
   const folds = new Folds<string>();
   const known = (v: number) => (Number.isFinite(v) ? v : null);
@@ -37,7 +37,7 @@
   const rows = $derived(sorter.sort(orders).slice(0, 500));
   const placed = $derived(new Map(ledger.entries.map((e) => [e.cloid, e])));
   const resting = $derived(new Map(openOrders.list.map((o) => [`${o.coin}:${o.side}:${o.cloid}`, o])));
-  const net = $derived(shown.reduce((s, f) => s + netPnl(f), 0));
+  const net = $derived(shown.reduce((s, f) => s + bookedPnl(f), 0));
 
   folds.offer(() => rows.map((f) => f.id));
   const split = (f: FillGroup) => f.parts.map((p) => asGroup([p]));
@@ -63,14 +63,14 @@
 
 {#if cards.current}
   <div class="bar">
-    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? '~77 days kept by Hyperliquid. ' : ''}TWAP slice fills are not listed. Net of fees.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
+    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? `Since ${fmtWhen(fills.from)}. ` : ''}TWAP slice fills are not listed. Net of fees.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
     <CardSort {sorter} name="fills" />
     <span class="num" class:buy={net >= 0} class:sell={net < 0}>{fmtUsd(net)}</span>
   </div>
 {:else}
   <div class="bar">
-    <span class="dim">{fills.seeded ? `${shown.length} fills · ~77 days kept by Hyperliquid` : 'loading history…'}</span>
-    <span class="num" class:buy={net >= 0} class:sell={net < 0}>total: {fmtUsd(net)} net of fee</span>
+    <span class="dim">{fills.seeded ? `${shown.length} fills since ${fmtWhen(fills.from)}` : 'loading history…'}</span>
+    <span class="num" title="A spot buy's fee in coins counts when the coins are sold." class:buy={net >= 0} class:sell={net < 0}>total: {fmtUsd(net)} net of fee</span>
     <span class="dim">TWAP slice fills are not listed.</span>
   </div>
 {/if}

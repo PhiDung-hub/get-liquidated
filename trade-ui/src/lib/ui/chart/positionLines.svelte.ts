@@ -550,10 +550,8 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   // 'top': on 'normal' a study line crossing the order line (a later series) wins the hover, though the press still grabs the order; the tools' primitive, attached first, still wins ties as its press does.
   const cursor: ISeriesPrimitive<Time> = { hitTest: (_x, y) => ((held ? !held.sent && !held.finger : near(y)) ? { externalId: 'order-line', zOrder: 'top', cursorStyle: 'ns-resize' } : null) };
   series.attachPrimitive(cursor);
-  const positionContext = (coin: string) => {
-    const p = positionOf(coin);
-    return JSON.stringify([viewAddress(), net.current, p?.szi, p?.entryPx]);
-  };
+  /** Its side, not its size: an exit placed here covers what is held when it is sent, so a fill does not end the drag. */
+  const positionContext = (coin: string) => JSON.stringify([viewAddress(), net.current, Math.sign(positionOf(coin)?.szi ?? 0)]);
   const planExit = (h: Held) => {
     if (h.positionContext !== positionContext(h.coin)) throw new Error('Position or account changed: drag again');
     return positionExitForDrag(h.coin, h.px);

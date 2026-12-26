@@ -76,7 +76,7 @@
   function keptPrice(kind: 'TP' | 'SL', text: string, unit: Unit): number | null {
     const k = kept[kind];
     if (!k || k.unit !== unit || k.text !== text) return null;
-    return unit === 'percent' || k.quantity === exitQuantity(kind) || (k.held !== quantity && k.sized === typedSize()) ? k.price : null;
+    return unit === 'percent' || (k.held !== quantity ? k.sized === typedSize() : k.quantity === exitQuantity(kind)) ? k.price : null;
   }
   function trigger(kind: 'TP' | 'SL', text: string, unit = units[kind]): number | null {
     const value = unit === 'price' ? optPx(text, kind) : text.trim() ? Number(text) : null;
@@ -94,12 +94,24 @@
   const typed = (unit: Unit) => (v: string) => (unit === 'price' ? cutPx(v, t) : cutDecimals(v, 2, true));
   // A 2-place ROE % or PnL cannot hold every tick, so a converted value remembers its exact price until it is retyped.
   const kept: Record<'TP' | 'SL', { text: string; unit: Unit; quantity: number; held: number; sized: number | null; price: number } | null> = { TP: null, SL: null };
+  /** The position each ROE % or PnL figure was typed or converted at: it means another price once that changes. */
+  let basis = $state.raw<{ TP?: { size: number; entry?: number }; SL?: { size: number; entry?: number } }>({});
+  const outdated = (kind: 'TP' | 'SL') => basis[kind]?.size !== size || basis[kind]?.entry !== entry;
+  const rebase = (kind: 'TP' | 'SL') => (basis = { ...basis, [kind]: { size, entry } });
+  const stale = (kind: 'TP' | 'SL', i = kinds.indexOf(kind)) => units[kind] !== 'price' && !!(i ? sl : tp).trim() && !untouched(i) && outdated(kind);
+  function type(kind: 'TP' | 'SL', text: string) {
+    if (busy) return;
+    if (outdated(kind)) kept[kind] = null;
+    rebase(kind);
+    if (kind === 'TP') tp = text; else sl = text;
+    forget(kinds.indexOf(kind));
+  }
   /** Another box changed: a figure this one no longer shows was for another size. */
   const forget = (from = -1) => kinds.forEach((kind, i) => { if (i !== from && (i ? sl : tp).trim() !== kept[kind]?.text) kept[kind] = null; });
   function changeUnit(kind: 'TP' | 'SL', unit: Unit) {
     const oldText = kind === 'TP' ? tp : sl;
     // A figure typed for the position before a fill is no price for the one after it.
-    if (units[kind] !== 'price' && oldText.trim() && !untouched(kinds.indexOf(kind)) && keptPrice(kind, oldText, units[kind]) === null && changed()) return;
+    if (stale(kind) && keptPrice(kind, oldText, units[kind]) === null) return;
     let text = oldText;
     try {
       const price = trigger(kind, oldText);
@@ -111,6 +123,7 @@
       }
     } catch { text = ''; }
     units[kind] = unit;
+    rebase(kind);
     if (kind === 'TP') tp = text; else sl = text;
     forget(kinds.indexOf(kind));
   }
@@ -135,15 +148,15 @@
   const mark = $derived.by(() => { try { return markOf(coin); } catch { return NaN; } });
   const authorized = $derived(!!session.agent && session.holdsSigner && session.master === owner);
   const unauthorized = $derived(session.readOnlyReason ? `${session.readOnlyReason}.` : session.linked ? 'This phone needs a new link to confirm.' : 'Enable trading to confirm.');
-  /** A ROE % or PnL figure was for the size and entry shown when it was typed; a price holds through a fill. */
-  const figured = () => kinds.some((kind, i) => units[kind] !== 'price' && (i ? sl : tp).trim() && !untouched(i));
   /** One opened later is another position, also on the same side. */
   let ended = $state(false);
   $effect(() => { if (!p || held !== p) ended = true; });
-  const changed = () => ended || !p || held !== p || viewAddress() !== owner || net.current !== network || ((p.szi !== initial?.szi || p.entryPx !== initial.entryPx) && figured());
+  const changed = () => ended || !p || held !== p || viewAddress() !== owner || net.current !== network;
 
   function preview() {
     if (changed()) throw new Error('Position or account changed. Close and reopen to review it.');
+    const old = kinds.find((kind) => stale(kind));
+    if (old) throw new Error(`Position changed: type the ${old} ${units[old] === 'percent' ? 'ROE %' : 'PnL'} again.`);
     if (!openOrders.loaded) throw new Error('Waiting for open orders.');
     if (signature() !== original) throw new Error('Exit orders changed. Close and reopen to review them.');
     if (!(Number.isFinite(mark) && mark > 0)) throw new Error('No current mark price.');
@@ -179,7 +192,7 @@
   const done = closer();
   /** 'accepted', or why not. */
   async function send({ kind, px, order, sz }: ReturnType<typeof preview>[number]): Promise<string> {
-    if (changed() || !authorized) return 'not sent because position or authorization changed';
+    if (changed() || stale(kind) || !authorized) return 'not sent because position or authorization changed';
     // Recheck each targeted order after the preceding asynchronous exchange response.
     const current = exits().filter((o) => o.orderType.startsWith('Take') === (kind === 'TP'));
     if (order ? JSON.stringify(current) !== JSON.stringify([order]) : current.length > 0) return 'not sent because exit orders changed';
@@ -242,7 +255,7 @@
       <div class="unit"><h4 class:buy={kind === 'TP'} class:sell={kind === 'SL'}>{kind === 'TP' ? 'Take Profit' : 'Stop Loss'}</h4>
         <Menu ariaLabel={`${kind} input mode`} testid={`position-${kind.toLowerCase()}-unit`} value={units[kind]} options={inputModes} onpick={(value) => { if (!busy && value !== units[kind]) changeUnit(kind, value as Unit); }} />
       </div>
-      <Field label={units[kind] === 'price' ? 'Trigger price' : units[kind] === 'percent' ? 'Return on margin' : kind === 'TP' ? 'Profit' : 'Loss'} short={units[kind] === 'price' ? 'Price' : units[kind] === 'percent' ? 'ROE' : undefined} bind:value={() => kind === 'TP' ? tp : sl, (v) => { if (busy) return; if (kind === 'TP') tp = v; else sl = v; forget(i); }} cut={typed(units[kind])} grouped={units[kind] !== 'percent'} near={units[kind] === 'price' ? mark : 0} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
+      <Field label={units[kind] === 'price' ? 'Trigger price' : units[kind] === 'percent' ? 'Return on margin' : kind === 'TP' ? 'Profit' : 'Loss'} short={units[kind] === 'price' ? 'Price' : units[kind] === 'percent' ? 'ROE' : undefined} bind:value={() => kind === 'TP' ? tp : sl, (v) => type(kind, v)} cut={typed(units[kind])} grouped={units[kind] !== 'percent'} near={units[kind] === 'price' ? mark : 0} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
         {#snippet suffix()}{units[kind] === 'percent' ? '%' : quote}{/snippet}
       </Field>
       {#if est}<div class="estimate" data-testid={`position-${kind.toLowerCase()}-estimate`}>

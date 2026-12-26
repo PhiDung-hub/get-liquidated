@@ -27,7 +27,8 @@
   const hour = $derived(publishedHour(now));
   const start = $derived((hour - hours + 1) * HOUR);
   const spot = $derived(isSpot(market.coin));
-  const history = $derived(spot ? null : fundingHistory(market.coin, start));
+  let attempt = $state(0);
+  const history = $derived.by(() => (void attempt, spot ? null : fundingHistory(market.coin, start)));
   const ctx = $derived(market.ctx ?? meta.ctxs.get(market.coin));
   const pct = (rate: number, digits = 4) => `${fmtNum(rate * 100, digits)}%`;
   const xAt = (time: number) => ((time - start) / HOUR + 0.5) * 100 / hours;
@@ -168,7 +169,7 @@
           </div>
         </figure>
       {:else}<p class="dim">No published funding history.</p>{/if}
-    {:catch}<p>Funding history is unavailable.</p>{/await}
+    {:catch}<p role="alert">Funding history is unavailable. <button onclick={() => attempt++}>Retry</button></p>{/await}
   {:else}<p class="dim">Spot markets have no funding payments.</p>{/if}
 </div>
 

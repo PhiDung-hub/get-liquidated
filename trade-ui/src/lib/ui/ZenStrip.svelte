@@ -8,7 +8,7 @@
   import { fmtIn, fmtNum, fmtPct, fmtPx, fmtSz, fmtUsd, pxDecimals } from '$lib/util/format';
   import { settings } from '$lib/settings/settings.svelte';
   import { ui } from './state.svelte';
-  import { phone } from './touch';
+  import { isTouch, phone } from './touch';
   import { toggleZenPart } from './zen';
   import Coin from './Coin.svelte';
   import FundingRate from './FundingRate.svelte';
@@ -52,7 +52,7 @@
         {@const on = settings.display.zenOpen[id]}
         <button class:on aria-pressed={on} data-testid="zen-{id}" aria-label={label} onclick={tap(() => toggleZenPart(id))}>{phone.current ? short : label}</button>
       {/each}
-      <button class="arm" class:armed={armed.on} data-testid="zen-arm" title="Arm / disarm the execution keys" onclick={tap(() => setArmed(!armed.on))}>{armed.on ? 'ARMED' : 'disarmed'}</button>
+      {#if !isTouch() || armed.on}<button class="arm" class:armed={armed.on} data-testid="zen-arm" title="Arm / disarm the execution keys" onclick={tap(() => setArmed(!armed.on))}>{armed.on ? 'ARMED' : 'disarmed'}</button>{/if}
       {#if !phone.current && !ui.chartFull}<ZenToggle />{/if}
     </div>
   </div>

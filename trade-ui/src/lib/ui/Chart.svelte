@@ -913,20 +913,24 @@
     });
     // Capture phase, so a press the tools or an order drag claim (an armed tool, a Shift+drag measure, an order label, a drawing, then an order line) never reaches lightweight-charts' pan.
     const claim = (e: MouseEvent) => tools.down(e) || lines.grab(e);
+    let plain = false;
     el.addEventListener('mousedown', (e) => {
       const on = e.target as Element;
+      plain = false;
       if (on.closest('button, input, textarea')) return;
       if (claim(e)) return void ((document.activeElement as HTMLElement | null)?.blur(), e.preventDefault(), e.stopPropagation());
       if (on.closest('.tag')) return;
       pressPlot(e);
+      plain = true;
       if (!finger) lines.aim(e);
     }, true);
     // Not in the capture phase, where the candle card and an armed tool stop a press of their own.
     el.addEventListener('pointerdown', (e) => void (e.pointerType === 'touch' && e.isPrimary && ((e.target as Element).closest('.tag') ? lines.grab(e, true) : lines.aim(e, true))));
     el.addEventListener('dblclick', (e) => {
       if (onAxis(e)) autoscale();
+      else if (!finger && plain) lines.tap(e);
     });
-    // Touch has no reliable dblclick: two taps within 300 ms and 30 px, each moving under 10 px, reset the price axis or, on the plot, toggle fullscreen.
+    // Touch has no reliable dblclick: two taps within 300 ms and 30 px, each moving under 10 px, reset the price axis or, on the plot, offer a TP or SL there, or toggle fullscreen without a position.
     let press = { t: 0, x: 0, y: 0 }, tap = { t: 0, x: 0, y: 0 };
     // A second finger voids the first one's tap, and holding is no tap, so neither is ever half of a double tap.
     el.addEventListener('pointerdown', (e) => void (press = { t: e.timeStamp, x: e.isPrimary ? e.clientX : Infinity, y: e.clientY }));
@@ -936,7 +940,7 @@
       if (measure.m?.done) clearMeasure();
       const second = e.timeStamp - tap.t < 300 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
       tap = second ? { t: 0, x: 0, y: 0 } : { t: e.timeStamp, x: e.clientX, y: e.clientY };
-      if (second) void (onAxis(e) ? autoscale() : toggleFullscreen());
+      if (second) void (onAxis(e) ? autoscale() : lines.tap(e) || toggleFullscreen());
     });
     chart = c;
     active = command;

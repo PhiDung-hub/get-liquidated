@@ -46,7 +46,7 @@ export function fillProgress(f: Fill) {
   const filled = Math.min(total, Math.max(filledSizeOf(f), entry?.filledSz ?? 0, order ? total - order.sz : 0));
   const remaining = Math.max(0, total - filled);
   const terminal = entry && (entry.state === 'filled' || entry.state === 'canceled' || entry.state === 'error');
-  const working = !terminal && (!!order || entry?.state === 'resting');
+  const working = !terminal && (!!order || entry?.state === 'resting' || (!!entry && unsettled(entry) && !entry.ioc));
   return { total, filled, remaining, working, partial: remaining > Math.max(1e-9, total * 1e-9) };
 }
 

@@ -43,7 +43,7 @@ const GRAB = 4;
 const DEAD = 4;
 const HOLD = 3000;
 const LIFT = 300;
-const AIM = 500;
+const AIM = 2000;
 const SWIPE = 10;
 const EDGE = 32;
 const LOW = 100;
@@ -873,12 +873,12 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     return true;
   };
 
-  /** Leaves the TP or SL px would set waiting in the strip, in place of one an earlier hold made. */
+  /** Leaves the TP or SL px would set waiting in the strip, in place of one an earlier hold made; true once it waits. */
   const offer = (y: number | null) => {
-    if (y === null) return;
+    if (y === null) return false;
     const t = lineLabels.list.find((l) => l.kind === 'position');
     const px = snap(y);
-    if (px === null || !t || !trade() || series.getPane().getHeight() < LOW || (held && (!held.finger?.aim || held.sent))) return;
+    if (px === null || !t || !trade() || series.getPane().getHeight() < LOW || (held && (!held.finger?.aim || held.sent))) return false;
     release();
     const coin = market.coin, context = positionContext(coin);
     const ghost = series.createPriceLine({ price: px, title: '', color: ghostColor(t), lineWidth: 2, axisLabelVisible: true });
@@ -889,10 +889,12 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     show();
     rest();
     check();
+    return true;
   };
   /** Drops what a hold made, unless it was sent. */
   const unaim = () => void (held?.finger?.aim && !held.sent && release());
-  /** A press on the candles that no tool, label or line took. Held still, it offers a TP or SL at its price: by mouse after AIM ms, by finger as it lifts, at the crosshair it held and may have slid. A tap or click on any pane drops the offer, and so does a finger that slides on to aim again. */
+  /** A press on the candles that no tool, label or line took. Held still for AIM ms, it offers a TP or SL at its price: by mouse at once, by finger as it lifts, at the crosshair it held and may have slid since. One that moves sooner only reads the candles or pans. A tap or click on any pane drops the offer. */
+  let endAim = () => {};
   const aim = (e: MouseEvent, finger = false) => {
     if (e.button || e.shiftKey || !(e.target as Element).closest('.tv-lightweight-charts')) return;
     const inside = paneYOf(e) !== null;
@@ -900,28 +902,37 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     if (finger && inside && cross !== null && positionOf(market.coin)?.szi) (scale.point(e), (cross = paneYOf(e)), hover());
     const over = new AbortController();
     const { signal } = over;
-    let still = true;
+    let still = true, aimed = false;
     const end = () => (clearTimeout(timer), over.abort());
-    const timer = finger || !inside ? 0 : setTimeout(() => (offer(cross), (still = !held?.finger?.aim)), AIM);
+    endAim = end;
+    const timer = !inside ? 0 : setTimeout(() => {
+      if (!finger) return offer(cross), void (still = !held?.finger?.aim);
+      if (!lineLabels.list.some((l) => l.kind === 'position') || !trade()) return;
+      aimed = true;
+      unaim();
+      navigator.vibrate?.(10);
+      tip('Slide to a price, then lift to set TP or SL');
+    }, AIM);
     const move = (m: MouseEvent) => {
       if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < (finger || !still ? SWIPE : DEAD)) return;
       // By mouse it is a pan, which takes back what this press offered.
       if (!finger) return end(), void (still || unaim());
-      // A swipe, not a hold: it only slides a crosshair an earlier hold left.
-      if (still && !held?.finger?.aim && m.timeStamp - e.timeStamp < LIFT) return end();
-      still = false;
-      unaim();
+      // By event time, as a busy page can run the timer after the moves that came first.
+      if (!aimed || m.timeStamp - e.timeStamp < AIM) return end(), void (aimed && (lineLabels.strip = null));
     };
     const up = (m: MouseEvent) => {
       end();
       if (!finger ? still : still && m.timeStamp - e.timeStamp < LIFT) return unaim();
-      if (finger && inside) offer(cross);
+      if (aimed) offer(cross);
     };
     window.addEventListener(finger ? 'pointermove' : 'mousemove', move as EventListener, { signal });
     window.addEventListener(finger ? 'pointerup' : 'mouseup', up as EventListener, { signal });
     window.addEventListener('blur', end, { signal });
     if (finger) for (const type of ['pointerdown', 'pointercancel']) window.addEventListener(type, () => (end(), unaim()), { capture: true, signal });
   };
+
+  /** A double tap or click on the candles offers one at once; false where none can be set. */
+  const tap = (e: MouseEvent) => (endAim(), offer(paneYOf(e)));
 
   const off = $effect.root(() => {
     onTheme(() => {
@@ -994,6 +1005,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   return {
     kick,
     grab,
+    tap,
     aim,
     /** The crosshair's y in the price pane, null off it. */
     cross: (y: number | null) => ((cross = y), hover()),

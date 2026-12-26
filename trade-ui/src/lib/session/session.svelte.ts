@@ -182,6 +182,22 @@ async function askAccount(provider: WalletProvider) {
   return account;
 }
 let walletPending = $state(false);
+/** The account the wallet was on when this page last followed or kept it, with that wallet's id: an unlock reports the same one again, which is no switch. */
+let walletAt: string | null = null;
+const walletAtKey = 'trade-ui:wallet-at';
+const atWallet = (account: string) => `${wallets.selected} ${account}`;
+const setWalletAt = (account: string | null) => void (walletAt = account && atWallet(account));
+/** Only a quick reload keeps it: in a tab reopened later the wallet may have moved unseen, and its next real switch must not be taken for an unlock. */
+function keepWalletAt() {
+  try {
+    const [at, left] = JSON.parse(sessionStorage.getItem(walletAtKey) ?? '[]');
+    sessionStorage.removeItem(walletAtKey);
+    if (typeof at === 'string' && Math.abs(Date.now() - left) < 30_000) walletAt = at;
+  } catch (e) { console.warn(`storage: could not read ${walletAtKey}`, e); }
+  addEventListener('pagehide', () => {
+    try { sessionStorage.setItem(walletAtKey, JSON.stringify([walletAt, Date.now()])); } catch (e) { console.warn(`storage: could not save ${walletAtKey}`, e); }
+  });
+}
 /** These sheets show one account's positions or leverage and confirm on Enter, so a wallet switch waits until they close. */
 const sheetOpen = () => ui.overlay === 'sweep' || ui.overlay === 'leverage' || ui.overlay === 'margin' || modal()?.kind === 'leverage';
 const walletBlocked = () => inFlight() || walletPending || sheetOpen();
@@ -194,6 +210,7 @@ export async function initSession() {
   if (u && /^0x[0-9a-fA-F]{40}$/.test(u)) session.watch = u.toLowerCase();
   discoverWallets(followWallet);
   if (session.watch) return;
+  keepWalletAt();
   const linked = linkedAccounts();
   if (linked) {
     session.linked = true;
@@ -205,6 +222,7 @@ export async function initSession() {
   const [account] = await walletAccounts().catch(() => []);
   if (!account || (accounts.list.length && !listed(account))) return;
   rememberWallet();
+  setWalletAt(account);
   return useMaster(addAccount(account));
 }
 
@@ -219,7 +237,10 @@ let dropMoved = () => {};
 
 /** Lists the account the wallet switched to and trades on it, only once Connect is clicked; while busy it is listed and followed once idle. */
 async function connectOffered(account: string) {
-  if (!walletBlocked() || !session.master) return useMaster(addAccount(account));
+  if (!walletBlocked() || !session.master) {
+    setWalletAt(account);
+    return useMaster(addAccount(account));
+  }
   addAccount(account);
   saveAccounts();
   deferred?.drop();
@@ -238,7 +259,10 @@ function followWallet(value: unknown) {
   deferred = null;
   dropOffer();
   const [account] = accounts;
-  if (!account || !session.master || session.linked || account === session.master) return;
+  if (!account || !session.master || session.linked) return;
+  if (account === session.master) return setWalletAt(account);
+  if (walletAt === atWallet(account)) return;
+  setWalletAt(null);
   if (walletBlocked()) {
     deferred = { accounts, drop: toast.sticky(`Wallet switched to ${fmtAddr(account)} — ${sheetOpen() ? 'close the open dialog' : `finish or stop your chases on ${fmtAddr(session.master)}`} to ${listed(account) ? 'follow' : 'connect'} it`) };
     return;
@@ -250,6 +274,7 @@ function followWallet(value: unknown) {
   }
   // The wallet, not this page, moved the account: the next order goes to it, so say so.
   const text = `Wallet switched to ${fmtAddr(account)}: orders now go to this account`;
+  setWalletAt(account);
   useMaster(addAccount(account)).catch((e) => toast.error(e.message));
   if (visible) toast.info(text);
   else dropMoved = toast.sticky(text);
@@ -277,6 +302,7 @@ export async function connectWallet() {
     session.linked = false;
     save(linkedKey(net.current), null);
     stopWatching();
+    setWalletAt(a);
     await useMaster(addAccount(a));
   } finally { walletPending = false; }
 }
@@ -302,6 +328,7 @@ export async function addWalletAccount(refusal: () => string) {
     saveAccounts();
     const why = refusal();
     if (why) throw new Error(`Added ${fmtAddr(account)} to the list; ${why}`);
+    setWalletAt(account);
     await useMaster(account);
   } finally { walletPending = false; }
 }
@@ -442,6 +469,7 @@ async function walletApprove(master: string, agentAddress: string, agentName: st
       throw new Error(`Your wallet is on ${fmtAddr(account)} — switch it to ${fmtAddr(master)} and try again`);
     }
     rememberWallet();
+    setWalletAt(account);
     const chainId = (await provider.request({ method: 'eth_chainId' })) as string;
     unchanged();
     const action: ApproveAgentAction = {
@@ -579,6 +607,7 @@ export async function disconnect() {
     return useMaster(rest[0].address);
   }
   save(linkedKey(net.current), null);
+  setWalletAt(null);
   accounts.list = session.linked ? parseList(load<SavedAccounts>(accountsKey, {})) : [];
   Object.assign(session, { master: null, agent: null, linked: false });
   useSizes(null);

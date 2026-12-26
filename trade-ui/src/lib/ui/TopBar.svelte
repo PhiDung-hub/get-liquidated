@@ -213,7 +213,7 @@
   </header>
   <div class="ticker" data-testid="ticker" role="presentation" onclick={rowClick}>
     <button class="coin" data-testid="market-button" onclick={(e) => ((ui.overlay = 'picker'), e.currentTarget.blur())}>
-      <span class="name"><Coin coin={market.coin} /> ▾</span>
+      <span class="name" class:tight={spot && lastPx && lastPx < 0.1}><Coin coin={market.coin} /> ▾</span>
       {#if !spot && instrument?.maxLeverage}<span class="lev">{instrument.maxLeverage}x</span>{/if}
     </button>
     <div class="price">
@@ -301,6 +301,7 @@
   .connect { background: var(--accent); color: var(--bg); font-weight: 600; padding: 6px 14px; border-radius: var(--radius); }
   .ticker { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 2px 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
   .ticker .coin { display: flex; flex-direction: column; align-items: flex-start; padding: 0; line-height: 1.2; font-size: min(calc(var(--fs) * 1.75), 7vw); }
+  .ticker .tight { font-size: min(calc(var(--fs) * 1.75), 4.2vw); }
   .ticker .lev { font-size: max(8px, calc(var(--fs) * 0.917)); font-weight: 400; color: var(--accent); }
   .price { display: flex; flex-direction: column; font-size: max(8px, calc(var(--fs) * 0.917)); }
   .price .big { font-size: min(calc(var(--fs) * 1.5), 6vw); color: var(--bright); }

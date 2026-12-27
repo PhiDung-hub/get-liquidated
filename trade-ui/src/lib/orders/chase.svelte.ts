@@ -70,17 +70,26 @@ const excess = (c: Chase) => lots(c, c.live - filledSizeOf({ coin: c.coin, oid: 
 const marketsOnStop = (c: Chase, reason: string) =>
   c.onStop === 'market' && (reason === 'cap' || reason === 'timeout' || (reason === belowMin(c.coin) && c.reduceOnly));
 
+async function readBook(coin: string): Promise<Book | null> {
+  const r = await orderInfo<any>({ type: 'l2Book', coin }).catch(() => null);
+  const px = (side: number) => Number(r?.levels?.[side]?.[0]?.px ?? 0);
+  return r?.levels ? { bid: px(0), ask: px(1), time: Number(r.time) || Date.now() } : null;
+}
+
+/** HL sends no bbo on subscribe, only the next change, so the book is read beside it. */
 const firstBbo = (coin: string) => {
   const cached = coin === market.coin && bbo.bid > 0 && bbo.ask > 0 && Date.now() - bbo.seen < 3000;
   if (cached) return Promise.resolve({ bid: bbo.bid, ask: bbo.ask, time: bbo.time });
   return new Promise<Book>((resolve, reject) => {
     const timer = setTimeout(() => (off(), reject(new Error(`no ${nameOf(coin)} book within 3s`))), 3000);
-    const off = watchBbo(coin, (b) => {
-      if (!(b.bid > 0 && b.ask > 0)) return;
+    const take = (b: Book | null) => {
+      if (!(b && b.bid > 0 && b.ask > 0)) return;
       clearTimeout(timer);
       off();
       resolve(b);
-    });
+    };
+    const off = watchBbo(coin, take);
+    void readBook(coin).then(take);
   });
 };
 
@@ -188,20 +197,19 @@ function watch(c: Chase, rt: Runtime) {
   rt.offs.push(() => document.removeEventListener('visibilitychange', onHidden));
   onHidden();
   // The book moved on while the first order was being acknowledged, and only a further change is pushed.
-  if (c.coin === market.coin && bbo.bid > 0 && bbo.ask > 0) quoted(c, rt, { bid: bbo.bid, ask: bbo.ask, time: bbo.time });
+  if (rt.net === socket.reconnects && c.coin === market.coin && bbo.bid > 0 && bbo.ask > 0) quoted(c, rt, { bid: bbo.bid, ask: bbo.ask, time: bbo.time });
   else void requote(c, rt);
 }
 
 const quoted = (c: Chase, rt: Runtime, x: Book) => ((rt.last = x), (rt.seen = socket.reconnects), onBbo(c, rt));
 
-/** HL sends no bbo on subscribe, only the next change, so after a reconnect the book is read, unless a quote comes first. */
+/** After a reconnect the book is read, unless a quote comes first. */
 async function requote(c: Chase, rt: Runtime) {
   const net = socket.reconnects;
   while (c.state === 'chasing' && rt.seen !== net && socket.reconnects === net) {
-    const r = await orderInfo<any>({ type: 'l2Book', coin: c.coin }).catch(() => null);
+    const b = await readBook(c.coin);
     if (rt.seen === net || socket.reconnects !== net) return;
-    const [bid, ask] = [0, 1].map((i) => Number(r?.levels?.[i]?.[0]?.px ?? 0));
-    if (r?.levels) return quoted(c, rt, { bid, ask, time: Number(r.time) || Date.now() });
+    if (b) return quoted(c, rt, b);
     await new Promise((done) => setTimeout(done, 2000));
   }
 }
@@ -369,6 +377,7 @@ const named = (c: Chase) => `chase ${c.isBuy ? 'buy' : 'sell'} ${nameOf(c.coin)}
 /** Always sends: after a modify the ledger state of a chase cloid is not authoritative. True once the exchange answered, so nothing rests under the cloid. `quiet` when another follows. */
 async function cancelOwn(c: Chase, quiet = false): Promise<boolean> {
   if (!c.cloid) return false;
+  const e = entryOf(c.cloid), landing = !!e && unsettled(e);
   markOwnCancel([c.cloid], true);
   try {
     const [st] = await sendAction(signer(), cancelByCloidAction([{ asset: asset(c.coin).index, cloid: c.cloid }]));
@@ -377,6 +386,8 @@ async function cancelOwn(c: Chase, quiet = false): Promise<boolean> {
     applyStatuses([c.cloid], [statusError(st) ? undefined : st] as Status[]);
     if (st === 'success') c.cleared = true;
     const err = statusError(st);
+    // The order can come to rest behind its own cancel, before that is answered.
+    if (err && BENIGN_CANCEL.test(err) && landing && e.state === 'resting') return cancelOwn(c, quiet);
     if (err && BENIGN_CANCEL.test(err)) cancelIfLands(c.coin, [c.cloid]);
     else if (err && !quiet) toast.error(`${named(c)} cancel: ${err}`, sideOf(c.isBuy));
     return st !== undefined;

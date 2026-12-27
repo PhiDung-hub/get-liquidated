@@ -71,18 +71,20 @@ export function sweepOf(e: MouseEvent, kind: SweepKind, filtered = false) {
 }
 
 export type Column<T> = { key: string; label: string; value: (r: T) => string | number | null; title?: string; fixed?: boolean };
-/** Header-click sorting: a first click ascends (time and value descend), a second flips; empty values sort last either way. */
+/** Header-click sorting: a first click ascends (time and value descend), a second flips, a third goes back to the list's own order; empty values sort last either way. */
 export class Sorter<T> {
   key = $state('');
   desc = $state(true);
-  constructor(readonly columns: Column<T>[], key: string, private tie: (a: T, b: T) => number = () => 0) {
-    this.key = key;
+  constructor(readonly columns: Column<T>[], public own: string, private tie: (a: T, b: T) => number = () => 0) {
+    this.key = own;
   }
   toggle(key: string) {
-    this.desc = this.key === key ? !this.desc : key === 'time' || key === 'value';
+    const first = key === 'time' || key === 'value';
+    if (this.key === key && this.desc !== first) return void (this.key = '');
+    this.desc = this.key === key ? !first : first;
     this.key = key;
   }
-  sort(rows: T[], key = this.key, desc = this.desc): T[] {
+  sort(rows: T[], key = this.key || this.own, desc = !this.key || this.desc): T[] {
     const value = this.columns.find((c) => c.key === key)?.value;
     if (!value) return rows;
     return [...rows].sort((a, b) => {

@@ -80,7 +80,7 @@ function exits(c: Kind<'exits'>, x: Ctx): View {
     title: `After fees, before funding and slippage.${was(x)}`,
     off: position(x) ?? past(long, left, x)
       ?? (sl && p?.liqPx && (long ? sl.px <= p.liqPx : sl.px >= p.liqPx) ? ['Beyond liquidation', `The stop at ${show(sl.px, a)} is beyond liquidation at ${show(p.liqPx, a)}.`] : undefined)
-      ?? (many && [`${many.rests.length} ${many.name} orders`, `${many.rests.length} ${many.name} orders: change them in Open orders.`]),
+      ?? (many && [`${many.rests.length} ${many.name} orders`, `${many.rests.length} ${many.name} orders: drag each one's label on the chart, or cancel one in Open orders.`]),
     open: () => (ui.overlay = { kind: 'positionTpsl', coin, focus: left[0].name, tp: left.find((l) => l.name === 'TP')?.px, sl: left.find((l) => l.name === 'SL')?.px })
   };
 }

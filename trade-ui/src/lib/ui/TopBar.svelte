@@ -314,7 +314,10 @@
   :global(:root[data-theme='paper']) .bar .logo { filter: brightness(0.4); }
   .bar [data-testid='settings-button'], .ends [data-testid='settings-button'] { background: none; border: 1px solid var(--line); border-radius: var(--radius); font-size: calc(var(--fs) * 1.333); }
   .spacer { flex: 1 0 0; }
-  .bar .chip-track { padding-block: 0; }
+  .bar .chip-track { padding: 0; }
+  /* Both arrows after the markets, so the first one starts at the edge. */
+  .bar .scroll:first-child { order: 1; }
+  .bar .scroll:last-child { order: 2; }
   .bar .chip { display: grid; grid-template-columns: auto 1fr; align-content: center; gap: 0 4px; padding: 0 4px; line-height: 1.15; text-align: left; }
   .bar .px { grid-area: 2 / 1 / auto / -1; font-size: max(8px, calc(var(--fs) * 0.833)); }
   .bar .chip[aria-current='true'] { background: none; }
@@ -341,8 +344,11 @@
     .ends { grid-column: 4; }
     .stats { position: static; z-index: auto; grid-area: 2 / 1 / auto / -1; display: flex; justify-content: space-between; gap: 12px; padding: 0; background: none; border: 0; }
     .bar { padding-block: 4px; border-bottom: 1px solid var(--line); }
-    .bar .chip { display: flex; }
-    .bar .px { font-size: inherit; }
+    .bar .quick-strip { margin-left: -4px; }
+    .bar .chip-track { gap: 10px; }
+    .bar .chip { grid-template-columns: repeat(3, auto); }
+    .bar .px { grid-area: auto; font-size: inherit; }
+    .bar .quick { text-align: right; padding-right: 0; }
   }
   /* Held sideways, the market and the pinned ones share one row. */
   @media (min-width: 600px) and (max-width: 900px) and (max-height: 500px), (pointer: coarse) and (max-height: 500px) {

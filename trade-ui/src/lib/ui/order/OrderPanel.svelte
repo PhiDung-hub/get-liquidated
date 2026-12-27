@@ -16,7 +16,7 @@
   let capFor = '';
   /** What Enter would send beyond `ticket`: the scale range and the chase distance. */
   export const ticketText = () => [scaleFrom, scaleTo, capOn, capText];
-  const legs = $state({ tp: { unit: '%' as '%' | '$', text: '', from: '', basis: '' }, sl: { unit: '%' as '%' | '$', text: '', from: '', basis: '' } });
+  const legs = $state({ tp: { unit: '%' as '%' | '$', text: '', from: '', at: '', basis: '' }, sl: { unit: '%' as '%' | '$', text: '', from: '', at: '', basis: '' } });
 </script>
 
 <script lang="ts">
@@ -114,6 +114,7 @@
   let prevUser = viewAddress();
   let own = $state({ coin: '', bid: 0, ask: 0, time: 0 });
   let seededFor = '';
+  let wasLater = untrack(() => later);
   let due = $state(0);
   function clearTyped() {
     seededFor = autoPx.text = '';
@@ -122,12 +123,16 @@
     if (ticket.unit === 'coin') ticket.size = 0;
     sizeText = scaleFrom = scaleTo = '';
   }
+  /** Drops both exits if either was worked out from a Gain or Loss whose basis is `gone`. With one left, the order would go out without the other. */
+  function dropWorkedOut(gone: (k: Leg) => boolean) {
+    if ((['tp', 'sl'] as const).some((k) => ticket[k] && legs[k].from === ticket[k] && gone(k))) ticket.tp = ticket.sl = '';
+  }
   $effect(() => {
     const u = viewAddress();
     untrack(() => {
       if (prevUser && u !== prevUser) clearTyped();
       // A % typed with no wallet was worked out at 1x, not at this account's leverage.
-      else if (u && !prevUser) for (const k of ['tp', 'sl'] as const) if (legs[k].unit === '%' && legs[k].from === ticket[k]) ticket[k] = '';
+      else if (u && !prevUser) dropWorkedOut((k) => legs[k].unit === '%');
       prevUser = u;
     });
   });
@@ -150,9 +155,14 @@
     // Never on Stop Limit or Candle Close: today's price is on the side of the trigger that does not fill once the stop fires.
     if (!priced || later || !shown) {
       seededFor = '';
-      if (later) untrack(() => { if (ticket.px === autoPx.text) ticket.px = autoPx.text = ''; });
+      if (later && !wasLater) untrack(() => {
+        if (ticket.px === autoPx.text) ticket.px = autoPx.text = '';
+        dropWorkedOut((k) => !ticket.px || legs[k].at !== ticket.px);
+      });
+      wasLater = later;
       return;
     }
+    wasLater = false;
     const key = `${coin} ${ticket.isBuy}`;
     if (own.time < due || own.coin !== coin || seededFor === key || !a || !(own.bid > 0 && own.ask > 0)) return;
     seededFor = key;
@@ -247,7 +257,7 @@
     if (kind === 'market') return (sz > 0 && estFill(ticket.isBuy, sz)) || ref;
     return chasePx || ref;
   });
-  const entryPx = $derived(((kind === 'limit' || later) && Number(ticket.px)) || tryOr(() => refPx(coin), 0));
+  const entryPx = $derived(kind === 'limit' || later ? Number(ticket.px) || 0 : tryOr(() => refPx(coin), 0));
   /** 0 while an account's leverage here is still unknown: a % of margin has no price then. */
   const levX = $derived(spot ? 1 : (lev?.value ?? pos?.leverage.value ?? (viewAddress() ? 0 : 1)));
 
@@ -408,6 +418,7 @@
     typing = setTimeout(() => (gainOf(k) || !ticket[k]) && (legs[k].text = ''), 2000);
     legs[k].text = v;
     legs[k].basis = basisOf(k);
+    legs[k].at = kind === 'limit' || later ? ticket.px : '';
     const g = Number(v);
     if (!v.trim() || !(entryPx > 0)) return void (ticket[k] = legs[k].from = '');
     if (!Number.isFinite(g)) return void (ticket[k] = legs[k].from = v);

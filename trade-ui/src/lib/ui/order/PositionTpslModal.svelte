@@ -165,7 +165,7 @@
       if (orders[i].length > 1) {
         const other = orders[1 - i];
         if (untouched(i) && (size === null || !untouched(1 - i) || (other.length === 1 && other[0].sz))) return [];
-        throw new Error(`Multiple ${kind} orders: manage them in Open orders.`);
+        throw new Error(`Multiple ${kind} orders: drag each one's label on the chart, or cancel one in Open orders.`);
       }
       const typed = trigger(kind, i === 0 ? tp : sl);
       const order = orders[i][0];
@@ -254,7 +254,7 @@
         <span data-testid={`position-${kind.toLowerCase()}-change`}>{#if change}{change.order ? 'Modify' : 'New'}{change.sz ? ` ${long ? 'sell' : 'buy'} ${fmtSz(change.sz, d)}` : ''}{/if}{#if est && units[kind] !== 'price'}{' '}at {fmtPx(est.price, d)}{/if}</span>
         {#if est}<span data-testid={`position-${kind.toLowerCase()}-estimate`} data-help title={`After the ${fmtNum(est.fee, 4)} ${quote} close fee.`}>Net PnL <span class:buy={est.net >= 0} class:sell={est.net < 0}>{fmtNum(est.net, 2)} {quote}</span></span>{/if}
       </div>{/if}
-      {#if orders[i].length > 1}<p class="warn">{orders[i].length} {kind} orders: change them in Open orders.</p>{/if}
+      {#if orders[i].length > 1}<p class="warn">{orders[i].length} {kind} orders: drag each one's label on the chart, or cancel one in Open orders.</p>{/if}
       {#if kind === 'SL' && est && p?.liqPx && (long ? est.price <= p.liqPx : est.price >= p.liqPx)}<p class="warn" data-testid="position-sl-beyond">Beyond liquidation at {fmtPx(p.liqPx, d)}, which comes first.</p>{/if}
     </section>
   {/each}

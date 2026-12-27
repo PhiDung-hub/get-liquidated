@@ -1029,7 +1029,7 @@ export function positionExitForDrag(coin: string, px: number) {
   const { long, tp, orders } = positionExitAt(coin, px);
   const kind = tp ? 'TP' : 'SL';
   const order = orders.at(0);
-  if (orders.length > 1) throw new Error(`Multiple ${kind} orders: manage them in Open orders`);
+  if (orders.length > 1) throw new Error(`Multiple ${kind} orders: drag each one's label on the chart, or cancel one in Open orders`);
   if (order) movedDraft(order, px, order.sz);
   return { tp, order, side: long ? 'A' : 'B' };
 }

@@ -64,6 +64,7 @@
   const rows = $derived([...openOrders.list, ...keptOrders().filter((o) => !live.has(orderKey(o)))].filter(matches));
   // Phone cards list the chart coin's orders first, as Hyperliquid's do.
   const list = $derived.by(() => {
+    orderSorter.own = cards.current ? 'value' : 'time';
     if (!cards.current) return orderSorter.sort(rows);
     const sorted = orderSorter.sort(rows);
     return [...sorted.filter((o) => o.coin === market.coin), ...sorted.filter((o) => o.coin !== market.coin)];

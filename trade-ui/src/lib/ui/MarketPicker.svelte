@@ -60,7 +60,8 @@
   let sort = $state<Metric | null>(null);
   let descending = $state(true);
   function sortBy(metric: Metric) {
-    descending = sort === metric ? !descending : true;
+    if (sort === metric && !descending) return void (sort = null);
+    descending = sort !== metric;
     sort = metric;
   }
   function metricValue(a: Asset, metric: Metric) {
@@ -197,7 +198,7 @@
     <p class="dim" data-testid="picker-spot-state">{meta.spotState === 'loading' ? 'Loading spot markets…' : 'Spot markets are off.'}</p>
   {/if}
   {#snippet sortButton(key: Metric, label: string)}
-    <button class="ui-tab" class:on={sort === key} aria-label={`Sort by ${label}, ${sort === key && descending ? 'ascending' : 'descending'}`} onclick={() => sortBy(key)}>{label}{sort === key ? descending ? ' ↓' : ' ↑' : ''}</button>
+    <button class="ui-tab" class:on={sort === key} aria-label={sort === key && !descending ? `Stop sorting by ${label}` : `Sort by ${label}, ${sort === key ? 'ascending' : 'descending'}`} onclick={() => sortBy(key)}>{label}{sort === key ? descending ? ' ↓' : ' ↑' : ''}</button>
   {/snippet}
   <nav class="mobile-sort" aria-label="Sort markets">
     {#each metrics as [key, label]}{@render sortButton(key, label)}{/each}

@@ -6,7 +6,7 @@ import { lastGroup, ledger, unsettled, type Entry } from '$lib/exchange/ledger.s
 import { BATCH } from '$lib/exchange/send';
 import { balanceOf, nextFeed, positionOf } from '$lib/account/inventory.svelte';
 import { fills } from '$lib/account/fills.svelte';
-import { openOrders } from '$lib/account/orders.svelte';
+import { isCancelled, openOrders } from '$lib/account/orders.svelte';
 import { balanceOn, landed, positionsOn, screenShort } from '$lib/orders/execute';
 import { socket } from '$lib/transport/ws.svelte';
 import { viewAddress } from '$lib/session/session.svelte';
@@ -186,7 +186,7 @@ async function caughtUp(coin: string, read: boolean, closing: boolean, sent: Ent
   if (asked && want === null && (closing && was ? (own || fed || !(late || unsure)) && screenShort(coin) : own || late || (!socket.live && !was))) want = (await asked) ?? (socket.live || !was ? undefined : null);
   if (read && typeof want === 'number') return want;
   const sized = () => want === null || (want === undefined ? szi() !== was : Math.abs(szi() - want) < 1e-9);
-  const listed = () => done.every((e) => e.state !== 'resting' || !e.oid || openOrders.list.some((o) => o.oid === e.oid));
+  const listed = () => done.every((e) => e.state !== 'resting' || !e.oid || isCancelled(e.oid) || openOrders.list.some((o) => o.oid === e.oid));
   // Wakes on each feed push; the 50ms fallback covers what no push announces (a ledger reconcile).
   for (const end = Date.now() + CATCH_UP_MS; !(sized() && listed()) && Date.now() < end; ) await Promise.race([nextFeed(), sleep(Math.min(50, end - Date.now()))]);
 }

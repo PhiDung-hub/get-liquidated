@@ -76,6 +76,7 @@
   const lev = $derived(assetData.coin === coin ? assetData.leverage : null);
   const pos = $derived(positionOf(coin));
   // On spot: the free quote to buy with, the free base to sell.
+  const heldLoading = $derived(!!session.master && !inventory.spotLoaded);
   const avail = $derived(spot ? freeOf(ticket.isBuy ? quote : base) : assetData.coin === coin ? assetData.availableToTrade[ticket.isBuy ? 0 : 1] : 0);
   const unit = $derived(settings.panel.sizeUnit);
   const kind = $derived(ticket.kind);
@@ -553,9 +554,9 @@
     <SideToggle bind:isBuy={ticket.isBuy} {spot} />
     <div class="lines">
       {#if spot}
-        <div><span class="dim">Available to Trade</span><span data-testid="panel-avail">{ticket.isBuy ? `${fmtNum(avail, 2)} ${quote}` : `${fmtSz(roundSz(avail, szDec), szDecimals)} ${base}`}</span></div>
-        {#if ticket.isBuy && quote === 'USDC' && !(avail > 0) && modeOf(inventory.abstraction) === 'standard'}<p class="dim" data-testid="panel-spot-hint">Move USDC from perps to spot on Hyperliquid to buy</p>{/if}
-        <div><span class="dim">Current Balance</span><span data-testid="panel-current">{fmtSz(roundSz(balanceOf(base), szDec), szDecimals)} {base}</span></div>
+        <div><span class="dim">Available to Trade</span><span data-testid="panel-avail">{heldLoading ? '—' : ticket.isBuy ? fmtNum(avail, 2) : fmtSz(roundSz(avail, szDec), szDecimals)} {ticket.isBuy ? quote : base}</span></div>
+        {#if ticket.isBuy && !heldLoading && quote === 'USDC' && !(avail > 0) && modeOf(inventory.abstraction) === 'standard'}<p class="dim" data-testid="panel-spot-hint">Move USDC from perps to spot on Hyperliquid to buy</p>{/if}
+        <div><span class="dim">Current Balance</span><span data-testid="panel-current">{heldLoading ? '—' : fmtSz(roundSz(balanceOf(base), szDec), szDecimals)} {base}</span></div>
       {:else}
         <div><span class="dim">{phone.current ? 'Available' : 'Available to Trade'}</span><span data-testid="panel-avail">{session.master && assetData.coin !== coin ? '—' : fmtNum(avail, 2)} {quote}</span></div>
         {#if phone.current && pos?.szi}

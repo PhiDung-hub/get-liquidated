@@ -80,9 +80,14 @@ export async function sendAction(signer: Signer, action: Action, timeoutMs = 500
 /** Starts the error of a cancel nobody answered: it may have run. */
 export const UNCONFIRMED = 'not confirmed';
 /** Every part goes out at once. One that failed answers its reason for each of its orders; it throws only when none got through, then for one that may have run if there is any. */
-export async function sendCancels<T>(signer: Signer, list: T[], action: (part: T[]) => Action): Promise<Status[]> {
+/** `done` gets what each batch cancelled as soon as that batch is answered. */
+export async function sendCancels<T>(signer: Signer, list: T[], action: (part: T[]) => Action, done?: (cancelled: T[]) => void): Promise<Status[]> {
   const parts = batches(list);
-  const sent = await Promise.allSettled(parts.map((p) => sendAction(signer, action(p))));
+  const sent = await Promise.allSettled(parts.map(async (p) => {
+    const statuses = await sendAction(signer, action(p));
+    done?.(p.filter((_, i) => statuses[i] === 'success'));
+    return statuses;
+  }));
   const lost = sent.filter((r) => r.status === 'rejected');
   if (lost.length && lost.length === sent.length) throw (lost.find((r) => unproven(r.reason)) ?? lost[0]).reason;
   return sent.flatMap((r, i) => parts[i].map((_, k) => (r.status === 'fulfilled' ? r.value[k] : { error: `${unproven(r.reason) ? `${UNCONFIRMED}: ` : ''}${r.reason.message}` })));

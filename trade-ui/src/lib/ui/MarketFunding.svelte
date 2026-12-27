@@ -100,11 +100,17 @@
     step = next;
     days = over;
     reach(hour * HOUR - over * DAY);
-    for (const pane of [0, 1]) chart!.priceScale('right', pane).setAutoScale(true);
+    autoScale();
     if (next === was && points.length) showDays();
   }
+  function autoScale() {
+    for (const pane of [0, 1]) chart!.priceScale('right', pane).setAutoScale(true);
+  }
   function pickStep(size: number) {
-    if (!days) return void (step = size);
+    if (!days) {
+      if (size !== step) autoScale();
+      return void (step = size);
+    }
     const fits = RANGES.map(([d]) => d).filter((d) => count(d, size) >= 20 && count(d, size) * 0.4 <= width());
     pick(fits.find((d) => d >= days) ?? fits.at(-1) ?? 30, size);
   }
@@ -115,8 +121,14 @@
     pickStep(step);
   }
 
+  /** The times just asked for: lightweight-charts shows them, and reports them, a frame later. */
+  let asked: { from: number; to: number } | null = null;
+  let asking = 0;
   function show(range: { from: number; to: number }) {
     chart!.timeScale().setVisibleLogicalRange(range);
+    asked = { from: points[0].time + range.from * step, to: points[0].time + range.to * step };
+    cancelAnimationFrame(asking);
+    asking = requestAnimationFrame(() => (asked = null));
     press &&= range as LogicalRange;
     look(range, true);
   }
@@ -161,7 +173,7 @@
   function draw() {
     const ts = chart!.timeScale(), was = ts.getVisibleLogicalRange();
     const rows = points.map((p) => p.hours ? { time: secs(p), value: p.rate, color: p.rate < 0 ? colours.down : colours.up } : { time: secs(p) });
-    const span = was && drawn.step !== step ? { from: drawn.first + was.from * drawn.step, to: drawn.first + was.to * drawn.step } : null;
+    const span = asked ?? (was && drawn.step !== step ? { from: drawn.first + was.from * drawn.step, to: drawn.first + was.to * drawn.step } : null);
     line.setData([]);
     // As on the price chart: a point before them all makes the axis mark the days again.
     if (timeAxis.zone !== barZone && rows.length) bars.setData([{ time: 0 as UTCTimestamp }, ...rows]);
@@ -255,7 +267,7 @@
   onMount(() => {
     const c = createChartEx<Time, ZonedScale>(el, timeAxis, {
       autoSize: true,
-      timeScale: { minBarSpacing: 0.2 },
+      timeScale: { minBarSpacing: 0.2, lockVisibleTimeRangeOnResize: true },
       handleScale: { pinch: false },
       rightPriceScale: { entireTextOnly: true },
       crosshair: { mode: CrosshairMode.Normal }
@@ -288,6 +300,7 @@
       back();
       panes.disconnect();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(asking);
       chart = undefined;
       c.remove();
     };

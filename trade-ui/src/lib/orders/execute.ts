@@ -10,7 +10,7 @@ import { orderInfo } from '$lib/transport/info';
 import { TransportError, noAnswer, socket } from '$lib/transport/ws.svelte';
 import { inventory, positionOf } from '$lib/account/inventory.svelte';
 import { filledSizeOf, fillEvents, fills } from '$lib/account/fills.svelte';
-import { isTrailing, openCount, openOrders, unlisted, type OpenOrder } from '$lib/account/orders.svelte';
+import { dropOrders, isCancelled, isTrailing, openCount, openOrders, unlisted, type OpenOrder } from '$lib/account/orders.svelte';
 import { grow, near, reprove, spotFree } from '$lib/account/spotPending';
 import { settings, type Sizing } from '$lib/settings/settings.svelte';
 import { MAX_OPEN, MAX_SCALE, MIN_NOTIONAL, roundSz, tickSize } from '$lib/signing/wire';
@@ -361,7 +361,7 @@ export async function cancelCloids(coin: string, cloids: string[], rest = false,
   const parts = live.map((cloid) => partOf({ cloid }));
   markOwnCancel(live, true);
   try {
-    const statuses = await sendCancels(signer(), live, (part) => cancelByCloidAction(part.map((cloid) => ({ asset: a.index, cloid }))));
+    const statuses = await sendCancels(signer(), live, (part) => cancelByCloidAction(part.map((cloid) => ({ asset: a.index, cloid }))), (part) => dropOrders(part.flatMap((c) => entryOf(c)?.oid ?? []).flatMap((oid) => [oid, liveOid(oid)])));
     const answers = statuses.map(statusError);
     const exit = (c: string) => !!entryOf(c)?.reduceOnly;
     const entryGone = live.some((c, i) => !answers[i] && !exit(c));
@@ -436,15 +436,17 @@ export async function cancelOrders(all: { coin: string; oid: number; cloid?: str
   const parts = everything ? [] : sent.map(partOf);
   own(sent, true);
   try {
-    const cancel = async (part: typeof list) => (part.length ? sendCancels(signer(), part, (some) => cancelAction(some.map((o) => ({ a: asset(o.coin).index, o: oidNow(o) })))) : []);
+    const cancel = async (part: typeof list) => (part.length ? sendCancels(signer(), part, (some) => cancelAction(some.map((o) => ({ a: asset(o.coin).index, o: oidNow(o) }))), (some) => dropOrders(some.flatMap((o) => [o.oid, tried.get(o)!]))) : []);
     const late = Promise.all(held.map(underway)).then(() => cancel(held));
-    const statuses = (await Promise.all([cancel(sent.slice(0, sent.length - held.length)), late])).flat().map(statusError);
+    const answered = (await Promise.all([cancel(sent.slice(0, sent.length - held.length)), late])).flat().map(statusError);
+    // An earlier press here cancelled it.
+    const statuses = answered.map((s, i) => (BENIGN_CANCEL.test(s ?? '') && isCancelled(tried.get(sent[i])!) ? null : s));
     // Another device's chase or edit may have re-placed it a moment ago: the cloid still names the order when that oid is gone.
     const again = sent.map((_, i) => i).filter((i) => sent[i].cloid && BENIGN_CANCEL.test(statuses[i] ?? ''));
     const byCloid = async () => sendCancels(signer(), again, (part) => cancelByCloidAction(part.map((i) => ({ asset: asset(sent[i].coin).index, cloid: sent[i].cloid! }))));
     const second = again.length ? await byCloid().catch((e) => again.map(() => ({ error: `${unproven(e) ? `${UNCONFIRMED}: ` : ''}${failure(e)}` }))) : [];
     second.forEach((s, k) => (statuses[again[k]] = statusError(s)));
-    watchBare(parts.filter((_, i) => !statuses[i]).flat());
+    watchBare(parts.filter((_, i) => !statuses[i] && !(answered[i] && isCancelled(tried.get(sent[i])!))).flat());
     own(sent.filter((_, i) => statuses[i] && !lost(statuses[i]) && !BENIGN_CANCEL.test(statuses[i])), false);
     // Its move had run, unanswered until now or still: the order rests under an oid only that answer names. With a cloid, the refusal above says nothing rests.
     const behind = sent.filter((o, i) => !o.cloid && BENIGN_CANCEL.test(statuses[i] ?? '') && (moving.has(tried.get(o)!) || liveOid(o.oid) !== tried.get(o)));

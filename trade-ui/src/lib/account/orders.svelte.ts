@@ -23,7 +23,7 @@ export const openOrders = new (class {
 /** Orders acked as resting that the open-order feed does not list yet: acked since its last push (long ago while the socket is down), or in the last 2 s, as a push can come after an ack it was read before. */
 export function unlisted(): Entry[] {
   const since = Math.min(openOrders.at, Date.now() - 2000);
-  const fresh = ledger.entries.filter((e) => e.state === 'resting' && e.oid !== undefined && (e.movedAt ?? e.t) >= since);
+  const fresh = ledger.entries.filter((e) => e.state === 'resting' && e.oid !== undefined && !cancelled.has(e.oid) && (e.movedAt ?? e.t) >= since);
   if (!fresh.length) return fresh;
   const known = new Set<number | string | undefined>(openOrders.list.flatMap((o) => (o.cloid ? [o.oid, o.cloid] : [o.oid])));
   return fresh.filter((e) => !known.has(e.oid) && !known.has(e.cloid));
@@ -72,6 +72,13 @@ export const isTrailing = (o: { oid: number; orderType?: string }) => o.orderTyp
 // One part per feed: a single ALL_DEXS feed, or one per dex when HL refuses it. Each push replaces its own part.
 const parts = new Map<string, OpenOrder[]>();
 let feeds = 1;
+/** Oids Hyperliquid said it cancelled: a list it sends seconds later can still hold them. */
+const cancelled = new Set<number>();
+export const isCancelled = (oid: number) => cancelled.has(oid);
+export function dropOrders(oids: number[]) {
+  for (const oid of oids) cancelled.add(oid);
+  if (openOrders.list.some((o) => cancelled.has(o.oid))) openOrders.list = openOrders.list.filter((o) => !cancelled.has(o.oid));
+}
 
 export function resetOrders() {
   parts.clear();
@@ -101,7 +108,7 @@ export function mergeOpenOrders(dex: string, orders: any) {
 }
 function listOrders() {
   // By oid: a row listed twice would stop the tables from drawing.
-  const list = [...new Map([...parts.values()].flat().map((o) => [o.oid, o])).values()];
+  const list = [...new Map([...parts.values()].flat().filter((o) => !cancelled.has(o.oid)).map((o) => [o.oid, o])).values()];
   const same = list.length === openOrders.list.length && list.every((o, i) => o === openOrders.list[i]);
   Object.assign(openOrders, { ...(!same && { list }), loaded: parts.size >= feeds });
   seen(openOrders.list);

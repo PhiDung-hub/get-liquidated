@@ -240,7 +240,6 @@
             <div class="field"><span class="label">Entry</span><span class="value num price entry {tone}" data-testid="position-entry">{fmtPx(p.entryPx, dec(p.coin))}</span></div>
             <div class="field" data-testid="position-liq"><span class="label">Liq. price</span><span class="value num">{@render liq(p)}</span></div>
           </div>
-          {#if canTrade}<div class="position-controls" data-testid="position-controls">{@render actions(p)}</div>{/if}
           {#if open}
             <div class="position-details">
               <div class="field"><span class="label">Mark</span><span class="value num price mark {tone}" data-testid="position-mark">{fmtPx(mark(p), dec(p.coin))}</span></div>
@@ -250,6 +249,7 @@
               <div class="field"><span class="label">TP / SL</span><span class="value num">{@render tpsl(p, true)}</span></div>
             </div>
           {/if}
+          {#if canTrade}<div class="position-controls" data-testid="position-controls">{@render actions(p)}</div>{/if}
         </div>
       </div>
     {/each}
@@ -321,10 +321,9 @@
   .sweeps { display: flex; justify-content: flex-end; padding: 6px 8px 0; }
   .card { position: relative; container-type: inline-size; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .cards.trading-rows > div.card { padding-block: 2px; }
-  .position-content { display: flex; flex-wrap: wrap; gap: 0 12px; }
-  .card .summary { flex: 1 1 0; }
-  .card .position-details { flex: 1 0 100%; padding: 4px 0; }
-  .position-heading { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 24px; padding-right: 32px; }
+  .position-content { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+  .card .position-details { grid-column: 1; padding: 4px 0; }
+  .position-heading { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 24px; padding-right: 32px; }
   .head-pnl { display: flex; align-items: baseline; gap: 4px; margin-left: auto; white-space: nowrap; }
   .head-pnl .value { font-weight: 500; }
   .summary, .position-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(max-content, 1.3fr); gap: 4px 8px; align-items: start; }
@@ -350,7 +349,7 @@
   .card .tpsl, .card [data-testid='margin-edit'] { display: flex; align-items: stretch; justify-content: flex-start; min-height: 24px; min-width: 0; padding: 0; text-align: left; line-height: inherit; }
   .card .tpsl { flex-direction: column; text-align: inherit; white-space: nowrap; }
   .card .chevron { position: absolute; top: 0; right: 4px; width: 32px; height: 32px; min-width: 32px; min-height: 32px; display: grid; place-items: center; background: none; padding: 0; color: var(--dim); font-size: 18px; line-height: 1; }
-  .position-controls { display: flex; justify-content: flex-end; margin-top: auto; }
+  .position-controls { grid-column: 2; display: flex; justify-content: flex-end; margin-top: auto; }
   .identity { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
   .card .identity .link { display: inline-flex; align-items: center; min-height: 28px; min-width: 0; }
   .leverage { flex: none; color: var(--dim); white-space: nowrap; font-size: max(8px, calc(var(--fs) * 0.917)); }
@@ -362,7 +361,7 @@
   .card .actions .link:last-child { text-align: right; }
   .card .actions .link:disabled { color: var(--dim); }
   @container (max-width: 599px) or (max-width: 40em) {
-    .card .summary, .card .position-controls { flex: 1 0 100%; }
+    .card .summary, .card .position-details, .card .position-controls { grid-column: 1 / -1; }
     .card .actions { flex: 1; justify-content: space-between; gap: 0; }
     .card .actions .link { font-size: max(8px, min(calc(var(--fs) * 0.917), 4.5cqi)); }
     .card .actions .link:first-child { text-align: left; }

@@ -32,7 +32,7 @@
   import { modal, openSettings, ui } from './state.svelte';
   import { chartFont } from './display.svelte';
   import Menu, { menuOpen } from './order/Menu.svelte';
-  import { cancelLine, closeLine, lineLabels, measured, positionLines, signed, toggleGroup } from './chart/positionLines.svelte';
+  import { cancelLine, closeLine, lineLabels, measured, positionLines, SETTLE, signed, toggleGroup } from './chart/positionLines.svelte';
   import { bindingsFor, keyLabel, type ActionId } from '$lib/hotkeys/keymap';
   import { armed, setArmed } from '$lib/hotkeys/armed.svelte';
   import { session } from '$lib/session/session.svelte';
@@ -328,9 +328,17 @@
   let closePressed = false;
   // The second click of a double click beside a dialog, or on a market in the list, lands on the chart once those have closed.
   const strayClose = (e: MouseEvent) => strayTap(e, '.tag .x, .row .x');
+  // The open list is sized by its text, which a cancel changes on the other rows too: its width, row heights and order hold while it keeps a cancelled row, or the next ✕ moves from under the pointer.
+  const holds = (rows: GroupRow[]) => rows.some((r) => r.gone);
+  let listW = $state(0);
+  let rowH = $state.raw(new Map<string, number>());
   const cancelShown = (e: MouseEvent & { currentTarget: HTMLElement }, order: Parameters<typeof cancelLine>[0]) => {
     e.currentTarget.blur();
-    if (!strayClose(e)) cancelLine(order);
+    if (strayClose(e)) return;
+    if (e.detail && e.timeStamp - slid < SETTLE) return void toast.info('Orders just moved: check the row, then press again');
+    listW = e.currentTarget.closest('.rows')?.getBoundingClientRect().width ?? 0;
+    rowH = new Map(rowEls().map((r) => [r.dataset.oid!, r.getBoundingClientRect().height]));
+    cancelLine(order);
   };
   const closeShown = (e: MouseEvent & { currentTarget: HTMLElement }) => {
     e.currentTarget.blur();
@@ -342,11 +350,24 @@
   let groupSort = $state<1 | 0 | -1>(0);
   const cycleSort = () => (groupSort = groupSort === 0 ? -1 : groupSort === -1 ? 1 : 0);
   let groupThrough = $state<number | null>(null);
+  let sorted: string[] = [];
   const sortRows = (rows: GroupRow[]) => {
     const numbered = rows.map((r, n) => ({ r, n }));
     const dir = groupSort;
-    return dir ? numbered.sort((a, b) => dir * ((a.r.pnl ?? 0) - (b.r.pnl ?? 0)) || a.n - b.n) : numbered;
+    if (!dir) return numbered;
+    const by = holds(rows) ? (r: GroupRow) => sorted.indexOf(r.key) : (r: GroupRow) => dir * (r.pnl ?? 0);
+    numbered.sort((a, b) => by(a.r) - by(b.r) || a.n - b.n);
+    sorted = numbered.map(({ r }) => r.key);
+    return numbered;
   };
+  // When the rows shown last changed places, which a fill or a move does to a sorted list at any time: a press then on its way was aimed at another row.
+  let slid = -SETTLE;
+  let places = '';
+  $effect(() => {
+    const now = openGroup ? sortRows(openGroup.rows).map(({ r }) => r.key).join() : '';
+    if (now !== places) slid = performance.now();
+    places = now;
+  });
   // A row that moves when another leaves or joins the open list slides there from its last place. Svelte drops a leaving row before any effect runs,
   // so places are re-measured after everything that moves the list (a flip, its tag, a resize, a scroll) and compared when the rows change.
   let rowKeys = '';
@@ -1307,7 +1328,7 @@
 {#snippet groupRows(g: (typeof lineLabels.groups)[number])}
   <div class="group-heading"><span>#</span><span>Price</span><span>Size</span>{#if !spot}<span class="sort" class:sorted={groupSort} role="button" tabindex="0" data-testid="group-sort-pnl" title="PnL is what the fill closes, in price order, against the current entry, before fees. Click to sort; a third click restores fill order." aria-label="Sort by Fill effect" onclick={cycleSort} onkeydown={(e) => e.key === 'Enter' && cycleSort()}>Fill effect{groupSort ? (groupSort < 0 ? ' ▾' : ' ▴') : ''}</span>{/if}<span>{spot ? 'Σ filled' : 'Σ position'}</span><span></span></div>
   {#each sortRows(g.rows).slice(0, rowPage.n) as { r, n } (r.key)}
-    <div class="row" class:through={groupThrough !== null && n <= groupThrough} class:under={r.under} class:opening={r.phase !== 'close'} role="row" tabindex="0" onpointerenter={() => (groupThrough = n)} onpointerleave={() => (groupThrough = null)} onfocus={() => (groupThrough = n)} onblur={() => (groupThrough = null)} data-phase={r.phase} data-position={r.projected} data-testid="group-row" data-oid={r.o.oid}>
+    <div class="row" class:through={groupThrough !== null && n <= groupThrough} class:under={r.under} class:gone={r.gone} style:height={holds(g.rows) && rowH.has(String(r.o.oid)) ? `${rowH.get(String(r.o.oid))}px` : null} class:opening={r.phase !== 'close'} role="row" tabindex="0" onpointerenter={() => (groupThrough = n)} onpointerleave={() => (groupThrough = null)} onfocus={() => (groupThrough = n)} onblur={() => (groupThrough = null)} data-phase={r.phase} data-position={r.projected} data-testid="group-row" data-oid={r.o.oid}>
       <span class="n">{n + 1}</span>{' '}{#each r.cells as c, i}<span class:price={i === 0} class:detail={i === 2} data-testid={i === 2 ? 'group-effect' : undefined}>{#if i === 2}{#if c}<span class="transition">{c}</span>{/if}{#if r.pnl !== undefined}{#if c}<span class="effect-separator">{' · '}</span>{/if}<b class="pnl" class:buy={r.pnl > 0} class:sell={r.pnl < 0}>{signed(r.pnl)}</b>{/if}{:else}{c}{/if}</span>{' '}{/each}
       <span class="cumulative" data-testid="group-cumulative" title="{spot ? 'Size filled if every order in this group' : 'Your position if every order on this side'} fills, in price order, through this row."><b class:buy={!spot && r.projected > 0} class:sell={r.projected < 0}>{#if r.projected === 0}Flat{:else}{#if !spot}<span>{r.projected > 0 ? 'Long' : 'Short'}</span>{' '}{/if}<span>{fmtSz(Math.abs(r.projected), meta.byName.get(market.coin)?.szDecimals)}</span>{/if}</b></span>
       {#if r.x}
@@ -1463,9 +1484,9 @@
       {@const open = lineLabels.open === g.key}
       <div class="tag fill" class:buy={g.buy} class:open hidden={g.y < 0} data-testid="line-group" data-key={g.key} data-oids={g.rows.map((r) => r.o.oid).join(',')} style:left="{g.left}px" style:transform="translate3d(0,{g.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width="{Math.max(0, lineLabels.max)}px" style:visibility={g.w ? null : 'hidden'} bind:offsetWidth={() => g.w, (w) => measured(g, w)}>
         <span class="clip" style:font-size="min(1em, 4.2vw)" title={g.text}>{g.label}</span>{' '}
-        <button class="x" data-testid="group-open" style:width="{lineLabels.size}px" title={open ? 'Hide these orders' : 'List these orders'} aria-expanded={open} aria-label="List {g.rows.length} orders" onclick={(e) => (e.currentTarget.blur(), toggleGroup(g.key))}>{open ? '▾' : '▸'}</button>
+        <button class="x" data-testid="group-open" style:width="{lineLabels.size}px" title={open ? 'Hide these orders' : 'List these orders'} aria-expanded={open} aria-label="List {g.rows.filter((r) => !r.gone).length} orders" onclick={(e) => (e.currentTarget.blur(), toggleGroup(g.key))}>{open ? '▾' : '▸'}</button>
         {#if open && !narrow.current}
-          <div class="rows" class:up={g.up} popover="manual" {@attach (n) => n.showPopover()} data-testid="group-list" onscroll={measureRows} style:--cols={spot ? 4 : null} style:left="{g.vx}px" style:top="{g.vy}px" style:max-width="{g.span}px" style:max-height="{g.room}px" style:grid-auto-rows="minmax({Math.max(30, lineLabels.size * 2)}px, max-content)">
+          <div class="rows" class:up={g.up} popover="manual" {@attach (n) => n.showPopover()} data-testid="group-list" onscroll={measureRows} style:--cols={spot ? 4 : null} style:left="{g.vx}px" style:top="{g.vy}px" style:min-width={holds(g.rows) ? `${Math.min(listW, g.span)}px` : null} style:max-width="{g.span}px" style:max-height="{g.room}px" style:grid-auto-rows="minmax({Math.max(30, lineLabels.size * 2)}px, max-content)">
             {@render groupRows(g)}
           </div>
         {/if}
@@ -1681,6 +1702,8 @@
   .tag > .est.buy { color: var(--buy-text); }
   .tag > .est.sell { color: var(--sell-text); }
   .tag .pnl, .row .pnl { color: var(--text); }
+  .row.gone { opacity: 0.45; }
+  .row[style*='height'] { overflow: clip; }
   .tag .pnl.buy, .row .pnl.buy { color: var(--buy-text); }
   .tag .pnl.sell, .row .pnl.sell { color: var(--sell-text); }
   .tag b.pnl { font-weight: inherit; }
@@ -1717,7 +1740,10 @@
   /* Not a flex box, which would swallow the space before the amount. */
   .tag.quiet > span { display: block; align-self: center; }
   .tag.quiet > * + * { padding-left: 0; }
-  .tag.over:not(.under) { z-index: 5; opacity: 1; }
+  .tag.quiet:is([data-kind=mfe], [data-kind=mae]) { opacity: 1; color: var(--dim); background: color-mix(in srgb, var(--panel) 65%, transparent); }
+  .tag.quiet[data-kind] .pnl.buy { color: color-mix(in srgb, var(--buy-text) 50%, var(--dim)); }
+  .tag.quiet[data-kind] .pnl.sell { color: color-mix(in srgb, var(--sell-text) 50%, var(--dim)); }
+  .tag.over:not(.under) { z-index: 5; }
   .tag > .x { flex: none; border-left: 0; }
   .tag > .grip { padding-right: 0; }
   .tag > .grip + * { padding-left: 0.3em; }

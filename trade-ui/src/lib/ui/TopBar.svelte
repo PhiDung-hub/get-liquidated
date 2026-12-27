@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { innerWidth } from 'svelte/reactivity/window';
   import { market, selectCoin } from '$lib/market/market.svelte';
   import { trades } from '$lib/market/trades.svelte';
   import { isSpot, meta, parseCtx, parseSpotCtx, quoteOf, symOf, type Ctx, nameOf } from '$lib/market/meta.svelte';
@@ -64,20 +63,18 @@
     persist();
   }
   const fold = new MediaQuery('min-width: 600px');
-  /** Never by a figure, whose length would move the page. */
-  const oneRow = $derived((innerWidth.current ?? 0) >= 240 + settings.display.fs * (41 + Math.max(0, nameOf(market.coin).length - 4) * 0.8 + (session.master ? 0 : 4)));
   const info = $derived(!phone.current || fold.current);
   const favs = $derived(topChips());
   const live = $state<Record<string, Ctx>>({});
   // Keyed by the names, so a meta publish that keeps the same chips does not resubscribe them.
   const favKey = $derived(favs.join(','));
   $effect(() => {
-    const offs = (favKey && info && !inZen() ? favKey.split(',') : []).map((coin) => socket.subscribe({ type: 'activeAssetCtx', coin }, safe('favourite ctx', (d) => (live[coin] = isSpot(coin) ? parseSpotCtx(d.ctx) : parseCtx(d.ctx)))));
+    const offs = (favKey && !inZen() ? favKey.split(',') : []).map((coin) => socket.subscribe({ type: 'activeAssetCtx', coin }, safe('favourite ctx', (d) => (live[coin] = isSpot(coin) ? parseSpotCtx(d.ctx) : parseCtx(d.ctx)))));
     return () => offs.forEach((off) => off());
   });
   function chip(coin: string) {
     const c = live[coin] ?? meta.ctxs.get(coin);
-    return c && { px: fmtPx(c.markPx, meta.byName.get(coin)?.szDecimals, isSpot(coin)), chg: (c.markPx - c.prevDayPx) / c.prevDayPx };
+    return c && { px: fmtPx(c.midPx ?? c.markPx, meta.byName.get(coin)?.szDecimals, isSpot(coin)), chg: (c.markPx - c.prevDayPx) / c.prevDayPx };
   }
   $effect(() => {
     if (walletReady()) untrack(resumeWallet);
@@ -137,8 +134,8 @@
               onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => e.button === 1 && removeQuick(coin)}
               oncontextmenu={(e) => !phone.current && (e.preventDefault(), removeQuick(coin))} onkeydown={(e) => (e.key === 'Delete' || e.key === 'Backspace') && (e.stopPropagation(), unchip(coin, true))}>
               <span class="coin"><Coin {coin} /></span>
+              <span class="px num">{c?.px ?? '—'}</span>
               {#if info}
-                <span class="px num">{c?.px ?? '—'}</span>
                 <span class="chg num" class:buy={c && c.chg >= 0} class:sell={c && c.chg < 0}>{c ? fmtPct(c.chg) : '—'}</span>
               {/if}
             </button>
@@ -230,7 +227,7 @@
 {#snippet header()}
 {#if roomy.current}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions, a11y_no_static_element_interactions -->
-  <header class="ticker" class:one={oneRow} data-testid="ticker" onclick={rowClick}>
+  <header class="ticker" data-testid="ticker" onclick={rowClick}>
     {@render pair()}
     {@render stats()}
     <div class="ends">{@render ends()}</div>
@@ -318,6 +315,8 @@
   .bar [data-testid='settings-button'], .ends [data-testid='settings-button'] { background: none; border: 1px solid var(--line); border-radius: var(--radius); font-size: calc(var(--fs) * 1.333); }
   .spacer { flex: 1 0 0; }
   .bar .chip-track { padding-block: 0; }
+  .bar .chip { display: grid; grid-template-columns: auto 1fr; align-content: center; gap: 0 4px; padding: 0 4px; line-height: 1.15; text-align: left; }
+  .bar .px { grid-area: 2 / 1 / auto / -1; font-size: max(8px, calc(var(--fs) * 0.833)); }
   .bar .chip[aria-current='true'] { background: none; }
   .bar .chip[aria-current='true'] .coin { color: var(--accent); }
   .connect { background: var(--accent); color: var(--bg); font-weight: 600; padding: 6px 14px; border-radius: var(--radius); }
@@ -341,15 +340,14 @@
     .ticker { grid-template-columns: auto auto 1fr auto; gap: 4px 12px; padding-top: calc(6px + env(safe-area-inset-top)); overflow: visible; }
     .ends { grid-column: 4; }
     .stats { position: static; z-index: auto; grid-area: 2 / 1 / auto / -1; display: flex; justify-content: space-between; gap: 12px; padding: 0; background: none; border: 0; }
-    /* What a long name leaves no room for wraps out of sight. */
-    .one .stats { grid-area: 1 / 3; flex-wrap: wrap; justify-content: space-evenly; height: calc(max(8px, var(--fs) * 0.917) * 2.75); overflow: hidden; }
     .bar { padding-block: 4px; border-bottom: 1px solid var(--line); }
-    .bar .px { display: none; }
+    .bar .chip { display: flex; }
+    .bar .px { font-size: inherit; }
   }
   /* Held sideways, the market and the pinned ones share one row. */
   @media (min-width: 600px) and (max-width: 900px) and (max-height: 500px), (pointer: coarse) and (max-height: 500px) {
     .bar { flex: 99 1 calc(var(--fs) * 14 + 130px); min-width: 0; order: 1; padding-block: 6px; }
-    .bar .logo, .bar .px { display: none; }
+    .bar .logo { display: none; }
     .ticker { flex: 1 1 auto; }
     /* A change that grows by a digit must not wrap the row and move the page. */
     .ticker .day { min-width: 18ch; }

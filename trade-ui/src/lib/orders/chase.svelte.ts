@@ -10,7 +10,7 @@ import { market } from '$lib/market/market.svelte';
 import { bbo, watchBbo } from '$lib/market/book.svelte';
 import { filledSizeOf, fillEvents, fills } from '$lib/account/fills.svelte';
 import { freeOf, nextFeed } from '$lib/account/inventory.svelte';
-import { openOrders, type OpenOrder } from '$lib/account/orders.svelte';
+import { dropOrders, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
 import { MIN_NOTIONAL, roundPx, roundSz, tickSize } from '$lib/signing/wire';
 import { settings } from '$lib/settings/settings.svelte';
 import { sideOf, toast } from '$lib/ui/toast.svelte';
@@ -378,7 +378,10 @@ async function cancelOwn(c: Chase, quiet = false): Promise<boolean> {
     if (statusError(st)) markOwnCancel([c.cloid], false);
     // An error answer proves nothing about an unconfirmed order: reconcile settles it.
     applyStatuses([c.cloid], [statusError(st) ? undefined : st] as Status[]);
-    if (st === 'success') c.cleared = true;
+    if (st === 'success') {
+      c.cleared = true;
+      dropOrders([...c.oids, ...openOrders.list.filter((o) => o.cloid === c.cloid).map((o) => o.oid)]);
+    }
     const err = statusError(st);
     // The order can come to rest behind its own cancel, before that is answered.
     if (err && BENIGN_CANCEL.test(err) && landing && e.state === 'resting') return cancelOwn(c, quiet);

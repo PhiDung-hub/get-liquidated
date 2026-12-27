@@ -328,13 +328,14 @@
 
 <style>
   .scrim { position: fixed; inset: 0; background: #000c; z-index: 20; }
-  .settings { position: fixed; inset: 4dvh 50% auto auto; transform: translateX(50%); width: min(1000px, calc(100vw - 32px)); max-height: 92dvh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px); padding: clamp(12px, 2vw, 18px); z-index: 21; font-size: var(--fs); }
-  header { display: flex; gap: 10px; align-items: center; }
+  .settings { position: fixed; inset: 4dvh 50% auto auto; transform: translateX(50%); width: min(1000px, calc(100vw - 32px)); max-height: 92dvh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--radius) + 4px); --pad: clamp(12px, 2vw, 18px); padding: 0 var(--pad) var(--pad); z-index: 21; font-size: var(--fs); }
+  /* What a key or an import did is said here, whatever is scrolled into view. */
+  header { position: sticky; top: 0; z-index: 2; display: flex; gap: 10px; align-items: center; margin-inline: calc(-1 * var(--pad)); padding: var(--pad) var(--pad) 8px; background: var(--panel); }
   h3 { margin: 0 4px 0 0; color: var(--bright); font-size: 1.2em; }
   h4 { margin: 0 0 8px; color: var(--bright); font-weight: 650; }
   header > button:last-child { color: var(--bright); }
   header .sure { color: var(--sell-text); font-weight: 600; }
-  .msg { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--warn); }
+  .msg { flex: 1; min-width: 0; max-height: 5em; overflow: auto; overflow-wrap: anywhere; color: var(--warn); }
   .migration-link { margin-top: 10px; }
   .tabs { display: flex; gap: 4px; margin-top: 12px; }
   .tabs button { padding: 7px clamp(7px, 2.5vw, 12px); }
@@ -382,6 +383,10 @@
   .io { margin-top: 12px; }
   .io textarea { display: block; width: 100%; box-sizing: border-box; padding: 8px; resize: vertical; font: max(8px, calc(var(--fs) * 0.917))/1.5 var(--mono); }
   @media (max-width: 600px) {
+    header { flex-wrap: wrap; }
+    header > button:last-child { margin-left: auto; }
+    .msg:not(:empty) { order: 1; flex-basis: 100%; }
+    .msg:empty { display: none; }
     .display-grid { grid-template-columns: minmax(0, 1fr); }
     .appearance .theme-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
     .appearance select { width: 100%; }

@@ -27,10 +27,10 @@ import { narrow } from './measure.svelte';
 import { css, onTheme } from './theme.svelte';
 
 type Kind = 'position' | 'liq' | 'order' | 'exit' | 'mfe' | 'mae';
-interface Line { key: string; kind: Kind; price: number; parts: string[]; buy: boolean; name?: string; o?: OpenOrder; sz?: number; tag?: boolean; est?: string; pnl?: number; gain?: number; why?: string; hint?: string; px?: string }
+interface Line { key: string; kind: Kind; price: number; parts: string[]; buy: boolean; name?: string; o?: OpenOrder; sz?: number; tag?: boolean; est?: string; pnl?: number; gain?: number; why?: string; hint?: string; px?: string; gone?: boolean }
 interface Tag { key: string; price: number; under: boolean; y: number; left: number; w: number; over?: boolean }
 interface Label extends Line, Tag { x: boolean; drag: boolean; hold: boolean; busy: boolean; group: string; cap: number; over: boolean; named: boolean }
-interface Row { key: string; o: OpenOrder; cells: string[]; filled: number; projected: number; pnl?: number; phase: 'close' | 'flip' | 'add' | 'open'; x: boolean; busy: boolean; under: boolean }
+interface Row { key: string; o: OpenOrder; cells: string[]; filled: number; projected: number; pnl?: number; phase: 'close' | 'flip' | 'add' | 'open'; x: boolean; busy: boolean; under: boolean; gone?: boolean }
 interface Group extends Tag { buy: boolean; wide: number; label: string; text: string; members: string[]; rows: Row[]; up: boolean; room: number; vx: number; vy: number; span: number }
 export interface Box { top: number; bot: number; left: number; w: number; t?: Tag; hit?: boolean }
 interface Held { coin: string; key: string; from: number; px: number; ghost: IPriceLine; sent: boolean; why: string; end: () => void; positionContext?: string; exit?: ReturnType<typeof positionExitForDrag>; finger?: Finger }
@@ -80,8 +80,18 @@ export async function closeLine(coin: string) {
   finally { closing.n--; }
 }
 
+/** A modify rests the order under a new oid and keeps its cloid. */
+export const orderKey = (o: OpenOrder) => o.cloid ?? o.oid;
+let kept = $state.raw<{ user: string | null; list: OpenOrder[] }>({ user: null, list: [] });
+let releaseKept: ReturnType<typeof setTimeout> | undefined;
+/** Orders cancelled here, whose rows stay, faded, until 2 s after the last Cancel, so a run of presses meets the rows it is aimed at. */
+export const keptOrders = () => (kept.user === viewAddress() ? kept.list : []);
 /** An order's own Cancel, on its chart line or its Open orders row. */
 export function cancelLine(o: OpenOrder) {
+  const user = viewAddress();
+  kept = { user, list: [...keptOrders().filter((k) => orderKey(k) !== orderKey(o)), o] };
+  clearTimeout(releaseKept);
+  releaseKept = setTimeout(() => (kept = { user, list: [] }), 2000);
   cancelling.add(o.oid);
   sweep.late++;
   cancelOpenOrder(o)
@@ -182,7 +192,7 @@ function clusters(list: Label[], h: number, y: (t: Label) => number | null, held
   const free = list.filter((t) => t.kind === 'order' && t.o && !t.o.isTrigger && !chased(t.o) && t.key !== held && at.get(t) !== null);
   for (const buy of [true, false]) {
     let run: Label[] = [];
-    const flush = () => (run.length >= 3 && out.push(run), (run = []));
+    const flush = () => (run.length >= 3 && run.some((t) => !t.gone) && out.push(run), (run = []));
     for (const t of free.filter((t) => t.buy === buy).sort((a, b) => at.get(a)! - at.get(b)!)) {
       const prev = run.at(-1);
       if (prev && at.get(t)! - at.get(prev)! >= (t.group && t.group === prev.group ? h * 1.25 : h)) flush();
@@ -200,9 +210,10 @@ function rowsOf(fills: Label[], coin: string, dec: number | undefined): Map<stri
   const p = positionOf(coin);
   const spot = meta.byName.get(coin)?.spot;
   const row = (t: Label, effect: Pick<Row, 'filled' | 'projected' | 'pnl' | 'phase'>, transition: string[]): [string, Row] =>
-    [t.key, { key: t.key, o: t.o!, cells: [fmtPx(t.o!.limitPx, dec, spot), fmtSz(t.sz ?? 0, dec), ...transition], ...effect, x: t.x, busy: t.busy, under: true }];
+    [t.key, { key: t.key, o: t.o!, cells: [fmtPx(t.o!.limitPx, dec, spot), fmtSz(t.sz ?? 0, dec), ...transition], ...effect, x: t.x, busy: t.busy, under: true, gone: t.gone }];
   let position = p?.szi ?? 0;
   return new Map(fills.map((t) => {
+    if (t.gone) return row(t, { projected: position, filled: 0, phase: 'close', pnl: undefined }, spot ? [] : ['']);
     // Spot has no position: a row only adds to what this group has filled.
     if (spot) {
       position = Number((position + (t.sz ?? 0)).toFixed(8));
@@ -231,9 +242,10 @@ function groupOf(run: Label[], coin: string, dec: number | undefined, paneHeight
   const y = at.y < 0 ? at.y : Math.max(inset, Math.min(at.y, paneHeight - inset));
   const spot = meta.byName.get(coin)?.spot;
   const effects = spot ? rowsOf(rows, coin, dec) : rowsBy(at.buy);
-  const first = rows[0].price, last = rows.at(-1)!.price;
+  const live = rows.filter((t) => !t.gone);
+  const first = live[0].price, last = live.at(-1)!.price;
   const lo = fmtPx(Math.min(first, last), dec, spot), hi = fmtPx(Math.max(first, last), dec, spot);
-  const range = `×${run.length} · ${lo === hi ? lo : `${lo}–${hi}`}`;
+  const range = `×${live.length} · ${lo === hi ? lo : `${lo}–${hi}`}`;
   return { key: `g${at.key}`, price: at.price, buy: at.buy, label: range, text: `${at.buy ? 'Buy' : 'Sell'} ${range}`, members: run.map((t) => t.key), rows: rows.map((t) => effects.get(t.key)!), under: false, y, left: PAD, w: 0, wide: 0, up: false, room: 0, vx: 0, vy: 0, span: 0 };
 }
 
@@ -317,7 +329,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const gain = l.gain ?? 0;
     const base = l.kind === 'position' ? gain > 0 ? color.buy : gain < 0 ? color.sell : color.neutral : l.buy ? color.buy : color.sell;
     const order = l.kind === 'order';
-    const alpha = order || (held?.finger && l.kind === 'position') ? '30' : l.kind === 'position' ? '99' : quiet(l) ? '80' : '';
+    const alpha = order || (held?.finger && l.kind === 'position') ? '30' : l.kind === 'position' ? '99' : quiet(l) ? '60' : '';
     return {
       color: base + alpha,
       axisLabelVisible: !quiet(l) && (!groupedOrder || end),
@@ -332,7 +344,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   const readWidths = () => from.forEach((t, i) => (t.w = lineLabels.shown[i].w));
   const showLabels = () => {
     // A held label stays though it leaves the pane: its finger's events go to it.
-    const next = labels.filter((t) => !t.group && (t.y >= 0 || labels.length <= MANY || (held && from.some((f) => f.key === t.key))));
+    const next = labels.filter((t) => !t.group && !t.gone && (t.y >= 0 || labels.length <= MANY || (held && from.some((f) => f.key === t.key))));
     if (next.length !== from.length || next.some((t, i) => t !== from[i])) {
       const was = new Map(from.map((t, i) => [t, lineLabels.shown[i]]));
       lineLabels.shown = next.map((t) => was.get(t) ?? { ...t });
@@ -352,7 +364,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     }
     return sides.get(buy)!;
   };
-  const sigOf = (rows: Row[]) => JSON.stringify(rows.map((r) => [r.key, r.cells, r.filled, r.projected, r.pnl, r.phase, r.x, r.busy]));
+  const sigOf = (rows: Row[]) => JSON.stringify(rows.map((r) => [r.key, r.cells, r.filled, r.projected, r.pnl, r.phase, r.x, r.busy, r.gone]));
   let grouped = new Set<string>();
   let ends = new Set<string>();
   const restyle = () => drawn.forEach((d, key) => d.line.applyOptions(style(d.l, grouped.has(key), ends.has(key))));
@@ -362,7 +374,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     sig = s;
     grouped = new Set(next.flatMap((g) => g.members));
     ends = new Set(next.flatMap((g) => {
-      const byPx = labels.filter((t) => t.group === g.key).sort((a, b) => a.price - b.price);
+      const byPx = labels.filter((t) => t.group === g.key && !t.gone).sort((a, b) => a.price - b.price);
       return [byPx[0]?.key, byPx.at(-1)?.key].filter((k) => k !== undefined);
     }));
     restyle();
@@ -442,7 +454,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     // The one under a finger is drawn over the others, which stay where they are.
     const lifted = held?.finger && labels.find((t) => t.kind === 'exit');
     if (lifted) Object.assign(lifted, { left: home, y: Math.max(h / 2, Math.min(series.priceToCoordinate(lifted.price) ?? 0, paneH - h / 2)) });
-    const single = labels.filter((t) => !t.group && t !== lifted);
+    const single = labels.filter((t) => !t.group && !t.gone && t !== lifted);
     const digits = axisDigits();
     const close = new Set<Label>();
     // The price scale's tags show only a side's colour, and overlapping ones are pushed up to two labels off their lines; sorted, so only neighbours are compared.
@@ -576,11 +588,19 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   // By mouse; on phones and touch screens a finger has its own way (see grab).
   const movable = () => trade() && !narrow.current;
   const moves = (l: Line) => trade() && (l.kind === 'position' || (l.kind === 'order' && !chased(l.o)));
+  /** The rows an open list keeps for orders just cancelled. */
+  const goneLines = (): Line[] => {
+    const open = lineLabels.open, list = keptOrders();
+    if (!open || !list.length) return [];
+    const members = untrack(() => lineLabels.groups.find((g) => g.key === open)?.members ?? []);
+    const live = new Set(openOrders.list.map(orderKey));
+    return list.filter((o) => members.includes(`o${o.oid}`) && !live.has(orderKey(o))).map((o) => ({ ...orderLine(o, positionOf(o.coin), meta.byName.get(o.coin)?.szDecimals), gone: true }));
+  };
   const relabel = () => {
     const w = untrack(() => (readWidths(), new Map(labels.map((t) => [t.key, t]))));
-    const want = settings.chart.indicators.positions.on ? linesFor(market.coin, held) : [];
-    const busy = (l: Line) => (l.kind === 'position' && closing.n > 0) || (!!l.o && (cancelling.has(l.o.oid) || (!!held?.sent && (held.key === l.key || held.exit?.order?.oid === l.o.oid))));
-    labels = want.map((l) => ({ ...l, x: (!!l.o || l.kind === 'position') && trade(), drag: movable() && moves(l), hold: moves(l) || l.kind === 'exit', busy: busy(l), under: false, y: -1, left: PAD, w: w.get(l.key)?.w ?? 0, group: w.get(l.key)?.group ?? '', cap: 0, over: false, named: w.get(l.key)?.named ?? false }));
+    const want = settings.chart.indicators.positions.on ? [...linesFor(market.coin, held), ...goneLines()] : [];
+    const busy = (l: Line) => (l.kind === 'position' && closing.n > 0) || (!!l.o && (!!l.gone || cancelling.has(l.o.oid) || (!!held?.sent && (held.key === l.key || held.exit?.order?.oid === l.o.oid))));
+    labels = want.map((l) => ({ ...l, x: (!!l.o || l.kind === 'position') && trade(), drag: !l.gone && movable() && moves(l), hold: moves(l) || l.kind === 'exit', busy: busy(l), under: false, y: -1, left: PAD, w: w.get(l.key)?.w ?? 0, group: w.get(l.key)?.group ?? '', cap: 0, over: false, named: w.get(l.key)?.named ?? false }));
     sides.clear();
     if (held?.finger) lineLabels.strip = stripOf(held, held.finger, want.find((l) => l.kind === 'exit'));
     untrack(follow);

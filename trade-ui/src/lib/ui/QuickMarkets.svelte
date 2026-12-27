@@ -21,7 +21,7 @@
     {@const change = ctx ? (ctx.markPx - ctx.prevDayPx) / ctx.prevDayPx : NaN}
     <button class="market" data-testid="trade-market" data-coin={coin} aria-current={coin === market.coin} onclick={(e) => (e.currentTarget.blur(), selectCoin(coin))}>
       <Coin {coin} />
-      <span class="num price">{ctx ? fmtPx(ctx.markPx, meta.byName.get(coin)?.szDecimals, isSpot(coin)) : '—'}</span>
+      <span class="num price">{ctx ? fmtPx(ctx.midPx ?? ctx.markPx, meta.byName.get(coin)?.szDecimals, isSpot(coin)) : '—'}</span>
       <span class="num" class:buy={change >= 0} class:sell={change < 0}>{fmtPct(change)}</span>
     </button>
   {/each}

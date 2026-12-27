@@ -67,11 +67,11 @@ function parseFees(r: any): Fees {
   };
 }
 
-/** Read again each hour, since the tier follows a 14-day volume, and reused by this browser's next loads for 10 minutes; until the first lands, on failure, or with no account, the base rates show and the tier is unknown. */
-export async function loadFees(user: string | null): Promise<void> {
+/** Read again each hour, since the tier follows a 14-day volume, and reused by this browser's next loads for 10 minutes; until the first lands, on failure, or with no account, the base rates show and the tier is unknown. Says whether it worked. */
+export async function loadFees(user: string | null): Promise<boolean> {
   current = user;
   Object.assign(fees, (user && cache.get(user)) || BASE);
-  if (!user) return;
+  if (!user) return true;
   const key = `trade-ui:fees:${net.current}:${user}`;
   try {
     const hit = fresh<any>(key, 600_000);
@@ -80,8 +80,10 @@ export async function loadFees(user: string | null): Promise<void> {
     if (!hit) keep(key, r);
     cache.set(user, f);
     if (current === user) Object.assign(fees, f);
+    return true;
   } catch (e) {
     console.warn('userFees failed', e);
+    return false;
   }
 }
 

@@ -84,7 +84,7 @@
     return newest.filter((c) => c.state !== 'stopped' || c === done);
   });
   const waits = $derived(waitingRows().filter((o) => matches({ coin: o.coin, isBuy: o.drafts[0].isBuy })));
-  const waitSide = (o: Waiting) => `${o.drafts[0].isBuy ? 'Buy' : 'Sell'}${o.drafts[0].reduceOnly ? ' · reduce' : ''}`;
+  const waitSide = ({ drafts: [{ isBuy, reduceOnly, type }] }: Waiting) => [isBuy ? 'Buy' : 'Sell', reduceOnly && 'reduce', 'tif' in type && type.tif !== 'Gtc' && type.tif.toUpperCase()].filter(Boolean).join(' · ');
   const whenOf = (o: Waiting) => `${o.above ? '>' : '<'} ${px(o.coin, o.level)}`;
   const waitExits = (o: Waiting) => o.drafts.slice(1).map((d) => ('trigger' in d.type ? `${d.type.trigger.tpsl.toUpperCase()} ${px(o.coin, d.type.trigger.triggerPx)}` : '')).join(' / ');
   const tops = () => new Map([...document.querySelectorAll<HTMLElement>('[data-row]')].map((el) => [el.dataset.row, el.getBoundingClientRect().top]));

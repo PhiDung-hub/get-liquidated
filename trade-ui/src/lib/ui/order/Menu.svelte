@@ -47,7 +47,7 @@
     const below = Math.max(0, y + height - r.bottom - 10);
     const above = Math.max(0, r.top - y - 10);
     const content = list.scrollHeight + list.offsetHeight - list.clientHeight;
-    const cap = Math.max(0, phone.current ? Math.min(320, height * 0.6) : height - 16);
+    const cap = Math.max(0, phone.current ? height * 0.6 : height - 16);
     const up = Math.min(content, cap) > below && above > below;
     const maxHeight = Math.min(cap, up ? above : below);
     const size = Math.min(content, maxHeight);

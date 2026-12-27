@@ -908,6 +908,7 @@
       const to = e.relatedTarget as Element | null;
       if (!(e.target as Element).closest('.tag, .study') || to?.closest('.tag, .study') || c.chartElement().contains(to)) return;
       c.clearCrosshairPosition();
+      lines.cross(null);
       hoverTime = null;
       showLegend();
     });
@@ -928,7 +929,7 @@
     el.addEventListener('pointerdown', (e) => void (e.pointerType === 'touch' && e.isPrimary && ((e.target as Element).closest('.tag') ? lines.grab(e, true) : lines.aim(e, true))));
     el.addEventListener('dblclick', (e) => {
       if (onAxis(e)) autoscale();
-      else if (!finger && plain) lines.tap(e);
+      else if (!finger && plain && !(e.target as Element).closest('.legends, .annotation-chat')) lines.tap(e);
     });
     // Touch has no reliable dblclick: two taps within 300 ms and 30 px, each moving under 10 px, reset the price axis or, on the plot, offer a TP or SL there, or toggle fullscreen without a position.
     let press = { t: 0, x: 0, y: 0 }, tap = { t: 0, x: 0, y: 0 };

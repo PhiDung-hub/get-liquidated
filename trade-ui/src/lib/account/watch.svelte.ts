@@ -268,10 +268,13 @@ export function startAccountFeeds(): () => void {
     });
     $effect(() => {
       const user = viewAddress();
-      const read = () => void loadFees(user);
+      let stopped = false, timer: ReturnType<typeof setTimeout>;
+      const read = async () => {
+        const ok = await loadFees(user);
+        if (!stopped) timer = setTimeout(read, ok ? 3_600_000 : 60_000);
+      };
       untrack(read);
-      const hourly = setInterval(read, 3_600_000);
-      return () => clearInterval(hourly);
+      return () => ((stopped = true), clearTimeout(timer));
     });
   });
 }

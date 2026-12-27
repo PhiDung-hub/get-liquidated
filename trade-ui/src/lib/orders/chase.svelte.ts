@@ -303,11 +303,13 @@ async function unsure(c: Chase, rt: Runtime, until: number | null) {
   try {
     for (;;) {
       const final = cancelsFirst(c) || past(20_000) || (until === null ? past(7000) : expired(until, socket.state === 'open'));
+      const reached = socket.live;
       const o = await orderState(c.cloid);
       if (o?.status === 'filled') return filled(c, o);
       if (o?.status === 'open' && (final || o.oid !== was)) return adopt(c, o);
-      if (final || (o && o.status !== 'open')) break;
-      await new Promise((r) => setTimeout(r, 500));
+      // With the connection down a failed read says nothing, and a cancel would be lost too.
+      if ((final && (o || reached || cancelsFirst(c))) || (o && o.status !== 'open')) break;
+      await new Promise((r) => setTimeout(r, final ? 2000 : 500));
     }
   } finally {
     rt.reading = false;

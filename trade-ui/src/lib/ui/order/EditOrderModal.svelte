@@ -69,7 +69,7 @@
     : isBuy && px >= top.ask ? `A buy at or above the ask (${fmtPx(top.ask, d, t.spot)}) would fill.`
     : !isBuy && px <= top.bid ? `A sell at or below the bid (${fmtPx(top.bid, d, t.spot)}) would fill.`
     : order.reduceOnly && sz > held + 1e-12 ? `Reduce-only: more than the ${fmtSz(held, d)} position.`
-    : !order.reduceOnly && sz * px < MIN_NOTIONAL ? `Below HL's ${minLabel(coin)} minimum: ${underMin(coin, sz * px)}.`
+    : (!order.reduceOnly || sz < held) && sz * px < MIN_NOTIONAL ? `Below HL's ${minLabel(coin)} minimum: ${underMin(coin, sz * px)}.`
     : no ? no
     : px === order.limitPx && sz === left ? 'No change.'
     : ''

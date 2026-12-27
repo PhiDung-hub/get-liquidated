@@ -2,15 +2,22 @@
   export type ChartCmd = 'reset' | 'back' | 'forward' | 'zoomIn' | 'zoomOut' | 'zoomInBoth' | 'zoomOutBoth' | 'log' | 'percent' | 'invert' | 'up' | 'down' | 'indicators' | 'fullscreen';
   let active: ((cmd: ChartCmd) => void) | undefined;
   export const chartCmd = (cmd: ChartCmd) => active?.(cmd);
+  /** Gives the chart keys to another chart until the function it returns runs. */
+  export function lendCmds(run: (cmd: ChartCmd) => void) {
+    const lent = active;
+    active = run;
+    return () => { if (active === run) active = lent; };
+  }
 </script>
 
 <script lang="ts">
   import { flushSync, onMount, tick, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { createChartEx, CandlestickSeries, CrosshairMode, HistogramSeries, PriceScaleMode, TickMarkType, type AutoscaleInfo, type Time, type IChartApi, type IPriceScaleApi, type ISeriesApi, type Logical, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
+  import { createChartEx, CandlestickSeries, CrosshairMode, HistogramSeries, PriceScaleMode, TrackingModeExitMode, type AutoscaleInfo, type Time, type IChartApi, type IPriceScaleApi, type ISeriesApi, type Logical, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
   import { positionOf } from '$lib/account/inventory.svelte';
   import Coin from './Coin.svelte';
   import MarketPicker from './MarketPicker.svelte';
+  import { Paged } from './tables.svelte';
   import { market } from '$lib/market/market.svelte';
   import { meta, nameOf, isSpot, quoteOf } from '$lib/market/meta.svelte';
   import { ALL_INTERVALS, MS, barOffset, barStart, candleFeed, candleSnapshot, ivGroup, ivLabel, ivName, snapshotFrom, withGap, type Bar, type Interval } from '$lib/market/candles';
@@ -36,7 +43,7 @@
   import { logicalToTime, timeToLogical } from './chart/geometry';
   import GoTo from './chart/GoTo.svelte';
   import Toasts from './Toasts.svelte';
-  import { RANGES, ZonedScale, rangeInterval, reachInterval, today, zoned } from './chart/ranges';
+  import { RANGES, ZonedScale, formatsIn, rangeInterval, reachInterval, timeMs, timeOptions, today, utcDate, zoned } from './chart/ranges';
   import { compareLines, compareView, compared, leftWidth, toggleCompare } from './chart/compare.svelte';
   import { aiMarks, aiView } from './chart/aiMarks.svelte';
   import { agent, annotationChat, askBlocked, noAi, type Selection } from '$lib/agent/agent.svelte';
@@ -44,7 +51,8 @@
   import AnnotationChat from './ai/AnnotationChat.svelte';
   import { coach, demoLevels } from './ai/setups.svelte';
   import { collectSelection } from './chart/selection';
-  import { css, onTheme } from './chart/theme.svelte';
+  import { fullScreen, pageSwipes, pinchZoom } from './chart/frame.svelte';
+  import { axisWidth, chartColours, css, onTheme } from './chart/theme.svelte';
   import { fillHover, fillMarkers, netOf } from './chart/fillMarkers.svelte';
   import { DEFS, inputsText, plotName, plotStyle, type Study } from '$lib/market/studies';
   import { buildStudies, drawFlowStudy, drawStudy, removeStudies, styleStudy, valueDigits, volumeAxis, type Inst } from './chart/studyLayer';
@@ -67,17 +75,7 @@
   const timezone = $derived(settings.chart.timezone === 'local' ? localZone : settings.chart.timezone);
   const dateOnly = $derived(MS[settings.chart.interval] >= MS['1d']);
   const barZone = $derived(dateOnly ? 'UTC' : timezone);
-  const utcDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
-  const zoneFormats = $derived({
-    clock: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-    seconds: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
-    full: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }),
-    parts: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-    day: new Intl.DateTimeFormat('en-GB', { timeZone: barZone, day: 'numeric' }),
-    month: new Intl.DateTimeFormat('en-GB', { timeZone: barZone, month: 'short' }),
-    year: new Intl.DateTimeFormat('en-GB', { timeZone: barZone, year: 'numeric' }),
-    offset: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, timeZoneName: 'shortOffset' })
-  });
+  const zoneFormats = $derived(formatsIn(timezone, barZone));
   // Zone offsets change on a quarter hour (Lord Howe's DST starts at :30 UTC), so the label is recomputed only then.
   const quarterNow = $derived(Math.floor(now / 900_000));
   const barTime = (t: number, interval: string = settings.chart.interval) => (MS[interval as Interval] >= MS['1d'] ? utcDate : zoneFormats.full).format(t);
@@ -107,7 +105,6 @@
     const name = zone.replaceAll('_', ' ');
     return offset ? `${name} (${offset})` : name;
   };
-  const timeMs = (value: Time) => typeof value === 'number' ? value * 1000 : typeof value === 'string' ? Date.parse(value + 'T00:00:00Z') : Date.UTC(value.year, value.month - 1, value.day);
   onMount(() => {
     localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     allZones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : commonZones;
@@ -117,9 +114,7 @@
     return () => clearTimeout(timer);
   });
   let el: HTMLDivElement;
-  // lightweight-charts has no maximum axis width and a label's width depends on the pane height, so floor both axes at a computed width no label reaches.
   // The right axis is one width across all panes, so a visible study's labels count too.
-  let ruler: HTMLCanvasElement | undefined;
   let pinned = '';
   const studyLabels = () => [...new Set(insts.flatMap((k) => k.study.hidden ? [] : k.def.percent ? ['-0.0000%'] : k.def.flow || k.def.key === 'obv' ? ['-00.000M'] : k.def.pane === 'own' && !k.def.range ? ['-0000.00'] : []))];
   const pinAxes = (c: IChartApi) => {
@@ -132,34 +127,12 @@
     const key = `${font}|${family}|${right}`;
     if (pinned === key) return;
     pinned = key;
-    const ctx = (ruler ??= document.createElement('canvas')).getContext('2d')!;
-    ctx.font = `${font}px ${family}`;
-    const width = (labels: string[]) => { const w = Math.ceil(11 + font * 5 / 6 + Math.max(...labels.map((l) => ctx.measureText(l).width))); return w + w % 2; };
-    c.priceScale('right').applyOptions({ minimumWidth: width(right) });
-    c.priceScale('left').applyOptions({ minimumWidth: width(['-00.00%']) });
+    c.priceScale('right').applyOptions({ minimumWidth: axisWidth(font, right) });
+    c.priceScale('left').applyOptions({ minimumWidth: axisWidth(font, ['-00.00%']) });
   };
   let wrapper: HTMLDivElement;
-  let nativeFullscreen = $state(false);
-  let focused = $state(false);
-  const fullscreen = $derived(nativeFullscreen || focused);
-  const fullscreenLabel = $derived(fullscreen ? 'Exit fullscreen chart' : 'Fullscreen chart');
-  $effect(() => {
-    ui.chartFull = fullscreen;
-    return () => (ui.chartFull = false);
-  });
-  async function toggleFullscreen() {
-    if (document.fullscreenElement === wrapper) return void await document.exitFullscreen();
-    if (focused) { focused = false; return; }
-    try {
-      if (!wrapper.requestFullscreen) { focused = true; return; }
-      await wrapper.requestFullscreen();
-    } catch { focused = true; }
-  }
-  onMount(() => {
-    const changed = () => nativeFullscreen = document.fullscreenElement === wrapper;
-    document.addEventListener('fullscreenchange', changed);
-    return () => document.removeEventListener('fullscreenchange', changed);
-  });
+  const fullView = fullScreen(() => wrapper, 'chart');
+  const fullscreen = $derived(fullView.on);
   let chart = $state<IChartApi>();
   const timeAxis = new ZonedScale();
   let chartWidth = $state(0);
@@ -377,6 +350,9 @@
   // A row that moves when another leaves or joins the open list slides there from its last place. Svelte drops a leaving row before any effect runs,
   // so places are re-measured after everything that moves the list (a flip, its tag, a resize, a scroll) and compared when the rows change.
   let rowKeys = '';
+  const listing = $derived(!!openGroup);
+  let rowPage = $state.raw(new Paged());
+  $effect(() => { if (listing) return () => void (rowPage = new Paged()); });
   let rowTops = new Map<string, number>();
   const rowEls = () => [...document.querySelectorAll<HTMLElement>('[data-testid=group-row]')];
   const topOf = (r: HTMLElement) => r.parentElement!.getBoundingClientRect().top + r.offsetTop - r.parentElement!.scrollTop;
@@ -387,9 +363,8 @@
     const keys = g?.rows.map((r) => r.key).join() ?? '';
     untrack(() => {
       if (keys !== rowKeys)
-        for (const r of rowEls()) {
-          // A row still sliding starts from where it is drawn.
-          const dy = (rowTops.get(r.dataset.oid!) ?? NaN) - topOf(r) + new DOMMatrixReadOnly(getComputedStyle(r).transform).m42;
+        // A row still sliding starts from where it is drawn. All are read first: each slide would make the next read lay the list out again.
+        for (const [r, dy] of rowEls().map((r) => [r, (rowTops.get(r.dataset.oid!) ?? NaN) - topOf(r) + new DOMMatrixReadOnly(getComputedStyle(r).transform).m42] as const)) {
           if (Math.abs(dy) > 1) r.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
         }
       rowKeys = keys;
@@ -408,6 +383,7 @@
   $effect(() => {
     if (!chartWidth) untrack(() => (lineLabels.open = ''));
   });
+  let pinched: ReturnType<typeof pinchZoom> | undefined;
   let legendOpen = $state(!narrow.current);
   let studyActions = $state<string | null>(null);
   /** The press now ending was a drawing tool's, which is put away before that press's click. */
@@ -462,12 +438,6 @@
   // Hyperliquid's volume palette in its theme (--vol-up/down); the other themes use their buy and sell colors at 40%.
   const volColours = () => [css('--vol-up') || css('--buy') + '66', css('--vol-down') || css('--sell') + '66'];
   const theme = () => ({ buy, sell, decimals });
-  const chartColours = () => ({
-    layout: { background: { color: css('--panel') }, textColor: css('--chart-axis'), fontFamily: css('--mono'), panes: { separatorColor: css('--gutter'), separatorHoverColor: css('--line') } },
-    grid: { vertLines: { color: css('--gutter') }, horzLines: { color: css('--gutter') } },
-    timeScale: { borderColor: css('--line') },
-    rightPriceScale: { borderColor: css('--line') }
-  });
   const candleColours = () => ({ upColor: css('--chart-up'), downColor: css('--chart-down'), wickUpColor: css('--chart-up'), wickDownColor: css('--chart-down') });
 
   // The legend's rows: each study with its effective plot styles, price-pane ones under OHLC and own-pane ones at their pane's top.
@@ -488,7 +458,7 @@
   const studyId = $derived.by(() => { const m = modal(); return m?.kind === 'study' ? m.id : null; });
   // The page's other dialogs sit outside this element, so native fullscreen would hide one that still takes Enter.
   $effect(() => {
-    if (nativeFullscreen && ui.overlay && studyId === null && !['picker', 'compare', 'indicators', 'goto', 'marketFunding'].includes(ui.overlay as string)) document.exitFullscreen().catch(() => {});
+    if (fullView.native && ui.overlay && studyId === null && !['picker', 'compare', 'indicators', 'goto', 'marketFunding'].includes(ui.overlay as string)) document.exitFullscreen().catch(() => {});
   });
   const hhmm = (t: number) => zoneFormats.clock.format(t);
   const stamp = (t: number) => {
@@ -506,6 +476,18 @@
   const moved = (v: number) => (/[1-9]/.test(px(v)) ? (v > 0 ? '+' : '') + px(v) : px(0));
 
   let paneHeights = '';
+  function placeLegends(chart: IChartApi) {
+    axisW = chart.priceScale('right').width();
+    wrapper.style.setProperty('--axis-w', `${axisW}px`);
+    axisL = leftWidth(chart);
+    priceH = chart.panes()[0].getHeight();
+    const own = insts.filter((k) => k.def.pane === 'own');
+    const heights = `${chart.panes().map((p) => p.getHeight())}|${own.map((k) => `${k.study.id}:${k.plots[0][0].getPane().paneIndex()}`)}`;
+    if (heights === paneHeights) return;
+    paneHeights = heights;
+    const top = (s: { getPane(): { getHTMLElement(): HTMLElement | null } } | undefined) => s?.getPane().getHTMLElement()?.offsetTop ?? 0;
+    paneTop = { volume: top(volume), ...Object.fromEntries(own.map((k) => [k.study.id, top(k.plots[0][0])])) };
+  }
   /** Test hooks, read a frame later so they see the range the chart has just drawn. Pane tops force a layout, so they are read only when a pane height or a pane's series changed. */
   function readRanges() {
     kickLines();
@@ -513,7 +495,7 @@
     queueMicrotask(() => (firstClose = firstShown()?.close ?? firstClose));
     requestAnimationFrame(() => {
       if (!chart) return;
-      if (held && !pressedAt) leaveThird();
+      if (held && !pressedAt) leaveThird(chart.timeScale().width() / 6);
       const axis = chart.priceScale('right');
       // lightweight-charts keeps its grid labels while the price range holds; applying scale options makes it rebuild them.
       if (scaleMode === MODES.percent && labelledFrom !== firstClose) axis.applyOptions({});
@@ -526,16 +508,7 @@
       const first = firstShown();
       if (first) rateFrom = Math.min(rateFrom || Infinity, Math.floor(first.time / CHUNK) * CHUNK);
       pinAxes(chart);
-      axisW = axis.width();
-      wrapper.style.setProperty('--axis-w', `${axisW}px`);
-      axisL = leftWidth(chart);
-      priceH = chart.panes()[0].getHeight();
-      const own = insts.filter((k) => k.def.pane === 'own');
-      const heights = `${chart.panes().map((p) => p.getHeight())}|${own.map((k) => `${k.study.id}:${k.plots[0][0].getPane().paneIndex()}`)}`;
-      if (heights === paneHeights) return;
-      paneHeights = heights;
-      const top = (s: { getPane(): { getHTMLElement(): HTMLElement | null } } | undefined) => s?.getPane().getHTMLElement()?.offsetTop ?? 0;
-      paneTop = { volume: top(volume), ...Object.fromEntries(own.map((k) => [k.study.id, top(k.plots[0][0])])) };
+      placeLegends(chart);
     });
   }
 
@@ -647,7 +620,7 @@
 
   function command(cmd: ChartCmd) {
     if (cmd === 'indicators') return void toggleIndicators();
-    if (cmd === 'fullscreen') return void toggleFullscreen();
+    if (cmd === 'fullscreen') return void fullView.toggle();
     const ts = chart!.timeScale();
     if (cmd === 'reset') {
       resetShown = false;
@@ -825,6 +798,7 @@
       width: el.clientWidth || innerWidth, height: el.clientHeight || 300,
       layout: { fontSize: chartFont() },
       timeScale: { timeVisible: true, rightOffset: rightGap(), minBarSpacing: 0.2 },
+      handleScale: { pinch: false },
       rightPriceScale: { entireTextOnly: true },
       crosshair: { mode: CrosshairMode.Normal }
     }) as IChartApi;
@@ -888,26 +862,10 @@
       setRange(axis, up ? { from: r.from, to: r.to + step } : { from: r.from - step, to: r.to });
       readRanges();
     };
-    // A clearly vertical swipe on the plot scrolls the page; any other drag pans the chart. lightweight-charts picks at 5 px too, and reads the option for its price axis as well, so a drag there is left alone.
-    let swipe: { x: number; y: number } | null = null, passing = false;
-    const passSwipes = (on: boolean) => (passing = on, c.applyOptions({ handleScroll: { vertTouchDrag: !on } }));
-    el.addEventListener('touchstart', (e) => {
-      if (passing) passSwipes(false);
-      const t = e.touches[0], on = e.target as Element, r = el.getBoundingClientRect();
-      const pane = c.panes().find((p) => p.getHTMLElement()?.contains(on))?.paneIndex() ?? 0;
-      const own = fullscreen || !!drawings.tool || !c.priceScale('right', pane).options().autoScale;
-      const axis = t.clientX < r.left + leftWidth(c) || t.clientX >= r.right - c.priceScale('right').width();
-      swipe = !narrow.current || own || axis || e.touches.length !== 1 || on.closest('.tag, button, .legends') ? null : { x: t.clientX, y: t.clientY };
-    }, { capture: true, passive: true });
-    el.addEventListener('touchmove', (e) => {
-      if (!swipe) return;
-      const x = Math.abs(e.touches[0].clientX - swipe.x), y = Math.abs(e.touches[0].clientY - swipe.y);
-      if (e.touches.length === 1 && x + y < 5) return;
-      swipe = null;
-      if (e.touches.length === 1 && y > 1.2 * x) passSwipes(true);
-    }, { capture: true, passive: true });
+    pageSwipes(c, el, () => fullscreen || !!drawings.tool);
+    pinched = pinchZoom(c, el, () => (held = false));
     const tools = chartTools(c, candles, el, () => bars, barTimes, () => MS[settings.chart.interval], () => legendH + 4);
-    const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4, () => (narrow.current && !legendOpen ? 28 : legendH + 4), { auto: autoscale, widen, point: (e) => pointAt(e) });
+    const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4, () => (narrow.current && !legendOpen ? 28 : legendH + 4), { auto: autoscale, widen, point: (e) => pointAt(e), pin: (on) => c.applyOptions({ trackingMode: { exitMode: on ? TrackingModeExitMode.OnNextTap : TrackingModeExitMode.OnTouchEnd } }) });
     const offCompare = compareLines(c, candles, () => bars, () => canCompare, el, readRanges);
     const offAi = aiMarks(candles, el, () => market.coin, () => leftWidth(c), (t) => c.timeScale().logicalToCoordinate(timeToLogical(barTimes(), t, MS[settings.chart.interval]) as Logical), () => c.timeScale().options().barSpacing / 2, () => legendH + 4);
     const offDemo = demoLevels(candles, () => market.coin, readRanges);
@@ -968,7 +926,7 @@
       if (measure.m?.done) clearMeasure();
       const second = press.t - tap.t < 300 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 45;
       tap = second ? { t: 0, x: 0, y: 0 } : { t: e.timeStamp, x: e.clientX, y: e.clientY };
-      if (second) void (onAxis(e) ? autoscale() : lines.tap(e) || toggleFullscreen());
+      if (second) void (onAxis(e) ? autoscale() : lines.tap(e) || fullView.toggle());
     });
     chart = c;
     active = command;
@@ -977,7 +935,11 @@
     void document.fonts.ready.then(() => { pinned = ''; readRanges(); });
     // Hidden with its tab it keeps its size, so coming back shows whole candles in the first frame.
     const resized = new ResizeObserver(() => {
-      if (el.clientWidth && el.clientHeight) c.resize(el.clientWidth, el.clientHeight, true);
+      if (el.clientWidth && el.clientHeight) {
+        c.resize(el.clientWidth, el.clientHeight, true);
+        // In this same frame, or the labels show where the old size had them.
+        placeLegends(c);
+      }
       readRanges();
     });
     resized.observe(el);
@@ -1049,16 +1011,7 @@
   $effect(() => {
     const formats = zoneFormats;
     const daily = dateOnly;
-    chart?.applyOptions({
-      localization: { timeFormatter: (value: Time) => (daily ? utcDate : formats.full).format(timeMs(value)) },
-      timeScale: { timeVisible: !daily, tickMarkFormatter: (value: Time, type: TickMarkType) => {
-        const at = timeMs(value);
-        if (type === TickMarkType.Year) return formats.year.format(at);
-        if (type === TickMarkType.Month) return formats.month.format(at);
-        if (type === TickMarkType.DayOfMonth || daily) return formats.day.format(at);
-        return (type === TickMarkType.TimeWithSeconds ? formats.seconds : formats.clock).format(at);
-      } }
-    });
+    chart?.applyOptions(timeOptions(formats, daily));
     if (!chart || timeAxis.zone === barZone) return;
     timeAxis.setZone(barZone);
     // lightweight-charts keeps the day marks of times it already holds, so a point before them all comes and goes.
@@ -1234,6 +1187,7 @@
           loadedFrom = Math.min(loadedFrom, from);
           candles.setData(bars.map(toCandle));
           volume.setData(bars.map(toVol));
+          pinched?.shift(add.length);
           if (view) c.timeScale().setVisibleLogicalRange({ from: view.from + add.length, to: view.to + add.length });
           draw();
           reveal();
@@ -1334,7 +1288,7 @@
   });
 </script>
 
-<svelte:window onkeydown={(e) => { if (focused && !ui.overlay && e.key === 'Escape') focused = false; }} onpointerdown={(e) => {
+<svelte:window onkeydown={(e) => { if (!ui.overlay && e.key === 'Escape') fullView.leave(); }} onpointerdown={(e) => {
   const on = e.target as Element;
   if (railMore && !on.closest?.('.more')) railMore = false;
   // Safari gives a clicked button no focus, so the menu gets no focusout there.
@@ -1352,7 +1306,7 @@
 {/snippet}
 {#snippet groupRows(g: (typeof lineLabels.groups)[number])}
   <div class="group-heading"><span>#</span><span>Price</span><span>Size</span>{#if !spot}<span class="sort" class:sorted={groupSort} role="button" tabindex="0" data-testid="group-sort-pnl" title="PnL is what the fill closes, in price order, against the current entry, before fees. Click to sort; a third click restores fill order." aria-label="Sort by Fill effect" onclick={cycleSort} onkeydown={(e) => e.key === 'Enter' && cycleSort()}>Fill effect{groupSort ? (groupSort < 0 ? ' ▾' : ' ▴') : ''}</span>{/if}<span>{spot ? 'Σ filled' : 'Σ position'}</span><span></span></div>
-  {#each sortRows(g.rows) as { r, n } (r.key)}
+  {#each sortRows(g.rows).slice(0, rowPage.n) as { r, n } (r.key)}
     <div class="row" class:through={groupThrough !== null && n <= groupThrough} class:under={r.under} class:opening={r.phase !== 'close'} role="row" tabindex="0" onpointerenter={() => (groupThrough = n)} onpointerleave={() => (groupThrough = null)} onfocus={() => (groupThrough = n)} onblur={() => (groupThrough = null)} data-phase={r.phase} data-position={r.projected} data-testid="group-row" data-oid={r.o.oid}>
       <span class="n">{n + 1}</span>{' '}{#each r.cells as c, i}<span class:price={i === 0} class:detail={i === 2} data-testid={i === 2 ? 'group-effect' : undefined}>{#if i === 2}{#if c}<span class="transition">{c}</span>{/if}{#if r.pnl !== undefined}{#if c}<span class="effect-separator">{' · '}</span>{/if}<b class="pnl" class:buy={r.pnl > 0} class:sell={r.pnl < 0}>{signed(r.pnl)}</b>{/if}{:else}{c}{/if}</span>{' '}{/each}
       <span class="cumulative" data-testid="group-cumulative" title="{spot ? 'Size filled if every order in this group' : 'Your position if every order on this side'} fills, in price order, through this row."><b class:buy={!spot && r.projected > 0} class:sell={r.projected < 0}>{#if r.projected === 0}Flat{:else}{#if !spot}<span>{r.projected > 0 ? 'Long' : 'Short'}</span>{' '}{/if}<span>{fmtSz(Math.abs(r.projected), meta.byName.get(market.coin)?.szDecimals)}</span>{/if}</b></span>
@@ -1362,6 +1316,7 @@
       {:else}<span></span>{/if}
     </div>
   {/each}
+  {#if rowPage.n < g.rows.length}{#key rowPage.n}<div class="next" {@attach rowPage.more}></div>{/key}{/if}
   {@const through = groupThrough !== null && groupThrough < g.rows.length - 1 ? groupThrough : null}
   {@const part = through === null ? g.rows : g.rows.slice(0, through + 1)}
   {@const scope = through === null ? 'Total' : `Through #${through + 1}`}
@@ -1421,11 +1376,11 @@
       <button data-testid="chart-indicators" aria-haspopup="dialog" aria-expanded={ui.overlay === 'indicators'} aria-label="Indicators" title="Indicators ({keys('indicators')})" onclick={(e) => (e.currentTarget.blur(), toggleIndicators())}><span style="font-family: system-ui, sans-serif">ƒ</span>x</button>
       {#if narrow.current}<button data-testid="chart-tools-toggle" class:on={!railShut} aria-label="Drawing tools" aria-pressed={!railShut} title={railShut ? 'Show drawing tools' : 'Hide drawing tools'} onclick={(e) => { e.currentTarget.blur(); settings.display.minimized.tools = !railShut; persist(); }}>{@render icon('M3 15l1-4 8-8 3 3-8 8zM10.5 4.5l3 3')}</button>{/if}
       {#if !narrow.current}<button data-testid="chart-funding-toggle" class:on={fundingOn} aria-label="Funding history" aria-pressed={fundingOn} disabled={spot} title={spot ? 'Funding is available on perpetual markets only' : 'Show hourly funding history and live rates'} onclick={(e) => (e.currentTarget.blur(), toggleFunding())}>{compact ? 'FR' : 'Funding'}</button>{/if}
-      {#if !noAi()}<button class="copilot-launch" bind:offsetWidth={copilotButtonWidth} data-testid="chart-copilot" title="AI co-pilot: your own Claude Code, Codex or other MCP client coaches you on this chart" aria-expanded={ui.panelTab === 'ai'} onclick={(e) => { if (e.detail) e.currentTarget.blur(); ui.panelTab = ui.panelTab === 'ai' ? 'trade' : 'ai'; }}>Co-pilot{#if agent.suggestions.length}<span>{agent.suggestions.length}</span>{/if}{#if ui.panelTab === 'ai'}<span aria-hidden="true">✕</span>{/if}</button>{/if}
+      {#if !noAi()}<button class="copilot-launch" bind:offsetWidth={copilotButtonWidth} data-testid="chart-copilot" title="AI co-pilot: your own Claude Code, Codex or other MCP client coaches you on this chart" aria-expanded={ui.panelTab === 'ai'} onclick={(e) => { if (e.detail) e.currentTarget.blur(); ui.panelTab = ui.panelTab === 'ai' ? 'trade' : 'ai'; }}>Co-pilot{#if agent.suggestions.length}<span>{agent.suggestions.length}</span>{/if}<span aria-hidden="true" style:visibility={ui.panelTab === 'ai' ? null : 'hidden'}>✕</span></button>{/if}
     </span>
     {#if showArm}<button class="arm" class:armed={armed.on} data-testid="chart-arm" title="Arm / disarm the execution keys" onclick={(e) => (e.currentTarget.blur(), setArmed(!armed.on))}>{armed.on ? 'ARMED' : 'disarmed'}</button>{/if}
     {#if showZen}<ZenToggle />{/if}
-    <button class="chart-full" class:on={fullscreen} data-testid="chart-fullscreen" aria-label={fullscreenLabel} aria-pressed={fullscreen} title={fullscreenLabel} onclick={toggleFullscreen}>{@render icon(fullscreen ? 'M2 6h4V2m6 0v4h4M2 12h4v4m6 0v-4h4' : 'M2 7V2h5m4 0h5v5M2 11v5h5m4 0h5v-5')}</button>
+    <button class="chart-full" class:on={fullscreen} data-testid="chart-fullscreen" aria-label={fullView.label} aria-pressed={fullscreen} title={fullView.label} onclick={fullView.toggle}>{@render icon(fullscreen ? 'M2 6h4V2m6 0v4h4M2 12h4v4m6 0v-4h4' : 'M2 7V2h5m4 0h5v5M2 11v5h5m4 0h5v-5')}</button>
   </div>
   {#if coach.open && !narrow.current}{#await loadCoach() then Coach}{#if Coach}<Coach bars={coachBars} interval={settings.chart.interval} />{/if}{/await}{/if}
   {#if !railShut}<div class="rail" role="toolbar" aria-orientation="vertical" aria-label="Drawing tools" data-testid="chart-rail" bind:clientHeight={railH}>
@@ -1466,13 +1421,13 @@
     {/if}
     {#if legend}
       {@const b = legend.bar}
-      {@const full = legendOpen && !narrow.current}
+      {@const full = !narrow.current}
       {@const sp = full ? ' ' : ''}
       {@const hidden = priceRows.length + compareView.rows.length + (biases.length ? 1 : 0)}
       <div class="legends" class:all={legendAll} bind:this={legendBox} bind:clientHeight={legendH} style:max-height={legendAll ? `${legendRoom}px` : null} style:left="{axisL + 8}px" style:right="{axisW + (narrow.current ? 0 : 8)}px">
         <div class="ohlc" class:down={b.close < b.open} class:short={!full} class:idle={!legendOpen && !legend.focused} bind:clientHeight={ohlcH} data-testid="chart-legend" data-time={b.time}>
           <button class="fold" data-testid="legend-toggle" aria-expanded={legendOpen} title={legendOpen ? 'Collapse legend' : 'Expand legend'} onclick={(e) => (e.currentTarget.blur(), legendOpen && cut && !legendAll ? (legendAll = true) : ((legendOpen = !legendOpen), (legendAll = false)))}>{legendOpen ? `▾${cut ? ` +${cut}` : ''}` : `▸${hidden ? ` +${hidden}` : ''}`}</button>
-          {#if legendOpen && !narrow.current}<span class="legend-market">{nameOf(market.coin)} · {ivLabel(settings.chart.interval)}</span>{/if}
+          {#if full}<span class="legend-market">{nameOf(market.coin)} · {ivLabel(settings.chart.interval)}</span>{/if}
           <span>O{sp}<b>{px(b.open)}</b></span>
           <span>H{sp}<b>{px(b.high)}</b></span>
           <span>L{sp}<b>{px(b.low)}</b></span>
@@ -1520,7 +1475,7 @@
       {@const { y, left, pnl, text } = lineLabels.at}
       <div class="tag quiet" data-testid="hover-pnl" aria-hidden="true" style:left="{left}px" style:transform="translate3d(0,{y}px,0) translateY(-50%)" style:height="{lineLabels.size}px"><span class="pnl" class:buy={pnl > 0} class:sell={pnl < 0}>{text}</span></div>
     {/if}
-    {#each lineLabels.list.filter((t) => !t.group) as t (t.key)}
+    {#each lineLabels.shown as t (t.key)}
       {@const quiet = t.kind === 'mfe' || t.kind === 'mae'}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="tag" class:buy={t.buy} class:fill={t.tag} class:under={t.under} class:drag={t.drag} class:hold={t.hold} class:quiet class:over={t.over} class:still={!t.tag && !t.drag && !t.x} class:shown={t.kind === 'position' && revealed > 0} onclick={t.kind === 'position' ? showClose : undefined} hidden={t.y < 0} title={t.hint} data-help={t.kind === 'liq' && t.hint ? '' : undefined} data-testid={quiet ? 'extreme-tag' : 'line-tag'} data-kind={t.kind} data-key={t.key} data-tag={t.o?.oid} style:left="{t.left}px" style:transform="translate3d(0,{t.y}px,0) translateY(-50%)" style:height="{lineLabels.size}px" style:max-width={lineLabels.max <= 0 ? null : `${t.cap || lineLabels.max}px`} style:visibility={quiet && (t.over || t.under) && t.y - lineLabels.size / 2 < legendH + 4 && narrow.current && legendOpen ? 'hidden' : null} bind:offsetWidth={t.w}>
@@ -1557,8 +1512,8 @@
   {#if ui.overlay === 'indicators'}<Indicators />{/if}
   {#if ui.overlay === 'goto'}<GoTo {barZone} {timezone} presets={!inlineRanges} {pickRange} {goTo} />{/if}
   <!-- Native fullscreen shows only this element's subtree, so the page's picker cannot appear over it. -->
-  {#if ui.chartFull && (ui.overlay === 'picker' || ui.overlay === 'compare')}<MarketPicker compare={ui.overlay === 'compare'} />{/if}
-  {#if ui.chartFull}<Toasts />{/if}
+  {#if fullscreen && (ui.overlay === 'picker' || ui.overlay === 'compare')}<MarketPicker compare={ui.overlay === 'compare'} />{/if}
+  {#if fullscreen}<Toasts />{/if}
   {#if studyId !== null && settings.chart.studies.some((s) => s.id === studyId)}<StudySettings id={studyId} />{/if}
   {#if lineLabels.strip}
     {@const s = lineLabels.strip}
@@ -1682,7 +1637,7 @@
   .ohlc.short { gap: 0 8px; }
   .legends.all { overflow-y: auto; pointer-events: auto; }
   .ohlc b { font-weight: 400; color: var(--buy); }
-  .fold { padding: 0 2px; background: none; border: 0; color: var(--dim); font: inherit; cursor: pointer; pointer-events: auto; }
+  .fold { min-width: 4ch; padding: 0 2px; text-align: left; background: none; border: 0; color: var(--dim); font: inherit; cursor: pointer; pointer-events: auto; }
   .fold:hover { color: var(--bright); }
   .ohlc.down b { color: var(--sell); }
   .ind { gap: 0 6px; }
@@ -1699,6 +1654,7 @@
   .study:hover .acts, .study:focus-within .acts, .acts.shown { display: inline-flex; }
   .study .acts[hidden] { display: none; }
   .acts button { display: grid; place-items: center; width: 22px; height: 18px; min-width: 0; min-height: 0; padding: 0; background: none; color: var(--dim); border-radius: var(--radius); }
+  .acts.shown { margin-block: -5px; }
   .acts.shown button { position: relative; z-index: 1; width: 34px; height: 34px; }
   .acts button:hover { color: var(--bright); background: var(--surface); }
   /* The whole row opens a phone's actions, so the rows can sit close together. */
@@ -1776,6 +1732,7 @@
   .group-totals { grid-column: 1 / -1; position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 8px; background: var(--surface); color: var(--dim); border-top: 1px solid var(--line); white-space: normal; }
   .group-totals > span { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-size: max(10px, calc(var(--fs) * 0.83)); }
   .group-totals b { color: var(--text); font-size: max(8px, calc(var(--fs) * 0.92)); font-weight: 500; white-space: nowrap; }
+  .next { grid-column: 1 / -1; height: 1px; }
   .group-heading { display: contents; }
   .group-heading > .sort { cursor: pointer; }
   .group-heading > .sort.sorted { color: var(--accent); font-weight: 700; }

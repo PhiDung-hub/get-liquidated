@@ -3,6 +3,8 @@ import { commaPoint } from '$lib/signing/wire';
 
 /** The phone layout: up to 900px wide, or a phone held sideways, which can be wider. The stylesheets repeat this condition. */
 export const phone = new MediaQuery('(max-width: 900px), (pointer: coarse) and (max-height: 500px)');
+/** An unfolded phone: the market's stats and the pinned markets each keep a place in its header, so nothing there folds. */
+export const roomy = new MediaQuery('(min-width: 600px) and (max-width: 900px) and (min-height: 501px)');
 export const isTouch = (): boolean => matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
 
 type Watcher = { onclose: () => void; destroy(): void };
@@ -187,6 +189,8 @@ export const openDialog = () => document.querySelector('[role=dialog][aria-modal
 interface Press { id: number; at: number; x: number; y: number; since: number; path: EventTarget[]; beside: boolean; second: boolean }
 /** The latest first. On a busy page two quick taps overlap: the second finger is down before the first one's click arrives. */
 let presses: Press[] = [];
+/** A right or middle press would focus the button, whose next Enter then presses it. */
+export const noFocus = (e: MouseEvent) => void (e.button && (e.target as Element).closest?.('button') && e.preventDefault());
 export const notePress = (e: PointerEvent) => {
   const [was] = presses, { timeStamp: at, clientX: x, clientY: y } = e;
   const near = !!was && at - was.at < 350 && Math.hypot(x - was.x, y - was.y) < (e.pointerType === 'mouse' ? 10 : 40);
@@ -226,6 +230,35 @@ function pressOf(e: MouseEvent) {
 export function pressedRow(e: MouseEvent, row: HTMLElement) {
   const press = pressOf(e);
   return !press || press.path.some((t) => t === row || (t instanceof HTMLElement && !!t.dataset.row && t.dataset.row === row.dataset.row));
+}
+
+/** Folding something near the end of the page shortens it, and the browser would drop the rest by as much. That space stays until it is scrolled away. */
+export function holdEnd(page: HTMLElement) {
+  let hold = 0;
+  // A folded Market tab fits the screen: the space would only squeeze its chart.
+  const fits = () => !!page.querySelector('.market.full:not([hidden])');
+  const set = (px: number) => page.style.setProperty('--hold', `${(hold = Math.max(0, Math.round(px)))}px`);
+  const spend = () => hold && set(hold - (page.scrollHeight - page.clientHeight - page.scrollTop));
+  const click = (e: MouseEvent) => {
+    const on = e.target as Element, button = on.closest('button'), top = page.scrollTop;
+    if (button ? !button.hasAttribute('aria-expanded') : !on.closest('.card')) return;
+    // Before the next paint, once the fold is done.
+    requestAnimationFrame(() => {
+      if (fits()) return set(0);
+      if (page.scrollTop < top) {
+        set(hold + top + page.clientHeight);
+        page.scrollTop = top;
+      }
+      spend();
+    });
+  };
+  set(0);
+  page.addEventListener('click', click, true);
+  page.addEventListener('scroll', spend, { passive: true });
+  return () => {
+    page.removeEventListener('click', click, true);
+    page.removeEventListener('scroll', spend);
+  };
 }
 
 /** For a dialog's mousedown: the second press of a double click that opened it would take the focus from the field to type in. */

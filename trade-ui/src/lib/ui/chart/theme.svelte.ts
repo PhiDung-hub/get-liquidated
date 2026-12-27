@@ -13,3 +13,19 @@ export function onTheme(f: () => void) {
     return () => { live = false; };
   });
 }
+
+export const chartColours = () => ({
+  layout: { background: { color: css('--panel') }, textColor: css('--chart-axis'), fontFamily: css('--mono'), panes: { separatorColor: css('--gutter'), separatorHoverColor: css('--line') } },
+  grid: { vertLines: { color: css('--gutter') }, horzLines: { color: css('--gutter') } },
+  timeScale: { borderColor: css('--line') },
+  rightPriceScale: { borderColor: css('--line') }
+});
+
+let ruler: CanvasRenderingContext2D | undefined;
+/** The width of a price axis that holds the widest of these labels. lightweight-charts has no maximum axis width and a label's width depends on the pane height, so charts floor their axes at this. */
+export function axisWidth(font: number, labels: string[]) {
+  ruler ??= document.createElement('canvas').getContext('2d')!;
+  ruler.font = `${font}px ${css('--mono')}`;
+  const w = Math.ceil(11 + font * 5 / 6 + Math.max(...labels.map((l) => ruler!.measureText(l).width)));
+  return w + w % 2;
+}

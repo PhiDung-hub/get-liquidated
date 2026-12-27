@@ -36,6 +36,17 @@ export class Folds<K> extends SvelteSet<K> {
   }
 }
 
+const PAGE = 60;
+/** Draws a long list a page at a time, the next as its end comes near: hundreds of rows take a phone seconds. */
+export class Paged {
+  n = $state(PAGE);
+  more = (end: Element) => {
+    const near = new IntersectionObserver((seen) => seen.some((s) => s.isIntersecting) && (this.n += PAGE), { scrollMargin: '800px' } as IntersectionObserverInit);
+    near.observe(end);
+    return () => near.disconnect();
+  };
+}
+
 export const szDecimals = (coin: string) => meta.byName.get(coin)?.szDecimals;
 
 const view = () => ({ coin: '', side: 'all' as AccountSide });

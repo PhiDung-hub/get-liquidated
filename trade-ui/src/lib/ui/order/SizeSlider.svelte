@@ -51,6 +51,8 @@
   /** Moves under 3px are a click, so a hand tremor on a dot keeps its exact value. A finger must go clearly sideways, or it is scrolling. */
   function move(e: PointerEvent) {
     if (!press) return;
+    // Firefox on Linux keeps the release that follows a right click to itself.
+    if (e.pointerType === 'mouse' && !(e.buttons & 1)) return track!.releasePointerCapture(e.pointerId);
     const x = Math.abs(e.clientX - press.clientX), y = Math.abs(e.clientY - press.clientY);
     if (!dragging && (e.pointerType === 'mouse' ? x < 3 : x < 8 || x <= y)) return;
     if (!dragging && e.pointerType !== 'mouse') {
@@ -122,7 +124,7 @@
     {/each}
     <span class="knob" style:left="{pct}%"></span>
   </div>
-  <label class="ui-field pct" class:first={id === 'panel'}>
+  <label class="ui-field pct">
     <input bind:this={input} data-testid="{id}-pct" inputmode="numeric" autocomplete="off" aria-label="Size percent box" value={pct} oninput={typed} onchange={(e) => (e.currentTarget.value = String(pct))} />
     <span>%</span>
   </label>
@@ -140,8 +142,6 @@
   .pct { display: flex; align-items: center; gap: 4px; height: var(--ctl); padding: 0 12px 0 10px; color: var(--bright); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .track::after { inset: -12px -9px; }
-    /* Off the edge, where a drag from 0% would be Android's Back. */
-    .pct.first { order: -1; }
   }
   .pct input { width: 20px; flex: 1; min-width: 3ch; padding: 0; background: none; border: 0; border-radius: 0; outline: none; text-align: left; font-variant-numeric: tabular-nums; }
 </style>

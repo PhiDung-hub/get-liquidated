@@ -101,7 +101,7 @@
           </span>
         </div>
         <div class="cols" data-testid="fill-summary">
-          {#if sorter.key === 'value' && !open}
+          {#if sorter.key === 'value'}
             <div class="field"><span class="label on">Value</span><span class="value num" class:buy={f.side === 'B'} class:sell={f.side === 'A'}>{@render value(f, f.value)}</span></div>
           {:else}
             <div class="field"><span class="label">Size</span><span class="value num" class:buy={f.side === 'B'} class:sell={f.side === 'A'} data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</span></div>
@@ -122,7 +122,7 @@
         {#if open}
           <dl class="fill-details" data-testid="fill-details">
             {#if !many}<div><dt>Time (UTC)</dt><dd class="num">{fmtTime(f.time)}</dd></div>{/if}
-            <div><dt>Trade value</dt><dd class="num quote">{@render value(f, f.value)}</dd></div>
+            {#if sorter.key === 'value'}<div><dt>Size</dt><dd class="num" data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</dd></div>{:else}<div><dt>Trade value</dt><dd class="num quote">{@render value(f, f.value)}</dd></div>{/if}
             <div><dt>Fee</dt><dd class="num">{feesOf(f)}</dd></div>
             <div><dt>Role</dt><dd>{roleOf(f)}</dd></div>
             {#if partial}<div><dt>{partial.working ? 'Remaining' : 'Unfilled'}</dt><dd class="num" data-testid="fill-remaining">{fmtSz(partial.remaining, dec(f.coin))}</dd></div>{/if}

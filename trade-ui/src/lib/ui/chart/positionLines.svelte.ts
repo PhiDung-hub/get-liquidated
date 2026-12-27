@@ -38,6 +38,8 @@ interface Held { coin: string; key: string; from: number; px: number; ghost: IPr
 interface Finger { account: string; aim?: boolean; position?: string; line?: Line; moved: boolean; wait: boolean; sz?: number; tp?: boolean; exits?: string; done: boolean }
 type Strip = { at: 'drag' | 'wait'; l: Line; why: string; state: string; sent: boolean; verb: string; act: (send: boolean) => void } | { at: 'tip'; text: string };
 const PAD = 8;
+/** With more labels than this only those in the pane are drawn. */
+const MANY = 60;
 const GAP = 4;
 export const SETTLE = 400;
 const GRAB = 4;
@@ -57,7 +59,7 @@ export const signed = (v: number) => ((r) => `${r >= 0 ? '+' : ''}${fmtUsdShort(
 const round = (px: number, dec = 0) => Number(px.toFixed(pxDecimals(px, dec)));
 
 /** Each line's label, centred on its line in the price pane (see follow): y and left in chart pixels, y -1 off the price pane; x when it has a ✕, busy while that ✕'s cancel is in flight or confirmed, under while a later label, the legend or the open group list overlaps it; cap the width an MFE or MAE label clips at off home (0: max), over while one is drawn over the legend's text; named while an order's label also shows its price, because the scale rounds it or a like order's line is under a label's height away. priced on the % scale, which shows no prices, so the orders' labels do. moving from a finger's lift until SETTLE after its change ends, when only its own label takes touches; strip what the chart's strip says of it, or a hint. */
-export const lineLabels = $state({ list: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false, moving: false, strip: null as Strip | null, at: null as null | { y: number; left: number; pnl: number; text: string } });
+export const lineLabels = $state({ shown: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false, moving: false, strip: null as Strip | null, at: null as null | { y: number; left: number; pnl: number; text: string } });
 // Measured widths of group labels by text, so a group can be placed by its longest label while it shows the short one.
 const labelW = new Map<string, number>();
 const widthKey = (label: string) => `${lineLabels.size}|${label}`;
@@ -191,26 +193,20 @@ function clusters(list: Label[], h: number, y: (t: Label) => number | null, held
   return out;
 }
 
-/** Anchor the tag at the nearest visible order and list the run in fill order, from the market outward. */
-function groupOf(run: Label[], coin: string, dec: number | undefined, paneHeight: number, labelHeight: number): Group {
-  const byFillPrice = (a: Line, b: Line) => run[0].buy ? b.price - a.price : a.price - b.price;
-  const rows = [...run].sort(byFillPrice);
-  const inset = Math.min(labelHeight, paneHeight) / 2;
-  const at = rows.find((t) => t.y >= inset && t.y <= paneHeight - inset) ?? rows.find((t) => t.y >= 0) ?? rows[0];
-  // If only an edge order is visible, keep the full group button inside the price pane.
-  const y = at.y < 0 ? at.y : Math.max(inset, Math.min(at.y, paneHeight - inset));
+const byFill = (buy: boolean) => (a: Line, b: Line) => (buy ? b.price - a.price : a.price - b.price);
+
+/** What each of these resting limits does to the position once those before it, from the market outward, have filled. */
+function rowsOf(fills: Label[], coin: string, dec: number | undefined): Map<string, Row> {
   const p = positionOf(coin);
   const spot = meta.byName.get(coin)?.spot;
+  const row = (t: Label, effect: Pick<Row, 'filled' | 'projected' | 'pnl' | 'phase'>, transition: string[]): [string, Row] =>
+    [t.key, { key: t.key, o: t.o!, cells: [fmtPx(t.o!.limitPx, dec, spot), fmtSz(t.sz ?? 0, dec), ...transition], ...effect, x: t.x, busy: t.busy, under: true }];
   let position = p?.szi ?? 0;
-  const projections = new Map<string, { position: number; filled: number; phase: Row['phase']; transition: string; pnl?: number }>();
-  const fills = spot ? rows : openOrders.list.filter((o) => o.coin === coin && !o.isTrigger && !isTrailing(o) && (o.side === 'B') === at.buy)
-    .map((o) => orderLine(o, p, dec)).sort(byFillPrice);
-  for (const t of fills) {
+  return new Map(fills.map((t) => {
     // Spot has no position: a row only adds to what this group has filled.
     if (spot) {
       position = Number((position + (t.sz ?? 0)).toFixed(8));
-      projections.set(t.key, { position, filled: t.sz ?? 0, phase: 'close', transition: '' });
-      continue;
+      return row(t, { projected: position, filled: t.sz ?? 0, phase: 'close', pnl: undefined }, []);
     }
     const direction = t.buy ? 1 : -1;
     const opposing = position * direction < 0;
@@ -218,20 +214,27 @@ function groupOf(run: Label[], coin: string, dec: number | undefined, paneHeight
     const closed = opposing ? Math.min(quantity, Math.abs(position)) : 0;
     const opened = quantity - closed;
     // What this fill closes after the rows before it: the entry stays put while a position shrinks.
-    const pnl = closed > 0 ? Math.round((t.price - p!.entryPx) * Math.sign(position) * closed * 100) / 100 : undefined;
+    const pnl = closed > 0 ? Math.round((t.o!.limitPx - p!.entryPx) * Math.sign(position) * closed * 100) / 100 : undefined;
     const phase: Row['phase'] = opened > 0 ? closed > 0 || position === 0 && !!p?.szi && Math.sign(p.szi) !== direction ? 'flip' : position === 0 ? 'open' : 'add' : 'close';
     position = Number((position + direction * quantity).toFixed(8));
     const transition = opened > 0 ? `${phase === 'flip' ? 'Flip to' : phase === 'open' ? 'Open' : 'Add to'} ${t.buy ? 'long' : 'short'} ${fmtSz(opened, dec)}` : '';
-    projections.set(t.key, { position, filled: quantity, phase, transition, pnl });
-  }
+    return row(t, { projected: position, filled: quantity, phase, pnl }, [transition]);
+  }));
+}
+
+/** Anchor the tag at the nearest visible order and list the run in fill order, from the market outward. `rowsBy` gives a side's rows. */
+function groupOf(run: Label[], coin: string, dec: number | undefined, paneHeight: number, labelHeight: number, rowsBy: (buy: boolean) => Map<string, Row>): Group {
+  const rows = [...run].sort(byFill(run[0].buy));
+  const inset = Math.min(labelHeight, paneHeight) / 2;
+  const at = rows.find((t) => t.y >= inset && t.y <= paneHeight - inset) ?? rows.find((t) => t.y >= 0) ?? rows[0];
+  // If only an edge order is visible, keep the full group button inside the price pane.
+  const y = at.y < 0 ? at.y : Math.max(inset, Math.min(at.y, paneHeight - inset));
+  const spot = meta.byName.get(coin)?.spot;
+  const effects = spot ? rowsOf(rows, coin, dec) : rowsBy(at.buy);
   const first = rows[0].price, last = rows.at(-1)!.price;
   const lo = fmtPx(Math.min(first, last), dec, spot), hi = fmtPx(Math.max(first, last), dec, spot);
   const range = `×${run.length} · ${lo === hi ? lo : `${lo}–${hi}`}`;
-  const row = (t: Label): Row => {
-    const projection = projections.get(t.key)!;
-    return { key: t.key, o: t.o!, cells: [fmtPx(t.price, dec, spot), fmtSz(t.sz ?? 0, dec), ...(spot ? [] : [projection.transition])], filled: projection.filled, projected: projection.position, pnl: projection.pnl, phase: projection.phase, x: t.x, busy: t.busy, under: true };
-  };
-  return { key: `g${at.key}`, price: at.price, buy: at.buy, label: range, text: `${at.buy ? 'Buy' : 'Sell'} ${range}`, members: run.map((t) => t.key), rows: rows.map(row), under: false, y, left: PAD, w: 0, wide: 0, up: false, room: 0, vx: 0, vy: 0, span: 0 };
+  return { key: `g${at.key}`, price: at.price, buy: at.buy, label: range, text: `${at.buy ? 'Buy' : 'Sell'} ${range}`, members: run.map((t) => t.key), rows: rows.map((t) => effects.get(t.key)!), under: false, y, left: PAD, w: 0, wide: 0, up: false, room: 0, vx: 0, vy: 0, span: 0 };
 }
 
 export const meets = (a: Box, gap: number) => (b: Box) => a.top < b.bot && b.top < a.bot && a.left < b.left + b.w + gap && b.left < a.left + a.w + gap;
@@ -293,7 +296,7 @@ function stack(groups: Group[], position: Box[], others: Box[], text: Box[], h: 
 }
 
 /** Draws the chart coin's position, liquidation and resting-order lines on `series` and keeps each one's label on its line, packed from the left so candles stay clear, left of x `newest()` (the newest bars) when that leaves over half the pane; kick() makes them follow a price scale change. Mirrors them into el's data-lines, and the position's MFE and MAE lines into data-extremes. `scale` turns the price scale's auto-scale back on, or widens it a little at its top or bottom. */
-export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number, ceiling: () => number, scale: { auto: () => void; widen: (top: boolean) => void; point: (e: MouseEvent) => void }) {
+export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement, newest: () => number | null, inset: () => number, legendBottom: () => number, ceiling: () => number, scale: { auto: () => void; widen: (top: boolean) => void; point: (e: MouseEvent) => void; /** Whether a finger's crosshair stays once it lifts, which also keeps the chart from panning. */ pin: (on: boolean) => void }) {
   const orderBadge = (side: string, panel: string) => {
     const channels = [1, 3, 5].map((i) => {
       const background = parseInt(panel.slice(i, i + 2), 16);
@@ -323,17 +326,43 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     };
   };
   // Only a group's lowest and highest orders keep an axis label.
+  // Plain, as each frame moves hundreds of them; the ones to draw are copied to lineLabels.shown.
+  let labels = $state.raw<Label[]>([]);
+  let from: Label[] = [];
+  const readWidths = () => from.forEach((t, i) => (t.w = lineLabels.shown[i].w));
+  const showLabels = () => {
+    // A held label stays though it leaves the pane: its finger's events go to it.
+    const next = labels.filter((t) => !t.group && (t.y >= 0 || labels.length <= MANY || (held && from.some((f) => f.key === t.key))));
+    if (next.length !== from.length || next.some((t, i) => t !== from[i])) {
+      const was = new Map(from.map((t, i) => [t, lineLabels.shown[i]]));
+      lineLabels.shown = next.map((t) => was.get(t) ?? { ...t });
+      from = next;
+    }
+    next.forEach(({ y, left, under, over, cap, named }, i) => Object.assign(lineLabels.shown[i], { y, left, under, over, cap, named }));
+  };
   let sig = '';
+  // Each side's rows, worked out once per relabel: a frame that only moves the labels takes them as they are.
+  let sides = new Map<boolean, Map<string, Row>>();
+  let rowsSig = '';
+  const rowsBy = (buy: boolean) => {
+    if (!sides.size) {
+      const limits = labels.filter((t) => t.kind === 'order' && t.o && !t.o.isTrigger);
+      sides = new Map([true, false].map((b) => [b, rowsOf(limits.filter((t) => t.buy === b).sort((x, y) => (b ? y.o!.limitPx - x.o!.limitPx : x.o!.limitPx - y.o!.limitPx)), market.coin, meta.byName.get(market.coin)?.szDecimals)]));
+      rowsSig = sigOf([...sides.values()].flatMap((rows) => [...rows.values()]));
+    }
+    return sides.get(buy)!;
+  };
+  const sigOf = (rows: Row[]) => JSON.stringify(rows.map((r) => [r.key, r.cells, r.filled, r.projected, r.pnl, r.phase, r.x, r.busy]));
   let grouped = new Set<string>();
   let ends = new Set<string>();
   const restyle = () => drawn.forEach((d, key) => d.line.applyOptions(style(d.l, grouped.has(key), ends.has(key))));
   const regroup = (next: Group[]) => {
-    const s = JSON.stringify(next.map((g) => [g.key, g.label, g.text, g.rows.map((r) => [r.key, r.cells, r.filled, r.projected, r.pnl, r.phase, r.x, r.busy])]));
+    const s = JSON.stringify([meta.byName.get(market.coin)?.spot ? next.map((g) => sigOf(g.rows)) : rowsSig, next.map((g) => [g.key, g.label, g.text, g.members])]);
     if (s === sig) return next.forEach((g, i) => (lineLabels.groups[i].y = g.y));
     sig = s;
     grouped = new Set(next.flatMap((g) => g.members));
     ends = new Set(next.flatMap((g) => {
-      const byPx = lineLabels.list.filter((t) => t.group === g.key).sort((a, b) => a.price - b.price);
+      const byPx = labels.filter((t) => t.group === g.key).sort((a, b) => a.price - b.price);
       return [byPx[0]?.key, byPx.at(-1)?.key].filter((k) => k !== undefined);
     }));
     restyle();
@@ -366,7 +395,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   const inputs = () => {
     const r = series.priceScale().getVisibleRange();
     const { mode, invertScale } = series.priceScale().options();
-    return `${mode},${invertScale},${axisDigits()},${r?.from},${r?.to},${series.getPane().getHeight()},${width},${tableW},${series.priceScale().width()},${newest()},${inset()},${legendBottom()},${lineLabels.size},${lineLabels.list.map((t) => t.w)},${lineLabels.groups.map((g) => g.w)}`;
+    return `${mode},${invertScale},${axisDigits()},${r?.from},${r?.to},${series.getPane().getHeight()},${width},${tableW},${series.priceScale().width()},${newest()},${inset()},${legendBottom()},${lineLabels.size},${lineLabels.shown.map((t) => t.w)},${lineLabels.groups.map((g) => g.w)}`;
   };
   const axisDigits = () => ((f) => ('precision' in f ? f.precision : undefined))(series.options().priceFormat);
   let seen = '';
@@ -387,6 +416,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   };
   const follow = () => {
     seen = inputs();
+    readWidths();
     const now = performance.now();
     const pane = tableW - series.priceScale().width();
     const lw = inset();
@@ -395,12 +425,12 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     // A left label too wide for the pane even at home is clipped (its close PnL first) rather than run over the price axis.
     lineLabels.max = pane - PAD - lw - GAP;
     const paneH = series.getPane().getHeight();
-    for (const t of lineLabels.list) t.y = yOf(t.price);
+    for (const t of labels) t.y = yOf(t.price);
     const dec = meta.byName.get(market.coin)?.szDecimals;
     const home = PAD + lw;
     // Keyed as Chart.svelte keys the group's element, which keeps its measured width under a new anchor.
     const widths = new Map(lineLabels.groups.map((g) => [g.rows[0].key, g]));
-    const groups = clusters(lineLabels.list, h, (t) => series.priceToCoordinate(t.price), held?.key).map((run) => groupOf(run, market.coin, dec, paneH, h));
+    const groups = clusters(labels, h, (t) => series.priceToCoordinate(t.price), held?.key).map((run) => groupOf(run, market.coin, dec, paneH, h, rowsBy));
     for (const g of groups) {
       const was = widths.get(g.rows[0].key);
       g.w = g.wide = labelW.get(widthKey(g.label)) ?? (was?.wide || 0);
@@ -408,22 +438,22 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     // Each side from the market outward, so a group moved off its line pushes the next one on.
     groups.sort((a, b) => Number(b.buy) - Number(a.buy) || (a.buy ? b.price - a.price : a.price - b.price));
     const member = new Map(groups.flatMap((g) => g.members.map((k) => [k, g.key] as const)));
-    for (const t of lineLabels.list) t.group = member.get(t.key) ?? '';
+    for (const t of labels) t.group = member.get(t.key) ?? '';
     // The one under a finger is drawn over the others, which stay where they are.
-    const lifted = held?.finger && lineLabels.list.find((t) => t.kind === 'exit');
+    const lifted = held?.finger && labels.find((t) => t.kind === 'exit');
     if (lifted) Object.assign(lifted, { left: home, y: Math.max(h / 2, Math.min(series.priceToCoordinate(lifted.price) ?? 0, paneH - h / 2)) });
-    const single = lineLabels.list.filter((t) => !t.group && t !== lifted);
+    const single = labels.filter((t) => !t.group && t !== lifted);
     const digits = axisDigits();
     const close = new Set<Label>();
     // The price scale's tags show only a side's colour, and overlapping ones are pushed up to two labels off their lines; sorted, so only neighbours are compared.
-    const orders = lineLabels.list.filter((t) => t.o).map((t) => ({ t, y: series.priceToCoordinate(t.price) ?? NaN, named: t.named, buy: Number(t.buy) })).filter((o) => o.y === o.y).sort((a, b) => a.buy - b.buy || a.y - b.y);
+    const orders = labels.filter((t) => t.o).map((t) => ({ t, y: series.priceToCoordinate(t.price) ?? NaN, named: t.named, buy: Number(t.buy) })).filter((o) => o.y === o.y).sort((a, b) => a.buy - b.buy || a.y - b.y);
     orders.forEach((b, i) => {
       const a = orders[i - 1];
       if (a?.buy !== b.buy || b.y - a.y >= h * (a.named && b.named ? 2.5 : 2.25)) return;
       close.add(a.t).add(b.t);
     });
     const dragged = held?.finger ? undefined : held?.key === 'position' ? 'exit' : held?.key;
-    for (const t of lineLabels.list) t.named = !!t.px && (t.key === dragged || close.has(t) || (digits !== undefined && Number(t.price.toFixed(digits)) !== t.price));
+    for (const t of labels) t.named = !!t.px && (t.key === dragged || close.has(t) || (digits !== undefined && Number(t.price.toFixed(digits)) !== t.price));
     const boxes = (on: (t: Label) => boolean): Box[] => single.filter((t) => t.y >= 0 && on(t)).map((t) => ({ top: t.y - h / 2, bot: t.y + h / 2, left: home, w: t.w }));
     const [position, others] = [boxes((t) => t.kind === 'position'), boxes((t) => t.kind !== 'position' && !quiet(t))];
     // Legend text sits only above the price pane's first labels and under its bottom edge (the volume legend), so it is measured only when a label is there.
@@ -492,7 +522,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const cover = [listBox(open, h), open && { top: open.y - h / 2, bot: open.y + h / 2, left: open.left, w: open.w }].filter((b) => !!b);
     // On a phone the open list is a sheet over the whole screen, so every label is covered.
     const sheet = !!open && phone.current;
-    for (const t of lineLabels.list) {
+    for (const t of labels) {
       if (sheet || cover.some(meets({ top: t.y - h / 2, bot: t.y + h / 2, left: t.left, w: t.w }, 0))) t.under = true;
       const c = clear.get(t.key);
       if (t.under || t.y < 0 || t.group || quiet(t)) clear.delete(t.key);
@@ -508,6 +538,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       if (r.under) wait(now + SETTLE);
     });
     rowClear = rows;
+    showLabels();
   };
   // No event covers every price scale move (axis drag, wheel, mode, resize, autoscale), so after each kick or pointer event labels follow every frame until nothing has moved for three.
   let raf = 0;
@@ -517,7 +548,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   const loop = () => {
     raf = 0;
     // A hidden chart (phone tabs) has no width, and its tags never measure, which would keep the loop waiting.
-    if (!lineLabels.list.length || !width) return;
+    if (!labels.length || !width) return;
     const moved = inputs() !== seen;
     still = moved ? 0 : still + 1;
     // Once more after `due`, or a frozen page leaves a settled label's ✕ hidden.
@@ -546,10 +577,11 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   const movable = () => trade() && !narrow.current;
   const moves = (l: Line) => trade() && (l.kind === 'position' || (l.kind === 'order' && !chased(l.o)));
   const relabel = () => {
-    const w = new Map(untrack(() => lineLabels.list.map((t) => [t.key, t])));
+    const w = untrack(() => (readWidths(), new Map(labels.map((t) => [t.key, t]))));
     const want = settings.chart.indicators.positions.on ? linesFor(market.coin, held) : [];
     const busy = (l: Line) => (l.kind === 'position' && closing.n > 0) || (!!l.o && (cancelling.has(l.o.oid) || (!!held?.sent && (held.key === l.key || held.exit?.order?.oid === l.o.oid))));
-    lineLabels.list = want.map((l) => ({ ...l, x: (!!l.o || l.kind === 'position') && trade(), drag: movable() && moves(l), hold: moves(l) || l.kind === 'exit', busy: busy(l), under: false, y: -1, left: PAD, w: w.get(l.key)?.w ?? 0, group: w.get(l.key)?.group ?? '', cap: 0, over: false, named: w.get(l.key)?.named ?? false }));
+    labels = want.map((l) => ({ ...l, x: (!!l.o || l.kind === 'position') && trade(), drag: movable() && moves(l), hold: moves(l) || l.kind === 'exit', busy: busy(l), under: false, y: -1, left: PAD, w: w.get(l.key)?.w ?? 0, group: w.get(l.key)?.group ?? '', cap: 0, over: false, named: w.get(l.key)?.named ?? false }));
+    sides.clear();
     if (held?.finger) lineLabels.strip = stripOf(held, held.finger, want.find((l) => l.kind === 'exit'));
     untrack(follow);
     untrack(kick);
@@ -576,7 +608,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const px = series.coordinateToPrice(y);
     return px && px > 0 ? Number(px.toFixed(priceDecimals(px, tickOf()))) : null;
   };
-  const near = (y: number) => lineLabels.list.filter((t) => t.o && t.drag && !t.group && t.y >= 0 && Math.abs(t.y - y) <= GRAB).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+  const near = (y: number) => labels.filter((t) => t.o && t.drag && !t.group && t.y >= 0 && Math.abs(t.y - y) <= GRAB).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
   /** The press's y in the price pane, or null off it. */
   const paneYOf = (e: MouseEvent) => {
     const r = el.getBoundingClientRect();
@@ -585,7 +617,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   };
   const labelAt = (e: MouseEvent): Label | undefined => {
     const tag = (e.target as Element).closest<HTMLElement>('.tag');
-    if (tag) return lineLabels.list.find((t) => t.key === tag.dataset.key);
+    if (tag) return labels.find((t) => t.key === tag.dataset.key);
     const y = paneYOf(e);
     return y === null ? undefined : near(y);
   };
@@ -713,7 +745,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
 
   const drop = () => {
     const h = held!;
-    const t = lineLabels.list.find((l) => l.key === h.key);
+    const t = labels.find((l) => l.key === h.key);
     if (!t || (!h.finger && (h.why || unmoved(h)))) return release();
     if (!h.finger && yOf(h.px) < 0) return toast.error('released off the chart: order not moved'), release();
     if (socket.state !== 'open') return toast.error('reconnecting to Hyperliquid: order not moved'), release();
@@ -792,7 +824,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       clearTimeout(timer);
       own();
       if (low) tip('Open full screen to move orders');
-      barred = low || !!held || coin !== market.coin || !lineLabels.list.some((l) => l.key === t.key && !l.group);
+      barred = low || !!held || coin !== market.coin || !labels.some((l) => l.key === t.key && !l.group);
       if (barred) return false;
       navigator.vibrate?.(10);
       y0 = offset(last);
@@ -885,7 +917,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   /** Leaves the TP or SL px would set waiting in the strip, in place of one an earlier hold made; true once it waits. */
   const offer = (y: number | null) => {
     if (y === null) return false;
-    const t = lineLabels.list.find((l) => l.kind === 'position');
+    const t = labels.find((l) => l.kind === 'position');
     const px = snap(y);
     if (px === null || !t || !trade() || series.getPane().getHeight() < LOW || (held && (!held.finger?.aim || held.sent))) return false;
     release();
@@ -907,6 +939,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   const aim = (e: MouseEvent, finger = false) => {
     if (e.button || e.shiftKey || !(e.target as Element).closest('.tv-lightweight-charts')) return;
     const inside = paneYOf(e) !== null;
+    if (finger) scale.pin(true);
     // lightweight-charts slides a crosshair an earlier hold pinned from where it is, so it is brought to the finger first.
     if (finger && inside && cross !== null && positionOf(market.coin)?.szi) (scale.point(e), (cross = paneYOf(e)), hover());
     const over = new AbortController();
@@ -916,10 +949,11 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     endAim = end;
     const timer = !inside ? 0 : setTimeout(() => {
       if (!finger) return offer(cross), void (still = !held?.finger?.aim);
-      if (!lineLabels.list.some((l) => l.kind === 'position') || !trade()) return;
+      if (!labels.some((l) => l.kind === 'position') || !trade()) return;
       if (series.getPane().getHeight() < LOW) return tip('Open full screen to set TP or SL');
       aimed = true;
       unaim();
+      scale.pin(false);
       navigator.vibrate?.(10);
       tip('Slide to a price, then lift to set TP or SL');
     }, AIM);
@@ -938,7 +972,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     window.addEventListener(finger ? 'pointermove' : 'mousemove', move as EventListener, { signal });
     window.addEventListener(finger ? 'pointerup' : 'mouseup', up as EventListener, { signal });
     window.addEventListener('blur', end, { signal });
-    if (finger) for (const type of ['pointerdown', 'pointercancel']) window.addEventListener(type, () => (end(), unaim()), { capture: true, signal });
+    if (finger) for (const type of ['pointerdown', 'pointercancel']) window.addEventListener(type, () => (end(), aimed && (lineLabels.strip = null)), { capture: true, signal });
   };
 
   /** A double tap or click on the candles offers one at once; false where none can be set. */
@@ -949,7 +983,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       color = palette();
       restyle();
       el.dataset.entryPriceColor = drawn.get('position')?.line.options().color ?? '';
-      const line = held && lineLabels.list.find((l) => l.key === held!.key);
+      const line = held && labels.find((l) => l.key === held!.key);
       if (line) held!.ghost.applyOptions({ color: ghostColor(line, held!.why) });
     });
     $effect(() => {
@@ -1032,7 +1066,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
       resized.disconnect();
       series.unsubscribeDataChanged(kick);
       for (const type of pointer) el.removeEventListener(type, wake);
-      lineLabels.list = [];
+      labels = from = lineLabels.shown = [];
       lineLabels.groups = [];
       lineLabels.open = '';
     }

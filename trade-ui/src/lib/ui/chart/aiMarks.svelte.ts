@@ -70,7 +70,7 @@ export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getC
       return !!s && ((s[0] + s[1]) / 2 - h / 2 < legendBottom() || (s[0] + s[1]) / 2 + h / 2 > paneH);
     });
     // Legend text only moves a label; a line label to its right also clips it, so an unmeasured label never settles into a gap in the legend.
-    const lines = [...lineLabels.groups, ...lineLabels.list.filter((t) => !t.group)].filter((t) => t.y >= 0).map(row);
+    const lines = [...lineLabels.groups, ...lineLabels.shown].filter((t) => t.y >= 0).map(row);
     const placed = [...(banded ? legendBoxes(el) : []), ...lines];
     const w = new Map(aiView.labels.map((l) => [l.key, l.w]));
     const asset = meta.byName.get(getCoin());
@@ -134,7 +134,7 @@ export function aiMarks(series: ISeriesApi<'Candlestick'>, el: HTMLElement, getC
     // A label's measured width, a bias chip's legend row, or a position label or order tag moving re-places them.
     $effect(() => {
       if (!aiView.labels.length) return;
-      void [aiView.labels.map((l) => l.w), aiView.marks, lineLabels.list.map((t) => [t.y, t.left, t.w]), lineLabels.groups.map((g) => [g.y, g.left, g.w])];
+      void [aiView.labels.map((l) => l.w), aiView.marks, lineLabels.shown.map((t) => [t.y, t.left, t.w]), lineLabels.groups.map((g) => [g.y, g.left, g.w])];
       request();
     });
   });

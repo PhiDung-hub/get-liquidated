@@ -82,16 +82,16 @@
             <span class="net"><span class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0} title={fundingAmount(f.usdc)} data-testid="funding-payment">{open || Math.abs(f.usdc) < 1e5 ? fundingAmount(f.usdc) : fmtUsdShort(f.usdc)}</span><button class="chevron" data-testid="funding-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} funding details" onclick={(e) => (e.stopPropagation(), folds.toggle(k), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
           </div>
           <div class="cols" data-testid="funding-summary">
-            {#if sorter.key === 'value' && !open}
+            {#if sorter.key === 'value'}
               <div class="field"><span class="label on">Value</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0}>{@render value(f)}</span></div>
             {:else}
               <div class="field"><span class="label">Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{open ? fmtSz(f.szi, dec(f.coin)) : size}</span></div>
             {/if}
             <div class="field"><span class="label" class:on={sorter.key === 'rate'}>Rate</span><span class="value num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</span></div>
-            <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim" title="{fmtTime(f.time)} UTC">{open ? fmtTime(f.time) : fmtWhen(f.time)}</span></div>
+            <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim" title="{fmtTime(f.time)} UTC">{fmtWhen(f.time)}</span></div>
             {#if open}
               {@const at = fundingPx(f)}
-              <div class="field"><span class="label" class:on={sorter.key === 'value'}>Value</span><span class="value num" data-testid="funding-value">{@render value(f)}</span></div>
+              {#if sorter.key === 'value'}<div class="field"><span class="label">Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{fmtSz(f.szi, dec(f.coin))}</span></div>{:else}<div class="field"><span class="label" class:on={sorter.key === 'value'}>Value</span><span class="value num" data-testid="funding-value">{@render value(f)}</span></div>{/if}
               <div class="field"><abbr class="label" title="The oracle price this payment was charged at">Price</abbr><span class="value num" data-testid="funding-price">{at?.rough ? '≈ ' : ''}{at ? fmtPx(at.px, dec(f.coin)) : '—'}</span></div>
             {/if}
           </div>

@@ -127,20 +127,25 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     return { x: e.clientX - r.left - leftWidth(chart), y: e.clientY - r.top };
   };
   const point = (v: View, x: number, y: number) => ({ t: v.t(x), p: v.p(y) ?? NaN });
+  /** A drag by finger follows that finger alone: a second one makes it a pinch, which draws nothing. */
+  type Finger = { id: number; drop: () => void };
   /** Follows the pointer, mouse or finger, until release; lightweight-charts never saw the press, so it neither pans nor scales. */
-  const track = (x: number, y: number, move: (x: number, y: number) => void, up: (x: number, y: number) => void) => {
+  const track = (x: number, y: number, move: (x: number, y: number) => void, up: (x: number, y: number) => void, finger?: Finger) => {
     const over = new AbortController();
     const { signal } = over;
     let at = { x, y };
+    const mine = (e: PointerEvent) => !finger || e.pointerId === finger.id;
     const end = (e: PointerEvent) => {
+      if (!mine(e)) return;
       over.abort();
       // A touch the browser takes over ends at 0,0, so its last point stands.
       if (e.type !== 'pointercancel') at = local(e);
       up(at.x, at.y);
     };
-    addEventListener('pointermove', (e) => ((at = local(e)), move(at.x, at.y)), { signal });
+    addEventListener('pointermove', (e) => mine(e) && ((at = local(e)), move(at.x, at.y)), { signal });
     addEventListener('pointerup', end, { signal });
     addEventListener('pointercancel', end, { signal });
+    if (finger) addEventListener('pointerdown', () => (over.abort(), finger.drop()), { capture: true, signal });
   };
 
   /** A measure point: the price under the pointer at the nearest bar. */
@@ -148,7 +153,7 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
   let seq = 0;
 
   /** Follows the pointer while held; a release where it was pressed leaves no measure. Without a mouse only the ruler measures, since a drag pans. */
-  function startMeasure(x: number, y: number): boolean {
+  function startMeasure(x: number, y: number, finger?: number): boolean {
     const ruler = drawings.tool === 'ruler';
     if (ruler) drawings.tool = null;
     if (narrow.current && !ruler) return false;
@@ -163,7 +168,7 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
       if (Number.isFinite(b.t) && Number.isFinite(b.p)) measure.m.b = b;
       measure.m.done = done;
     };
-    track(x, y, (x2, y2) => to(x2, y2, false), (x2, y2) => to(x2, y2, true));
+    track(x, y, (x2, y2) => to(x2, y2, false), (x2, y2) => to(x2, y2, true), finger === undefined ? undefined : { id: finger, drop: () => (clearMeasure(), (drawings.tool = 'ruler')) });
     return true;
   }
 
@@ -198,13 +203,16 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     const a = snap(x, y);
     if (!(a.p > 0) || !Number.isFinite(a.t)) return;
     asking = { x, y, a, b: a };
+    const over = new AbortController();
+    const { signal } = over;
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
       const b = snap(local(ev).x, local(ev).y);
       if (asking && b.p > 0 && Number.isFinite(b.t)) (asking.b = b), request();
     };
     const up = (ev: PointerEvent) => {
-      removeEventListener('pointermove', move);
-      removeEventListener('pointercancel', up);
+      if (ev.pointerId !== e.pointerId) return;
+      over.abort();
       if (!asking) return;
       const zone = Math.hypot(local(ev).x - asking.x, local(ev).y - asking.y) >= 6 && asking.b.p !== asking.a.p;
       const pick = pickOf(asking.a, asking.b, zone);
@@ -213,9 +221,10 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
       Object.assign(annotationChat, { markId: null, pending: ev.type === 'pointercancel' ? null : pick });
       request();
     };
-    addEventListener('pointermove', move);
-    addEventListener('pointerup', up, { once: true });
-    addEventListener('pointercancel', up, { once: true });
+    addEventListener('pointermove', move, { signal });
+    addEventListener('pointerup', up, { signal });
+    addEventListener('pointercancel', up, { signal });
+    addEventListener('pointerdown', () => (over.abort(), (asking = null), request()), { capture: true, signal });
   }
   /** lightweight-charts pans on touchstart, which follows pointerdown, so an armed tool, or the press that just used it up (the ruler), keeps the touch for itself, over a label too, whose ✕ would act on it as well. */
   let claimed = false;
@@ -245,17 +254,18 @@ export function chartTools(chart: IChartApi, series: ISeriesApi<'Candlestick'>, 
     const { x, y } = local(e);
     if (x < 0 || x >= v.w || y < 0 || y >= v.h) return;
     claim(e);
-    if (drawings.tool === 'ruler') return void startMeasure(x, y);
+    if (drawings.tool === 'ruler') return void startMeasure(x, y, e.pointerId);
     if (drawings.tool === 'eraser') {
       const hit = hitDrawing(v, x, y) ?? hitDrawing(v, x, y, 12);
       return void (hit && ((drawings.sel = hit.id), deleteSelected()));
     }
-    if (drawings.pending) return placePoint(point(v, x, y));
-    if (drawings.tool === 'trend' || drawings.tool === 'fib') placePoint(point(v, x, y));
+    const second = !!drawings.pending;
+    if (!second && (drawings.tool === 'trend' || drawings.tool === 'fib')) placePoint(point(v, x, y));
     track(
       x, y,
       (x2, y2) => drawings.pending && (drawings.hover = point(view(), x2, y2)),
-      (x2, y2) => (!drawings.pending || Math.hypot(x2 - x, y2 - y) >= 6) && placePoint(point(view(), x2, y2))
+      (x2, y2) => drawings.tool && (second || !drawings.pending || Math.hypot(x2 - x, y2 - y) >= 6) && placePoint(point(view(), x2, y2)),
+      { id: e.pointerId, drop: () => (second ? (drawings.hover = null) : (drawings.pending = drawings.hover = null)) }
     );
   }
   function paintAsk(ctx: CanvasRenderingContext2D, v: View) {

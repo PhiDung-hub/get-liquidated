@@ -22,7 +22,7 @@
   nav.folded { position: relative; z-index: 6; flex: 1; min-height: 0; border-bottom: 0; }
   .folded .collapse { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; margin: 0; padding: 7px 2px; border-bottom: 0; }
   .label { writing-mode: vertical-rl; white-space: nowrap; }
-  .flat .collapse { flex-direction: row; padding: 5px 8px; }
+  .flat .collapse { flex-direction: row-reverse; padding: 5px 8px; }
   .flat .label { writing-mode: horizontal-tb; }
   nav { display: flex; border-bottom: 1px solid var(--line); }
   nav button { padding: 5px 8px; }

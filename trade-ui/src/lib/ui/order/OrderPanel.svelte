@@ -761,7 +761,12 @@
   }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .panel { --ctl: max(40px, calc(var(--fs) * 2.4)); }
-    .panel :global(.slider) { grid-template-columns: minmax(calc(var(--fs) * 4), auto) 1fr; }
+    .panel :global(.slider) { grid-template-columns: 1fr auto; }
+    /* Its start stays clear of the edge, where a drag is Android's Back. */
+    .panel :global(.track) { margin-left: 14px; }
+    .panel :global(.pct) { height: max(30px, calc(var(--fs) * 1.9)); padding: 0 3px; gap: 1px; }
+    .panel :global(.pct input) { flex: none; width: 3ch; min-width: 0; }
+    .panel :global(.pct span) { font-size: max(10px, 0.786em); color: var(--dim); }
     .acct { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
     .acct button { min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .form { gap: 4px; }

@@ -60,7 +60,7 @@
   import Divider from '$lib/ui/Divider.svelte';
   import ZenStrip from '$lib/ui/ZenStrip.svelte';
   import { inZen, setZen } from '$lib/ui/zen';
-  import { isTouch, isTyping, listJump, notePress, phone, pullSheet, tabStops, watchBack } from '$lib/ui/touch';
+  import { holdEnd, isTouch, isTyping, listJump, noFocus, notePress, phone, pullSheet, roomy, tabStops, watchBack } from '$lib/ui/touch';
   import { accountList } from '$lib/ui/AccountSwitch.svelte';
   import { lineLabels } from '$lib/ui/chart/positionLines.svelte';
   import { startExtremes } from '$lib/ui/chart/extremes.svelte';
@@ -525,7 +525,7 @@
 
 <svelte:head><title>Get Liquidated</title></svelte:head>
 
-<svelte:window onpopstate={onHistory} onhashchange={takeLink} onkeydown={tabStops} onpointerdowncapture={notePress} bind:innerHeight={vh} />
+<svelte:window onpopstate={onHistory} onhashchange={takeLink} onkeydown={tabStops} onpointerdowncapture={notePress} onmousedowncapture={noFocus} bind:innerHeight={vh} />
 
 {#snippet hip3Notice()}
   {#if banner}
@@ -545,7 +545,7 @@
     <ZenStrip />
   {/if}
   {#if phone.current}
-    <main class="phone" data-testid="phone" data-tab={tab} bind:clientHeight={phoneH}>
+    <main class="phone" data-testid="phone" data-tab={tab} bind:clientHeight={phoneH} {@attach (page) => (void tab, holdEnd(page))}>
       <!-- The chart stays mounted, hidden, on other tabs and segments, so coming back keeps its pan/zoom without a rebuild or a candle refetch. -->
       <section class="market" class:full={settings.display.minimized.positions} data-testid="phone-market" style:flex-basis={!min.positions && phoneH ? `${lay.phone}px` : null} hidden={tab !== 'market'}>
         <nav class="side-tabs ui-tabs segments">
@@ -563,7 +563,7 @@
       {/if}
       <!-- One panel stays mounted on every tab: its coin-switch clear and typed scale/chase/TP-SL text live in the component. -->
       <div class="mobile-trade" class:shown={tab === 'trade'}>
-        <section class="trade-form">{#if quickRow && tab === 'trade'}<QuickMarkets coins={quickCoins} />{/if}<OrderPanel shown={tab === 'trade'} /></section>
+        <section class="trade-form">{#if quickRow && tab === 'trade' && !roomy.current}<QuickMarkets coins={quickCoins} />{/if}<OrderPanel shown={tab === 'trade'} /></section>
         {#if tab === 'trade'}<section class="trade-book"><OrderBook rowRange={[7, MAX_ROWS]} /></section>{/if}
       </div>
       {#if tab === 'trade'}<section class="positions" data-testid="phone-positions" class:minimized={settings.display.minimized.positions}><AccountTabs /></section>{/if}
@@ -624,7 +624,7 @@
   {#if ui.overlay === 'interval'}<IntervalPicker />{/if}
   {#if ui.overlay === 'quick'}<QuickPicker />{/if}
   {#if ui.overlay === 'marketFunding'}
-    <dialog class="data-dialog" aria-label="{nameOf(market.coin)} funding history"
+    <dialog class="data-dialog funding" aria-label="{nameOf(market.coin)} funding history"
       {@attach (dialog) => { dialog.showModal(); return () => dialog.close(); }}
       onkeydown={(e) => { if (e.key === 'Escape') e.stopPropagation(); }}
       onclose={() => { if (ui.overlay === 'marketFunding') ui.overlay = null; }}>
@@ -666,6 +666,8 @@
   .data-dialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
   .data-dialog::backdrop { background: #0009; }
   .data-dialog > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 8px 6px; }
+  .funding { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(max(80vw, 680px), calc(100vw - 24px)); height: 80dvh; padding: 0; overflow: hidden; }
+  .funding > header { padding: 6px 12px 2px; }
   .portfolio { display: flex; flex-direction: column; min-width: min(440px, 100vw - 24px); min-height: min(420px, 100dvh - 24px); width: min(var(--w, max(680px, min(84vw, 1200px))), calc(100vw - 24px)); height: min(var(--h, max(600px, min(84dvh, 860px))), calc(100dvh - 24px)); padding: 0; overflow: hidden; }
   .portfolio > header { padding: 10px 12px 2px; }
   .portfolio > :global(.summary) { flex: 1; min-height: 0; overflow: auto; }
@@ -707,7 +709,7 @@
   .tall .summary-body { flex: 1 1 0; }
   .folded .minimize { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; margin: 0; padding: 7px 2px; border-bottom: 0; }
   .fold-label { writing-mode: vertical-rl; white-space: nowrap; }
-  .flat .minimize { flex-direction: row; padding: 5px 8px; }
+  .flat .minimize { flex-direction: row-reverse; padding: 5px 8px; }
   .flat .fold-label { writing-mode: horizontal-tb; }
 
   .account { grid-area: account; }
@@ -715,9 +717,10 @@
   .side-tabs button { padding: 5px 8px; }
   .segments { z-index: 8; }
   .segments button { flex: 1; }
-  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .app { height: 100dvh; padding-bottom: 0; } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .app { height: 100dvh; padding-bottom: 0; } .topbar { position: relative; } }
   @media (max-height: 500px) { :global(html[data-keyboard]) .topbar:not(:has(:global([data-testid='account-list']))) { height: 0; overflow: hidden; visibility: hidden; } }
-  @media (min-width: 600px) and (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .topbar { display: flex; flex-wrap: wrap; align-items: stretch; padding-top: env(safe-area-inset-top); background: var(--panel); } }
+  @media (min-width: 600px) and (max-width: 900px) and (max-height: 500px), (pointer: coarse) and (max-height: 500px) { .topbar { display: flex; flex-wrap: wrap; align-items: stretch; padding-top: env(safe-area-inset-top); background: var(--panel); } }
+  .phone::after { content: ''; flex: none; height: var(--hold, 0px); margin-top: -1px; }
   .phone { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; background: var(--gutter); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     :global(html) { touch-action: pan-x pan-y; }

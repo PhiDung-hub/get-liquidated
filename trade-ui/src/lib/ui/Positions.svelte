@@ -128,8 +128,11 @@
 {#snippet coinCell(p: Position)}<span class="identity"><button class="link" class:buy={p.szi > 0} class:sell={p.szi < 0} onclick={() => openMarket(p.coin)}><Coin coin={p.coin} /></button>{#if canTrade}<button class="leverage" title="Adjust leverage" aria-label="Adjust {p.coin} leverage, now {p.leverage.value}×" data-testid="position-leverage" onclick={(e) => act(e, { kind: 'leverage', coin: p.coin })}>{p.leverage.value}×</button>{:else}<span class="leverage" data-help title="Configured leverage" data-testid="position-leverage">{p.leverage.value}×</span>{/if}</span>{/snippet}
 {#snippet usd(n: number, card = false)}<span title={Math.abs(n) >= (card ? 1000 : 1e5) ? fmtUsd(n) : undefined}>{card && Math.abs(n) >= 1000 ? `${n < 0 ? '-' : ''}$${fmtCompact(Math.abs(n))}` : fmtUsdShort(n)}</span>{/snippet}
 {#snippet positionValue(p: Position, card = false)}
-  {@const leverage = p.leverage.type === 'isolated' && p.marginUsed > 0 ? Math.abs(p.positionValue) / p.marginUsed : NaN}
   {@render usd(p.positionValue, card)}
+  {@render effective(p)}
+{/snippet}
+{#snippet effective(p: Position)}
+  {@const leverage = p.leverage.type === 'isolated' && p.marginUsed > 0 ? Math.abs(p.positionValue) / p.marginUsed : NaN}
   {#if Number.isFinite(leverage)}
     {' '}<span class="dim" data-help title="Effective position leverage: position value ({fmtUsd(Math.abs(p.positionValue))}) ÷ margin used ({fmtUsd(p.marginUsed)})" data-testid="position-effective-leverage">({fmtNum(leverage, 2)}×)</span>
   {/if}
@@ -209,6 +212,8 @@
   </b>
 {/snippet}
 
+{#snippet sizeOf(p: Position)}<div class="field"><span class="label">Size</span><span class="value num" title={fmtSz(p.szi, dec(p.coin))} class:buy={p.szi > 0} class:sell={p.szi < 0}>{Math.abs(p.szi) >= 1000 ? fmtCompact(p.szi) : fmtSz(p.szi, dec(p.coin))}</span></div>{/snippet}
+
 {#if !totalsOnly}
 {#if !rows.length}
   {#if canTrade && !cards.current && (openOrders.list.length || inventory.positions.some((p) => p.szi !== 0))}<div class="sweeps">{@render closeAll()}</div>{/if}
@@ -220,30 +225,31 @@
       {@const k = keyOf(p)}
       {@const open = folds.has(k)}
       {@const tone = priceTone(p)}
+      {@const byValue = sorter.key === 'value' && rows.length > 1}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="card" class:open data-testid="position-row" data-coin={p.coin} onclick={(e) => !(e.target as Element).closest('button, [data-help], abbr') && folds.toggle(k)}>
         <button class="chevron" data-testid="position-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {p.coin} position details" onclick={(e) => { e.stopPropagation(); folds.toggle(k); }}>{open ? '▴' : '▾'}</button>
         <div class="position-content">
           <div class="position-heading">{@render coinCell(p)}<span class="head-pnl"><abbr class="label" title="excl. funding & fees">PnL</abbr><span class="value num" class:buy={p.uPnl >= 0} class:sell={p.uPnl < 0}>{@render pnl(p)}</span></span></div>
           <div class="grid summary">
-            {#if sorter.key === 'value' && rows.length > 1 && !open}
+            {#if byValue}
               <div class="field"><span class="label on">Value</span><span class="value num" class:buy={p.szi > 0} class:sell={p.szi < 0}>{@render usd(p.positionValue, true)}</span></div>
             {:else}
-              <div class="field"><span class="label">Size</span><span class="value num" title={fmtSz(p.szi, dec(p.coin))} class:buy={p.szi > 0} class:sell={p.szi < 0}>{Math.abs(p.szi) >= 1000 ? fmtCompact(p.szi) : fmtSz(p.szi, dec(p.coin))}</span></div>
+              {@render sizeOf(p)}
             {/if}
             <div class="field"><span class="label">Entry</span><span class="value num price entry {tone}" data-testid="position-entry">{fmtPx(p.entryPx, dec(p.coin))}</span></div>
             <div class="field" data-testid="position-liq"><span class="label">Liq. price</span><span class="value num">{@render liq(p)}</span></div>
           </div>
+          {#if canTrade}<div class="position-controls" data-testid="position-controls">{@render actions(p)}</div>{/if}
           {#if open}
             <div class="position-details">
               <div class="field"><span class="label">Mark</span><span class="value num price mark {tone}" data-testid="position-mark">{fmtPx(mark(p), dec(p.coin))}</span></div>
-              <div class="field"><span class="label" class:on={sorter.key === 'value'}>Value</span><span class="value num position-value">{@render positionValue(p, true)}</span></div>
-              <div class="field margin" data-testid="position-margin"><span class="label">Margin <span class="margin-mode dim" data-testid="position-margin-mode">{p.leverage.type === 'cross' ? 'Cross' : 'Isolated'}</span></span><span class="value num">{@render margin(p, true)}</span></div>
+              {#if byValue}{@render sizeOf(p)}{:else}<div class="field"><span class="label" class:on={sorter.key === 'value'}>Value</span><span class="value num position-value">{@render positionValue(p, true)}</span></div>{/if}
+              <div class="field margin" data-testid="position-margin"><span class="label">Margin <span class="margin-mode dim" data-testid="position-margin-mode">{p.leverage.type === 'cross' ? 'Cross' : 'Isolated'}</span></span><span class="value num">{@render margin(p, true)}{#if byValue}{@render effective(p)}{/if}</span></div>
               <div class="field"><span class="label">Funding</span><span class="value">{@render positionFunding(p)}</span></div>
               <div class="field"><span class="label">TP / SL</span><span class="value num">{@render tpsl(p, true)}</span></div>
             </div>
           {/if}
-          {#if canTrade}<div class="position-controls" data-testid="position-controls">{@render actions(p)}</div>{/if}
         </div>
       </div>
     {/each}
@@ -315,10 +321,9 @@
   .sweeps { display: flex; justify-content: flex-end; padding: 6px 8px 0; }
   .card { position: relative; container-type: inline-size; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .cards.trading-rows > div.card { padding-block: 2px; }
-  .card:not(.open) .position-content { display: flex; flex-wrap: wrap; gap: 0 12px; }
-  .card:not(.open) .summary { flex: 1 1 0; }
-  .card:not(.open) .summary .value { min-height: 0; line-height: 1.2; }
-  .position-content { display: grid; gap: 2px; }
+  .position-content { display: flex; flex-wrap: wrap; gap: 0 12px; }
+  .card .summary { flex: 1 1 0; }
+  .card .position-details { flex: 1 0 100%; padding: 4px 0; }
   .position-heading { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 24px; padding-right: 32px; }
   .head-pnl { display: flex; align-items: baseline; gap: 4px; margin-left: auto; white-space: nowrap; }
   .head-pnl .value { font-weight: 500; }
@@ -336,6 +341,7 @@
   .summary .label, .position-details .label, .head-pnl .label { font-size: max(10px, calc(var(--fs) * 0.857)); }
   .summary > .field > .value { font-weight: 500; }
   .card .value { display: flex; align-items: baseline; min-height: 20px; font-size: min(var(--fs), 5cqi); line-height: 20px; white-space: nowrap; overflow-wrap: normal; }
+  .card .summary .value { min-height: 0; line-height: 1.2; }
   .card .position-value { max-width: 100%; flex-wrap: wrap; justify-content: center; column-gap: 4px; }
   .card .margin .value { flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; }
   .card .margin-amount { display: flex; align-items: baseline; }
@@ -356,7 +362,7 @@
   .card .actions .link:last-child { text-align: right; }
   .card .actions .link:disabled { color: var(--dim); }
   @container (max-width: 599px) or (max-width: 40em) {
-    .card:not(.open) .summary, .card .position-controls { flex: 1 0 100%; }
+    .card .summary, .card .position-controls { flex: 1 0 100%; }
     .card .actions { flex: 1; justify-content: space-between; gap: 0; }
     .card .actions .link { font-size: max(8px, min(calc(var(--fs) * 0.917), 4.5cqi)); }
     .card .actions .link:first-child { text-align: left; }

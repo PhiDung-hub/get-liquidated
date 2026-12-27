@@ -4,7 +4,6 @@
   import { safe } from '$lib/market/watch.svelte';
   import { socket } from '$lib/transport/ws.svelte';
   import { fmtPct, fmtPx } from '$lib/util/format';
-  import { ui } from './state.svelte';
   import Coin from './Coin.svelte';
 
   let { coins }: { coins: string[] } = $props();
@@ -17,7 +16,6 @@
 </script>
 
 <nav data-testid="trade-markets" aria-label="Quick-switch markets above trading">
-  <button class="edit" data-testid="trade-markets-edit" aria-label="Edit quick-switch markets" onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'quick'))}>★★</button>
   {#each coins as coin (coin)}
     {@const ctx = live[coin] ?? meta.ctxs.get(coin)}
     {@const change = ctx ? (ctx.markPx - ctx.prevDayPx) / ctx.prevDayPx : NaN}
@@ -35,6 +33,4 @@
   .market { display: flex; align-items: center; gap: 6px; }
   .market[aria-current='true'] { background: var(--surface); color: var(--bright); }
   .price { color: var(--text); }
-  .edit { color: var(--faint); }
-  .edit:hover { color: var(--warn); }
 </style>

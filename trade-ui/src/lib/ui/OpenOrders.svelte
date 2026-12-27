@@ -14,7 +14,7 @@
   import Coin from './Coin.svelte';
   import CardSort from './CardSort.svelte';
   import SortHead from './SortHead.svelte';
-  import { cards, Folds, inFilter, openMarket, Sorter, sweepOf, szDecimals as dec } from './tables.svelte';
+  import { cards, Folds, inFilter, openMarket, Paged, Sorter, sweepOf, szDecimals as dec } from './tables.svelte';
   import { editable, editOrder } from './order/EditOrderModal.svelte';
 
   const folds = new Folds<string | number>();
@@ -80,6 +80,8 @@
     return [...sorted.filter((o) => o.coin === market.coin), ...sorted.filter((o) => o.coin !== market.coin)];
   });
   folds.offer(() => list.map(foldKey));
+  const paged = new Paged();
+  const drawn = $derived(list.slice(0, paged.n));
   // Of the finished ones only the last to finish: the rest would push the orders out of view.
   const chaseList = $derived.by(() => {
     const newest = chases.list.filter(matches).reverse();
@@ -94,11 +96,11 @@
   const movedAt = new Map<string | undefined, number>();
   let before = new Map<string | undefined, number>();
   $effect.pre(() => {
-    void [list, chaseList, waits, folds.size];
+    void [drawn, chaseList, waits, folds.size];
     before = tops();
   });
   $effect(() => {
-    void [list, chaseList, waits, folds.size];
+    void [drawn, chaseList, waits, folds.size];
     for (const [row, top] of tops()) if (before.size && Math.abs(top - (before.get(row) ?? Infinity)) > 4) movedAt.set(row, performance.now());
   });
   // A row that has just moved under the pointer ignores a press: it was aimed at the row that was there. A key stays on its own row.
@@ -189,7 +191,6 @@
 {/if}
 
 {#snippet price(o: OpenOrder)}<span class="value num" class:market={atMarket(o)}>{priceOf(o)}</span>{/snippet}
-{#snippet tif(o: OpenOrder)}{#if o.tif && !o.isTrigger}<div class="field"><span class="label">Time in force</span><span class="value">{o.tif}</span></div>{/if}{/snippet}
 {#snippet cancelAll()}<button class="sweep" data-testid="cancel-all-open" onclick={(e) => sweepOf(e, 'cancel', true)}>Cancel All</button>{/snippet}
 {#snippet actions(o: OpenOrder)}{#if editable(o)}<button class="edit" data-testid="order-edit" disabled={!live.has(foldKey(o))} onclick={act(() => editOrder(o))}>Edit</button>{/if}<button class="cancel" disabled={cancelling.has(o.oid) || !live.has(foldKey(o))} onclick={act(() => cancel(o))}>Cancel</button>{/snippet}
 
@@ -200,7 +201,7 @@
 {:else if cards.current}
   <CardSort sorter={orderSorter} name="orders" keys={['value', 'time']} />
   <div class="cards trading-rows">
-    {#each list as o (o.oid)}
+    {#each drawn as o (o.oid)}
       {@const open = folds.has(foldKey(o))}
       {@const trigger = o.isTrigger || isTrailing(o)}
       {@const margin = orderMargin(o)}
@@ -211,25 +212,21 @@
           <span>{@render ticker(o.coin)} <b class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{dirOf(o)}</b> <span class="dim">{cardType(o)}</span></span>
           <span class="time"><span class="num" class:dim={orderSorter.key === 'time'} title="{time} UTC" data-testid="order-value">{orderSorter.key === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span><button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), folds.toggle(foldKey(o)), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
         </div>
+        <div class="cols" class:part={o.sz !== o.origSz && !trigger} data-testid="order-summary">
+          <div class="field"><span class="label">Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'} title={sizeHint(o)}>{whole(o) ? 'All' : sizeText(o)}</span></div>
+          {#if !isTrailing(o)}<div class="field"><span class="label">Price</span>{@render price(o)}</div>{/if}
+          {#if trigger}<div class="field" class:wide={isTrailing(o)}><span class="label">Trigger</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
+        </div>
+        {#if canTrade}<span class="actions">{@render actions(o)}</span>{/if}
         {#if open}
           <div class="order-fields">
-            <div class="field"><span class="label">Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{sizeText(o)}</span></div>
-            <div class="field"><span class="label">Price</span>{@render price(o)}</div>
-            {#if trigger || exitsOf(o)}<div class="field"><span class="label">{trigger ? 'Trigger' : 'TP / SL'}</span><span class="value num trigger" data-help-detail={waiting(o)}>{triggerOf(o)}</span></div>{/if}
-            <div class="field"><span class="label" class:on={orderSorter.key === 'value'}>Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>
             <div class="field" title={margin.note}><span class="label" class:on={orderSorter.key === 'margin'}>Margin</span><span class="value num" data-testid="order-margin">{marginText(margin)}</span></div>
-            {#if !(trigger || exitsOf(o))}{@render tif(o)}{/if}
-            <div class="field"><span class="label" class:on={orderSorter.key === 'time'}>Time (UTC)</span><span class="value num">{time}</span></div>
-            {#if trigger || exitsOf(o)}{@render tif(o)}{/if}
-          </div>
-        {:else}
-          <div class="cols" class:part={o.sz !== o.origSz && !trigger} data-testid="order-summary">
-            <div class="field"><span class="label">Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'} title={sizeHint(o)}>{whole(o) ? 'All' : sizeText(o)}</span></div>
-            {#if !isTrailing(o)}<div class="field"><span class="label">Price</span>{@render price(o)}</div>{/if}
-            {#if trigger}<div class="field" class:wide={isTrailing(o)}><span class="label">Trigger</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
+            {#if !trigger && exitsOf(o)}<div class="field"><span class="label">TP / SL</span><span class="value num trigger" data-help-detail={waiting(o)}>{triggerOf(o)}</span></div>{/if}
+            {#if o.tif && !o.isTrigger}<div class="field"><span class="label">Time in force</span><span class="value">{o.tif}</span></div>{/if}
+            <!-- The one the card's corner does not show. -->
+            {#if orderSorter.key === 'time'}<div class="field"><span class="label">Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>{:else}<div class="field"><span class="label">Time (UTC)</span><span class="value num">{time}</span></div>{/if}
           </div>
         {/if}
-        {#if canTrade}<span class="actions">{@render actions(o)}</span>{/if}
       </div>
     {/each}
   </div>
@@ -240,7 +237,7 @@
       <th>{#if canTrade}{@render cancelAll()}{/if}</th>
     </tr></thead>
     <tbody>
-      {#each list as o (o.oid)}
+      {#each drawn as o (o.oid)}
         {@const margin = orderMargin(o)}
         <tr class:gone={!live.has(foldKey(o))} data-testid="order-row" data-oid={o.oid} data-row={foldKey(o)}>
           <td class="num dim">{fmtTime(o.timestamp)}</td>
@@ -259,6 +256,7 @@
     </tbody>
   </table>
 {/if}
+{#if drawn.length < list.length}{#key paged.n}<div class="more" data-testid="orders-more" {@attach paged.more}>{drawn.length} of {list.length}</div>{/key}{/if}
 
 <style>
   p { padding: 12px; }
@@ -272,6 +270,7 @@
   .row-actions button + button { margin-left: 4px; }
   .row-actions button { min-height: 24px; padding: 0 3px; }
   .gone { opacity: 0.45; }
+  .more { padding: 8px; color: var(--dim); text-align: center; }
   .wait { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .note { white-space: normal; }
   .time { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -280,15 +279,15 @@
   .head > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .cards.trading-rows > div.card { gap: 2px; padding-block: 2px; -webkit-tap-highlight-color: transparent; }
   .card[data-oid] { cursor: pointer; }
-  .card[data-oid]:not(.open) { flex-flow: row wrap; align-items: center; gap: 6px 12px; }
-  .card:not(.open) .head { flex-basis: 100%; }
+  .card[data-oid] { flex-flow: row wrap; align-items: center; gap: 6px 12px; }
+  .card[data-oid] :is(.head, .order-fields) { flex-basis: 100%; }
   /* Room for a part-filled size, such as 0.050 / 0.100. */
   .card .cols { flex: 1 1 0; grid-template-columns: minmax(min-content, 1.25fr) repeat(2, minmax(min-content, 1fr)); }
   .card .cols.part { grid-template-columns: minmax(min-content, max-content) minmax(min-content, 1fr); }
   /* A field that reacts to a press keeps its own tap: the browser otherwise hands a near miss to the closest button, such as Cancel. */
   :is(.cols, .order-fields) > .field:active, .time > .num:active { opacity: 0.6; }
   /* Edit's room is kept when a card has only Cancel, so the columns line up from card to card. */
-  .card:not(.open) .actions { min-width: max(5.6em, 104px); }
+  .card .actions { min-width: max(5.6em, 104px); }
   .wide { grid-column: span 2; }
   .field .value.trigger { color: var(--warn-text); }
   .field .value.market { color: var(--dim); }

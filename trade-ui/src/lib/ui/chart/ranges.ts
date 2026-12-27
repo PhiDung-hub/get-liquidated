@@ -1,4 +1,4 @@
-import { defaultHorzScaleBehavior, type IHorzScaleBehavior, type Time, type UTCTimestamp } from 'lightweight-charts';
+import { defaultHorzScaleBehavior, TickMarkType, type IHorzScaleBehavior, type Time, type UTCTimestamp } from 'lightweight-charts';
 import { ALL_INTERVALS, MS, dailySource, type Interval } from '$lib/market/candles';
 
 /** HL keeps about the newest 5,000 bars per interval; the rest of that is the bars padded in before a date. */
@@ -73,3 +73,27 @@ export class ZonedScale extends defaultHorzScaleBehavior() {
     local.forEach((p, i) => (points[from + i].timeWeight = p.timeWeight));
   }
 }
+
+export const utcDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+export const timeMs = (value: Time) => typeof value === 'number' ? value * 1000 : typeof value === 'string' ? Date.parse(value + 'T00:00:00Z') : Date.UTC(value.year, value.month - 1, value.day);
+/** `barZone`: the zone the bars' days start in, UTC for daily bars. */
+export const formatsIn = (timezone: string, barZone: string) => ({
+  clock: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+  seconds: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
+  full: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }),
+  parts: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+  day: new Intl.DateTimeFormat('en-GB', { timeZone: barZone, day: 'numeric' }),
+  month: new Intl.DateTimeFormat('en-GB', { timeZone: barZone, month: 'short' }),
+  year: new Intl.DateTimeFormat('en-GB', { timeZone: barZone, year: 'numeric' }),
+  offset: new Intl.DateTimeFormat('en-GB', { timeZone: timezone, timeZoneName: 'shortOffset' })
+});
+export const timeOptions = (formats: ReturnType<typeof formatsIn>, daily: boolean) => ({
+  localization: { timeFormatter: (value: Time) => (daily ? utcDate : formats.full).format(timeMs(value)) },
+  timeScale: { timeVisible: !daily, tickMarkFormatter: (value: Time, type: TickMarkType) => {
+    const at = timeMs(value);
+    if (type === TickMarkType.Year) return formats.year.format(at);
+    if (type === TickMarkType.Month) return formats.month.format(at);
+    if (type === TickMarkType.DayOfMonth || daily) return formats.day.format(at);
+    return (type === TickMarkType.TimeWithSeconds ? formats.seconds : formats.clock).format(at);
+  } }
+});

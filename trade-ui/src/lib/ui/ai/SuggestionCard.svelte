@@ -49,13 +49,13 @@
 </script>
 
 <article class="card" class:flat data-testid="ai-card" data-id={s.id} {@attach detail(() => levels)}>
+  <div class="top">
   <p class="line" class:hit={refers(levels)} data-testid="ai-card-line">
     <b class:buy={s.side === 'buy'} class:sell={s.side === 'sell'}>{s.side.toUpperCase()} {nameOf(s.coin)}</b> · {terms}
   </p>
+    {#if long || open}<button class="more" data-testid="ai-more" onclick={tap(() => (open = !open))}>{open ? 'less' : 'more'}</button>{/if}
+  </div>
   <p class="reason" class:open bind:this={reason} data-testid="ai-reason" title="A short summary the AI chose to publish, not its private reasoning">{s.reason}</p>
-  {#if long || open}
-    <button class="more" data-testid="ai-more" onclick={tap(() => (open = !open))}>{open ? 'less' : 'more'}</button>
-  {/if}
   <p class="meta dim"><span data-testid="ai-confidence">{Math.round(s.confidence * 100)}%</span> · <span data-testid="ai-age">{age}</span></p>
   <div class="actions">
     <button class="use" data-testid="ai-use" disabled={!!blocked} title={blocked || 'Fill the order form with this; nothing is sent'} onclick={(e) => pressedOn(e) && tap(() => useSuggestion(s))(e)}>Use</button>
@@ -73,7 +73,8 @@
   .line b { font-weight: 600; }
   .reason { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
   .reason.open { -webkit-line-clamp: unset; line-clamp: unset; }
-  .more { align-self: flex-start; padding: 0; background: none; color: var(--accent); }
+  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .more { flex: none; padding: 0; background: none; color: var(--accent); }
   .meta { font-size: max(8px, calc(var(--fs) * 0.917)); }
   .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .actions button { height: calc(var(--fs) * 2.5); border-radius: var(--radius); color: var(--bright); }

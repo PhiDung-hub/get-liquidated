@@ -80,7 +80,8 @@
 
 <style>
   .coach { position: absolute; right: 68px; bottom: 42px; z-index: 8; width: min(350px, calc(100% - 116px)); max-height: min(560px, calc(100% - 112px)); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px #0005; color: var(--text); font-size: var(--fs); text-align: left; }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; }
+  /* At the edge the box is anchored to, so folding leaves it where it is. */
+  header { order: 1; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; }
   header strong { margin-right: auto; }
   header button { background: none; color: var(--dim); }
   nav, .sides, .phases { display: flex; gap: 4px; }

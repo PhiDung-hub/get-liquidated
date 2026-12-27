@@ -61,6 +61,11 @@ const order = (o: any): OpenOrder => ({
   reduceOnly: !!o.reduceOnly, isTrigger: !!o.isTrigger, triggerPx: Number(o.triggerPx ?? 0), orderType: o.orderType ?? 'Limit', tif: o.tif ?? null,
   triggerCondition: o.triggerCondition ?? '', tp: child(o, 'Take Profit', 'triggerPx'), sl: child(o, 'Stop', 'triggerPx'), tpSz: child(o, 'Take Profit', 'sz'), slSz: child(o, 'Stop', 'sz')
 });
+/** The row already listed when nothing about it changed: a push lists every order again, and each new object would be drawn anew. */
+function kept(o: any): OpenOrder {
+  const now = order(o), was = openByOid.get(now.oid);
+  return was && (Object.keys(now) as (keyof OpenOrder)[]).every((k) => Object.is(was[k], now[k])) ? was : now;
+}
 /** By type, never isTrigger: what a live row carries there is unknown. Not an SL: its trigger moves, and it can neither be moved nor edited. */
 export const isTrailing = (o: { oid: number; orderType?: string }) => o.orderType === 'Trailing Stop Market';
 
@@ -82,13 +87,13 @@ export function splitOrders(dexes: string[]) {
 }
 
 export function applyOpenOrders(d: any) {
-  parts.set(feeds === 1 ? '' : String(d.dex ?? ''), arr<any>(d.orders, 'orders').map(order));
+  parts.set(feeds === 1 ? '' : String(d.dex ?? ''), arr<any>(d.orders, 'orders').map(kept));
   openOrders.at = Date.now();
   listOrders();
 }
 /** One dex read over REST; the others stay as they are. `at` stays too, so that an order on another dex is still known to be unlisted. */
 export function mergeOpenOrders(dex: string, orders: any) {
-  const [part, rows] = [feeds === 1 ? '' : dex, arr<any>(orders, 'orders').map(order)];
+  const [part, rows] = [feeds === 1 ? '' : dex, arr<any>(orders, 'orders').map(kept)];
   // No feed would ever take these rows away again.
   if (!parts.has(part)) return;
   parts.set(part, [...rows, ...(parts.get(part) ?? []).filter((o) => dexOf(o.coin) !== dex)]);
@@ -97,7 +102,8 @@ export function mergeOpenOrders(dex: string, orders: any) {
 function listOrders() {
   // By oid: a row listed twice would stop the tables from drawing.
   const list = [...new Map([...parts.values()].flat().map((o) => [o.oid, o])).values()];
-  Object.assign(openOrders, { list, loaded: parts.size >= feeds });
+  const same = list.length === openOrders.list.length && list.every((o, i) => o === openOrders.list[i]);
+  Object.assign(openOrders, { ...(!same && { list }), loaded: parts.size >= feeds });
   seen(openOrders.list);
   fed();
 }

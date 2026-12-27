@@ -945,7 +945,7 @@
     el.addEventListener('mousedown', (e) => {
       const on = e.target as Element;
       plain = false;
-      if (on.closest('button, input, textarea')) return;
+      if (on.closest('button, input, textarea') || strayTap(e, '.tag, .tv-lightweight-charts')) return;
       if (claim(e)) return void ((document.activeElement as HTMLElement | null)?.blur(), e.preventDefault(), e.stopPropagation());
       if (on.closest('.tag')) return;
       pressPlot(e);

@@ -18,6 +18,16 @@ const bar = (c: any): Bar => ({
   time: num(c.t, 't'), open: num(c.o, 'o'), high: num(c.h, 'h'), low: num(c.l, 'l'), close: num(c.c, 'c'), volume: num(c.v, 'v')
 });
 
+/** A live bar after the last one held, with a flat bar for each step between: a snapshot has those, but the feed sends nothing for a step without trades. */
+export function withGap(last: Bar | undefined, b: Bar, interval: Interval): Bar[] {
+  const out: Bar[] = [];
+  if (last && !dailySource(interval)) {
+    const { close } = last;
+    for (let time = last.time + MS[interval]; time < b.time; time += MS[interval]) out.push({ time, open: close, high: close, low: close, close, volume: 0 });
+  }
+  return [...out, b];
+}
+
 /** 1,000 bars back, as EMA 200 needs about 800 to settle, and at least back to 00:00 UTC so today's VWAP starts at the reset (1m reaches 1,440 bars, under HL's 5,000 cap). */
 export const snapshotFrom = (interval: Interval, now: number) => dailySource(interval)
   ? Math.max(barOffset(barStart(now, MS[interval]), MS[interval], -1000), barStart(now - 4999 * MS['1d'], MS[interval]))

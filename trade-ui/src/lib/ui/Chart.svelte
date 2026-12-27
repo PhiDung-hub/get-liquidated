@@ -13,7 +13,7 @@
   import MarketPicker from './MarketPicker.svelte';
   import { market } from '$lib/market/market.svelte';
   import { meta, nameOf, isSpot, quoteOf } from '$lib/market/meta.svelte';
-  import { ALL_INTERVALS, MS, barOffset, barStart, candleFeed, candleSnapshot, ivGroup, ivLabel, ivName, snapshotFrom, type Bar, type Interval } from '$lib/market/candles';
+  import { ALL_INTERVALS, MS, barOffset, barStart, candleFeed, candleSnapshot, ivGroup, ivLabel, ivName, snapshotFrom, withGap, type Bar, type Interval } from '$lib/market/candles';
   import { withHistory } from '$lib/market/flow';
   import { CHUNK, oldestChunk, fundingHistory, fundingValues, publishedHour, type FundingHistory } from '$lib/market/fundingHistory';
   import { flow } from '$lib/market/watch.svelte';
@@ -1174,10 +1174,13 @@
         else drawFlowSoon();
         behind = false;
       };
+      let healFrom = 0;
       // Bars the live feed missed while the socket was down, asked again from the newest bar a snapshot answered; live bars since stay.
       heal = () => {
         if (!bars.length) return;
-        feed.load(Math.min(snapshotFrom(interval, Date.now()), bars.at(-1)!.time), true, true).then((snap) => {
+        healFrom ||= Math.min(snapshotFrom(interval, Date.now()), bars.at(-1)!.time);
+        feed.load(healFrom, true, true).then((snap) => {
+          healFrom = 0;
           if (live && snap.length) show([...bars.filter((b) => b.time < snap[0].time), ...snap, ...bars.filter((b) => b.time > snap.at(-1)!.time)]);
         }, (e) => {
           console.warn('candles after a reconnect not loaded', e);
@@ -1241,9 +1244,11 @@
       const off = feed.watch((b) => {
         // A late frame for an older bar: update() would throw on it.
         if (!live || b.time < (bars.at(-1)?.time ?? 0)) return;
+        // Until a reconnect's bars are in, a gap may hold trades.
+        const next = loaded && !healFrom ? withGap(bars.at(-1), b, interval) : [b];
         if (loaded && bars.length && !chartWidth) {
           behind = true;
-          addBar(b);
+          next.forEach(addBar);
           return feed.keep(bars);
         }
         if (!bars.length) {
@@ -1255,9 +1260,14 @@
         // A price that loses a digit has one more decimal. In the frame, after the studies are drawn, for the reason show() formats last.
         if (pxDecimals(b.close, meta.byName.get(coin)?.szDecimals ?? 0, meta.byName.get(coin)?.spot) > decimals) reformat ||= requestAnimationFrame(() => ((reformat = 0), live && format(bars.at(-1)!.close)));
         if (b.time !== bars.at(-1)?.time) drawFlowSoon();
-        candles.update(toCandle(b));
-        volume.update(toVol(b));
-        addBar(b);
+        if (next.length > 1) {
+          next.forEach(addBar);
+          show(bars);
+        } else {
+          candles.update(toCandle(b));
+          volume.update(toVol(b));
+          addBar(b);
+        }
         feed.keep(bars);
       });
       return () => {

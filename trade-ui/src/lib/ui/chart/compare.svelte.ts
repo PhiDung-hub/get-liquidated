@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 import { LineSeries, PriceScaleMode, type DataChangedScope, type IChartApi, type ISeriesApi, type MouseEventParams, type UTCTimestamp } from 'lightweight-charts';
-import { MS, barStart, candleFeed, candleSnapshot, dailySource, snapshotFrom, type Bar, type Interval } from '$lib/market/candles';
+import { MS, barStart, candleFeed, candleSnapshot, dailySource, snapshotFrom, withGap, type Bar, type Interval } from '$lib/market/candles';
 import { market } from '$lib/market/market.svelte';
 import { kindOf, listState, meta, nameOf } from '$lib/market/meta.svelte';
 import { socket } from '$lib/transport/ws.svelte';
@@ -75,12 +75,14 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     l.pts = l.bars.filter((b) => t.has(b.time));
     l.s.setData(l.pts.map(point));
   }
-  /** A main bar update draws the compared bar of the same time once both exist. */
+  /** A main bar update draws the compared bar of the same time once both exist, and all of them after a gap. */
   function follow(l: Line) {
     const t = bars().at(-1)?.time;
-    const b = t === undefined ? undefined : l.bars.findLast((x) => x.time <= t);
+    const i = t === undefined ? -1 : l.bars.findLastIndex((x) => x.time <= t);
+    const b = l.bars[i];
     const last = l.pts.at(-1)?.time ?? 0;
     if (!b || b.time < last || !mainTimes().has(b.time)) return;
+    if (l.bars[i - 1]?.time > last) return redraw(l);
     l.s.update(point(b));
     if (b.time === last) l.pts[l.pts.length - 1] = b;
     else l.pts.push(b);
@@ -203,7 +205,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     const last = l.bars.at(-1);
     if (last && b.time < last.time) return;
     if (last?.time === b.time) l.bars[l.bars.length - 1] = b;
-    else l.bars.push(b);
+    else l.bars.push(...withGap(last, b, l.interval));
     follow(l);
     report();
     publish();

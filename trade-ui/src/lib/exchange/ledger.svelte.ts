@@ -107,7 +107,7 @@ export function markError(cloids: string[], reason: string) {
 const ORDER_STATE: Record<string, LedgerState> = { open: 'resting', filled: 'filled', triggered: 'resting' };
 const toState = (status: string): LedgerState => ORDER_STATE[status] ?? (status.endsWith('Rejected') ? 'error' : 'canceled');
 
-/** Before an ack or fill settled it: 'filled' means its whole size, and a canceled order's origSz - sz is what filled. A size the fills did not give drops their average. */
+/** Before an ack or fill settled it: 'filled' means its size less `sz`, which a part-filled market order leaves unfilled, and a canceled order's origSz - sz is what filled. A size the fills did not give drops their average. */
 export function applyOrderUpdate(cloid: string | undefined, status: string, oid: number, o?: { origSz: string | number; sz: string | number }) {
   const e = cloid ? find(cloid) : ledger.entries.find((x) => x.oid === oid);
   if (!e) return;
@@ -119,7 +119,7 @@ export function applyOrderUpdate(cloid: string | undefined, status: string, oid:
   const got = o && state === 'canceled' ? +(Number(o.origSz) - Number(o.sz)).toFixed(8) : undefined;
   // A cancel's own answer, or the reprice before it, ended the entry before this told what had filled.
   const late = !!got && e.state === 'canceled' && (e.oid !== oid || !e.filledSz);
-  const done = late ? +(got + (e.oid !== oid ? (e.filledSz ?? 0) : 0)).toFixed(8) : RANK[e.state] === 3 ? undefined : status === 'filled' ? e.sz : got;
+  const done = late ? +(got + (e.oid !== oid ? (e.filledSz ?? 0) : 0)).toFixed(8) : RANK[e.state] === 3 ? undefined : status === 'filled' ? +(e.sz - Number(o?.sz ?? 0)).toFixed(8) : got;
   const size = done === undefined || Math.abs(done - (e.filledSz ?? -1)) < 1e-9 ? {} : { filledSz: done, avgPx: undefined, ...(late && { movedAt: Date.now() }) };
   // HL names its own cancels (marginCanceled, …); a user's is plain 'canceled'.
   const theirs = state === 'canceled' && status !== 'canceled' ? { ownCancel: false } : {};

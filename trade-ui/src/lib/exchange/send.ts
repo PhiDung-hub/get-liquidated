@@ -61,8 +61,10 @@ export async function sendAction(signer: Signer, action: Action, timeoutMs = 500
     const signature = signDigest(l1Digest(action, nonce, signer.isMainnet, expiresAfter), signer.key);
     return post({ action, nonce, signature, vaultAddress: null, ...(expiresAfter && { expiresAfter }) }, timeoutMs);
   };
+  const live = socket.live;
   const statuses = await send().catch((e) => {
-    if ((e as Error).message !== DROPPED || !REPEATABLE.has(action.type)) throw e;
+    const dead = (e as Error).message === DROPPED || (live && e instanceof ExchangeError && e.kind === 'timeout' && !socket.live);
+    if (!dead || !REPEATABLE.has(action.type)) throw e;
     // The first one may have run, so an unproven second changes nothing about that.
     return send().catch((again) => { throw unproven(again) ? e : again; });
   }).catch((e) => {

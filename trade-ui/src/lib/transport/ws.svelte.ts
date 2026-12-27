@@ -215,7 +215,11 @@ export class Socket {
 
   private read(payload: object, timeoutMs: number, wait = true): Promise<any> {
     const sent = this.up && (wait || !this.doubtful) && this.pending.size < MAX_IN_FLIGHT ? this.wsPost('info', payload, timeoutMs).catch((e) => (e.kind === 'closed' ? this.rest('info', payload, timeoutMs) : Promise.reject(e))) : this.rest('info', payload, timeoutMs);
-    return sent.then((v) => ((this.holdMs = 0), (this.limited = false), v), this.limit);
+    return sent.then((v) => {
+      // A read sent before the 429, or one that never waits, is no proof the limit is over.
+      if (!this.holdLeft()) [this.holdMs, this.limited] = [0, false];
+      return v;
+    }, this.limit);
   }
 
   private limit = (e: unknown): never => {
@@ -232,11 +236,14 @@ export class Socket {
   }
 
   private wsPost(type: 'info' | 'action', payload: object, timeoutMs: number): Promise<any> {
+    // Counts the 2 s that show a dead socket from this press, not from the next beat.
+    if (this.lastMsgAt >= this.pingAt) this.ping();
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         this.drain();
+        if (performance.now() - this.lastMsgAt > WAKE_MS) this.wake();
         reject(new TransportError('timeout', noAnswer(timeoutMs)));
       }, timeoutMs);
       this.pending.set(id, { type, resolve, reject, timer });

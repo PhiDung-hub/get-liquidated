@@ -204,7 +204,7 @@
     {#each metrics as [key, label]}{@render sortButton(key, label)}{/each}
   </nav>
   <div class="rows" bind:this={rows}>
-  <table>
+  <table class:tight={settings.display.fs <= 14}>
     <thead><tr>{#if !compare}<th></th>{/if}<th>Market</th><th class="num">Price</th>{#each metrics as [key, label]}<th class="num wide" aria-sort={sort === key ? descending ? 'descending' : 'ascending' : undefined}>{@render sortButton(key, label)}</th>{/each}</tr></thead>
     <tbody>
       {#each list.slice(0, limit) as a, i (a.name)}
@@ -216,7 +216,7 @@
           </td>{/if}
           <!-- A phone shows each row on two lines: volume and OI under the market, the 24h change under the price. -->
           <td><Coin coin={a.name} quote={a.collateral} lev={a.maxLeverage} /><span class="line2 dim" data-testid="picker-vol-oi">Vol {brief(vol(a.name), a.spot ? a.collateral : undefined)}{a.spot ? '' : ` · OI ${oiBrief(a)}`}</span></td>
-          <td class="num"><span data-testid="picker-px">{c ? fmtPx(c.markPx, a.szDecimals, a.spot) : '—'}</span><span class="line2" class:buy={c && c.markPx >= c.prevDayPx} class:sell={c && c.markPx < c.prevDayPx}>{changeText(a)}</span></td>
+          <td class="num px"><span data-testid="picker-px">{c ? fmtPx(c.markPx, a.szDecimals, a.spot) : '—'}</span><span class="line2" class:buy={c && c.markPx >= c.prevDayPx} class:sell={c && c.markPx < c.prevDayPx}>{changeText(a)}</span></td>
           <td class="num wide" data-testid="picker-change" class:buy={c && c.markPx >= c.prevDayPx} class:sell={c && c.markPx < c.prevDayPx}>{changeText(a)}</td>
           <td class="num wide" data-testid="picker-vol">{volText(a)}</td>
           <td class="num wide" data-testid="picker-oi">{oiText(a)}</td>
@@ -266,7 +266,13 @@
     .line2 { display: block; }
     table { font-size: min(calc(var(--fs) * 1.167), 5.4vw); }
     .line2 { font-size: min(var(--fs), 3.35vw); }
-    th, td { padding: 8px 4px; }
+    th, td { padding: 8px 3px; }
+    .stars { padding-inline: 0; }
     td { white-space: normal; }
+    td :global(:is(.lev, .pill)) { margin-left: 0; padding: 0 3px; }
+    td :global(.sym) { white-space: normal; overflow-wrap: anywhere; }
+  }
+  @media (min-width: 360px) and (max-width: 900px) {
+    .tight .px { white-space: nowrap; }
   }
 </style>

@@ -120,13 +120,15 @@
         </div>
         {#if partial}<div class="fill-progress" data-testid="fill-progress">{@render progress(partial, f.coin)}</div>{/if}
         {#if open}
-          <dl class="fill-details" data-testid="fill-details">
-            {#if !many}<div><dt>Time (UTC)</dt><dd class="num">{fmtTime(f.time)}</dd></div>{/if}
-            {#if sorter.key === 'value'}<div><dt>Size</dt><dd class="num" data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</dd></div>{:else}<div><dt>Trade value</dt><dd class="num quote">{@render value(f, f.value)}</dd></div>{/if}
-            <div><dt>Fee</dt><dd class="num">{feesOf(f)}</dd></div>
-            <div><dt>Role</dt><dd>{roleOf(f)}</dd></div>
-            {#if partial}<div><dt>{partial.working ? 'Remaining' : 'Unfilled'}</dt><dd class="num" data-testid="fill-remaining">{fmtSz(partial.remaining, dec(f.coin))}</dd></div>{/if}
-          </dl>
+          {@const [date, clock] = fmtTime(f.time).split(' ')}
+          <div class="cols fill-details" data-testid="fill-details">
+            {#if sorter.key === 'value'}<div class="field"><span class="label">Size</span><span class="value num" data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</span></div>{:else}<div class="field"><span class="label">Value</span><span class="value num">{@render value(f, f.value)}</span></div>{/if}
+            <div class="field"><span class="label">Fee</span><span class="value num">{feesOf(f)}</span></div>
+            <div class="field"><span class="label">Role</span><span class="value">{roleOf(f)}</span></div>
+            <!-- What the line above leaves out: the date of a fill from today, the seconds of an older one. -->
+            <div class="field">{#if !many}{@const today = fmtWhen(f.time) === clock}<span class="label">{today ? 'Date' : 'UTC'}</span><span class="value num">{today ? date : clock}</span>{/if}</div>
+            {#if partial}<div class="field"><span class="label">{partial.working ? 'Remaining' : 'Unfilled'}</span><span class="value num" data-testid="fill-remaining">{fmtSz(partial.remaining, dec(f.coin))}</span></div>{/if}
+          </div>
         {/if}
       </div>
     {/each}
@@ -208,14 +210,10 @@
   .cols .part { padding-top: 4px; }
   td .count { min-height: 0; padding: 0 3px; background: none; color: var(--dim); }
   td .count:hover { color: var(--bright); }
-  .fill-details dt { color: var(--dim); font-size: max(10px, calc(var(--fs) * 0.857)); font-weight: 400; }
-  .fill-details dd { color: var(--bright); font-weight: 500; }
   .fill-progress { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 4px 0; color: var(--bright); font-size: max(10px, calc(var(--fs) * 0.857)); }
   .partial { color: var(--warn); }
   .direction .num { white-space: nowrap; }
-  .fill-details { display: grid; gap: 10px; margin: 4px 0 2px; padding-top: 10px; border-top: 1px solid var(--line); }
-  .fill-details > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: baseline; gap: 16px; }
-  .fill-details dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+  .fill-details { row-gap: 6px; margin-top: 4px; }
   .fill .chevron { min-width: 0; min-height: 0; padding: 0; background: none; color: var(--dim); }
   .liq { color: var(--sell-text); font-weight: 600; }
 </style>

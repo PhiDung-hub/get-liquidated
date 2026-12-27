@@ -4,6 +4,7 @@ import { kindOf, listed, listState, meta } from '$lib/market/meta.svelte';
 import { persist, settings } from '$lib/settings/settings.svelte';
 import { cutPx, roundSz } from '$lib/signing/wire';
 import { chartCmd } from '$lib/ui/Chart.svelte';
+import { pinExits } from '$lib/ui/order/OrderPanel.svelte';
 import { ui } from '$lib/ui/state.svelte';
 import { inZen } from '$lib/ui/zen';
 import { autoPx, ticket } from './ticket.svelte';
@@ -30,6 +31,7 @@ export async function fillTicket(s: Terms) {
   const tpsl = s.tp !== null || s.sl !== null;
   const a = meta.byName.get(s.coin), px = (n: number | null) => cutPx(text(n), a);
   const size = s.unit === 'coin' ? roundSz(s.size, a?.szDecimals ?? 8) : Math.floor(s.size * 100) / 100;
+  pinExits();
   Object.assign(ticket, { kind: s.kind, isBuy: s.side === 'buy', ...(s.px !== null && { px: px(s.px) }), size, unit: s.unit, reduceOnly: false, tpsl, tp: px(s.tp), sl: px(s.sl) });
   if (s.px !== null) autoPx.text = '';
   if (s.kind === 'limit') ticket.tif = 'Gtc';

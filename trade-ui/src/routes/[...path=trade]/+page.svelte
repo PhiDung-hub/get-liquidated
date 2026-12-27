@@ -60,7 +60,7 @@
   import Divider from '$lib/ui/Divider.svelte';
   import ZenStrip from '$lib/ui/ZenStrip.svelte';
   import { inZen, setZen } from '$lib/ui/zen';
-  import { holdEnd, isTouch, isTyping, listJump, noFocus, notePress, phone, pullSheet, roomy, tabStops, watchBack } from '$lib/ui/touch';
+  import { holdEnd, isTouch, isTyping, listJump, noFocus, notePress, phone, pullSheet, tabStops, watchBack } from '$lib/ui/touch';
   import { accountList } from '$lib/ui/AccountSwitch.svelte';
   import { lineLabels } from '$lib/ui/chart/positionLines.svelte';
   import { startExtremes } from '$lib/ui/chart/extremes.svelte';
@@ -436,6 +436,8 @@
   let gridW = $state(0), gridH = $state(0), vh = $state(0), marketBandH = $state(0);
   let sidebarH = $state(0), sidebarTradeH = $state(0), phoneH = $state(0);
   const quickCoins = $derived(topChips());
+  /** Wider, the top bar has the room to show the same row. */
+  const slim = new MediaQuery('max-width: 599px');
   const quickRow = $derived(!zen && quickCoins.length > 0);
   const ticketH = $derived(180 + 33 * settings.display.fs);
   // Its bars and three rows a side, which grow with the text.
@@ -563,7 +565,7 @@
       {/if}
       <!-- One panel stays mounted on every tab: its coin-switch clear and typed scale/chase/TP-SL text live in the component. -->
       <div class="mobile-trade" class:shown={tab === 'trade'}>
-        <section class="trade-form">{#if quickRow && tab === 'trade' && !roomy.current}<QuickMarkets coins={quickCoins} />{/if}<OrderPanel shown={tab === 'trade'} /></section>
+        <section class="trade-form">{#if quickRow && tab === 'trade' && slim.current}<QuickMarkets coins={quickCoins} />{/if}<OrderPanel shown={tab === 'trade'} /></section>
         {#if tab === 'trade'}<section class="trade-book"><OrderBook rowRange={[7, MAX_ROWS]} /></section>{/if}
       </div>
       {#if tab === 'trade'}<section class="positions" data-testid="phone-positions" class:minimized={settings.display.minimized.positions}><AccountTabs /></section>{/if}

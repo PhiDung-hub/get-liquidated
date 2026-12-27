@@ -16,7 +16,9 @@
   let capFor = '';
   /** What Enter would send beyond `ticket`: the scale range and the chase distance. */
   export const ticketText = () => [scaleFrom, scaleTo, capOn, capText];
-  const legs = $state({ tp: { unit: '%' as '%' | '$', text: '', from: '', at: '', basis: '' }, sl: { unit: '%' as '%' | '$', text: '', from: '', at: '', basis: '' } });
+  const legs = $state({ tp: { unit: '%' as '%' | '$', text: '', from: '', basis: '', typed: '', typedIn: '', on: '', sz: 0 }, sl: { unit: '%' as '%' | '$', text: '', from: '', basis: '', typed: '', typedIn: '', on: '', sz: 0 } });
+  /** Prices put in the ticket as prices stay, also one equal to what a Gain or Loss had worked out. */
+  export const pinExits = () => void (legs.tp.typed = legs.sl.typed = '');
 </script>
 
 <script lang="ts">
@@ -114,7 +116,6 @@
   let prevUser = viewAddress();
   let own = $state({ coin: '', bid: 0, ask: 0, time: 0 });
   let seededFor = '';
-  let wasLater = untrack(() => later);
   let due = $state(0);
   function clearTyped() {
     seededFor = autoPx.text = '';
@@ -123,16 +124,12 @@
     if (ticket.unit === 'coin') ticket.size = 0;
     sizeText = scaleFrom = scaleTo = '';
   }
-  /** Drops both exits if either was worked out from a Gain or Loss whose basis is `gone`. With one left, the order would go out without the other. */
-  function dropWorkedOut(gone: (k: Leg) => boolean) {
-    if ((['tp', 'sl'] as const).some((k) => ticket[k] && legs[k].from === ticket[k] && gone(k))) ticket.tp = ticket.sl = '';
-  }
   $effect(() => {
     const u = viewAddress();
     untrack(() => {
       if (prevUser && u !== prevUser) clearTyped();
-      // A % typed with no wallet was worked out at 1x, not at this account's leverage.
-      else if (u && !prevUser) dropWorkedOut((k) => legs[k].unit === '%');
+      // A % typed with no wallet was worked out at 1x, not at this account's leverage. Both go: with one left, the order would go out without the other.
+      else if (u && !prevUser && (['tp', 'sl'] as const).some((k) => legs[k].typedIn === '%' && ticket[k] && legs[k].from === ticket[k])) ticket.tp = ticket.sl = '';
       prevUser = u;
     });
   });
@@ -155,14 +152,11 @@
     // Never on Stop Limit or Candle Close: today's price is on the side of the trigger that does not fill once the stop fires.
     if (!priced || later || !shown) {
       seededFor = '';
-      if (later && !wasLater) untrack(() => {
+      if (!priced || later) untrack(() => {
         if (ticket.px === autoPx.text) ticket.px = autoPx.text = '';
-        dropWorkedOut((k) => !ticket.px || legs[k].at !== ticket.px);
       });
-      wasLater = later;
       return;
     }
-    wasLater = false;
     const key = `${coin} ${ticket.isBuy}`;
     if (own.time < due || own.coin !== coin || seededFor === key || !a || !(own.bid > 0 && own.ask > 0)) return;
     seededFor = key;
@@ -418,16 +412,32 @@
     typing = setTimeout(() => (gainOf(k) || !ticket[k]) && (legs[k].text = ''), 2000);
     legs[k].text = v;
     legs[k].basis = basisOf(k);
-    legs[k].at = kind === 'limit' || later ? ticket.px : '';
-    const g = Number(v);
+    legs[k].typed = '';
     if (!v.trim() || !(entryPx > 0)) return void (ticket[k] = legs[k].from = '');
-    if (!Number.isFinite(g)) return void (ticket[k] = legs[k].from = v);
-    const move = legs[k].unit === '%' ? (g / 100 / levX) * entryPx : sz > 0 ? g / sz : NaN;
-    if (!Number.isFinite(move)) return void (legs[k].text = '');
+    if (!Number.isFinite(Number(v))) return void (ticket[k] = legs[k].from = v);
+    if (rests(legs[k].unit)) priceLeg(k, v, legs[k].unit);
+    else legs[k].text = '';
+  }
+  /** What the price of a Gain or Loss in `unit` rests on, but for the live quote and the size; '' while some of it is unknown. */
+  const rests = (unit: string, size = sz) => (entryPx > 0 && (unit === '%' ? levX : size > 0) ? [kind, kind === 'limit' || later ? ticket.px : '', unit === '%' ? levX : '', ticket.isBuy].join() : '');
+  function priceLeg(k: Leg, typed: string, typedIn: string) {
+    // With the size box emptied, the last size counts: the first digit of the next one must not set the price.
+    const size = sz || legs[k].sz;
+    const move = typedIn === '%' ? (Number(typed) / 100 / levX) * entryPx : Number(typed) / size;
     const p = entryPx + (ticket.isBuy ? 1 : -1) * (k === 'tp' ? 1 : -1) * move;
     // A price at or below zero stays in the box so optPx refuses it; a blank would quietly drop the leg.
     ticket[k] = legs[k].from = p > 0 ? String(roundPx(p, meta.byName.get(coin) ?? { szDecimals: 0, spot: false }, !ticket.isBuy)) : String(p);
+    Object.assign(legs[k], { typed, typedIn, on: rests(typedIn, size), sz: size });
   }
+  // A typed Gain or Loss holds when the side, the order type, the order's own price or the leverage changes: its price is worked out again. Live quotes and the size move no price.
+  $effect(() => {
+    for (const k of ['tp', 'sl'] as const) {
+      const { typed, typedIn, from, on, sz: last } = legs[k];
+      if (!typed || from !== ticket[k]) continue;
+      const now = rests(typedIn, sz || last);
+      if (now && now !== on) untrack(() => priceLeg(k, typed, typedIn));
+    }
+  });
   const gainShown = (k: Leg) => (legs[k].text && legs[k].from === ticket[k] && legs[k].basis === basisOf(k) ? legs[k].text : gainOf(k));
   function pickGainUnit(k: Leg, v: string) {
     legs[k].unit = v as '%' | '$';
@@ -537,7 +547,7 @@
 
 {#snippet leg(k: Leg, label: string, short: string, aria: string, gainLabel: string, gainAria: string, placeholder: string)}
   <div class="two leg" onfocusout={() => (legs[k].text = '')}>
-    <Field {label} {short} bind:value={() => ticket[k], (v) => (ticket[k] = v)} cut={typePx} grouped near={ref} ariaLabel={aria} {placeholder} />
+    <Field {label} {short} bind:value={() => ticket[k], (v) => { ticket[k] = v; legs[k].typed = ''; }} cut={typePx} grouped near={ref} ariaLabel={aria} {placeholder} />
     {#snippet suffix()}
       <Menu
         testid="panel-{k}-unit" ariaLabel="{gainLabel} unit" align="right" value={legs[k].unit} onpick={(v) => pickGainUnit(k, v)}
@@ -545,7 +555,7 @@
       />
     {/snippet}
     <!-- The blank short label leaves the placeholder to name a box too narrow for the label. -->
-    {#if !(entryPx > 0) || (legs[k].unit === '%' && !levX)}<Field label={gainLabel} short=" " value="…" readonly testid="panel-{k}-gain-wait" {suffix} />
+    {#if !rests(legs[k].unit)}<Field label={gainLabel} short=" " value={entryPx > 0 && legs[k].unit === '$' ? 'size first' : '…'} readonly testid="panel-{k}-gain-wait" {suffix} />
     {:else}<Field label={gainLabel} short=" " bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} grouped={legs[k].unit === '$'} ariaLabel={gainAria} placeholder={gainLabel} {suffix} />{/if}
   </div>
 {/snippet}

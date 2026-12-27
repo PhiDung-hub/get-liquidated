@@ -3,11 +3,11 @@
   import { cards, Folds, inFilter, openMarket, Sorter, sweepOf, szDecimals as dec } from './tables.svelte';
   const folds = new Folds<string>();
   const sorter = new Sorter<Position>([
-    { key: 'coin', label: 'Coin', value: (p) => p.coin },
-    { key: 'size', label: 'Size', value: (p) => p.szi },
+    { key: 'coin', label: 'Coin', value: (p) => p.coin, fixed: true },
+    { key: 'size', label: 'Size', value: (p) => p.szi, fixed: true },
     { key: 'value', label: 'Value', value: (p) => p.positionValue },
-    { key: 'entry', label: 'Entry', value: (p) => p.entryPx },
-    { key: 'mark', label: 'Mark', value: (p) => mark(p) },
+    { key: 'entry', label: 'Entry', value: (p) => p.entryPx, fixed: true },
+    { key: 'mark', label: 'Mark', value: (p) => mark(p), fixed: true },
     { key: 'pnl', label: 'uPnL (ROE)', value: (p) => p.uPnl, title: 'excl. funding & fees' },
     { key: 'liq', label: 'Liq. (dist)', value: (p) => p.liqPx },
     { key: 'margin', label: 'Margin', value: (p) => p.marginUsed },
@@ -213,7 +213,7 @@
   {#if canTrade && !cards.current && (openOrders.list.length || inventory.positions.some((p) => p.szi !== 0))}<div class="sweeps">{@render closeAll()}</div>{/if}
   <p class="dim" data-testid="account-empty">{viewAddress() && !inventory.loaded ? 'Loading positions…' : inventory.positions.some((p) => p.szi !== 0) ? 'No positions match the filter.' : 'No open positions.'}</p>
 {:else if cards.current}
-  <CardSort {sorter} name="positions" keys={['coin', 'size', 'entry', 'liq', 'pnl']} />
+  <CardSort {sorter} name="positions" keys={['value', 'liq', 'pnl']} />
   <div class="cards trading-rows">
     {#each rows as p (keyOf(p))}
       {@const k = keyOf(p)}
@@ -225,14 +225,18 @@
         <div class="position-content">
           <div class="position-heading">{@render coinCell(p)}<span class="head-pnl"><abbr class="label" title="excl. funding & fees">PnL</abbr><span class="value num" class:buy={p.uPnl >= 0} class:sell={p.uPnl < 0}>{@render pnl(p)}</span></span></div>
           <div class="grid summary">
-            <div class="field"><span class="label">Size</span><span class="value num" title={fmtSz(p.szi, dec(p.coin))} class:buy={p.szi > 0} class:sell={p.szi < 0}>{Math.abs(p.szi) >= 1000 ? fmtCompact(p.szi) : fmtSz(p.szi, dec(p.coin))}</span></div>
+            {#if sorter.key === 'value' && !open}
+              <div class="field"><span class="label on">Value</span><span class="value num" class:buy={p.szi > 0} class:sell={p.szi < 0}>{@render usd(p.positionValue, true)}</span></div>
+            {:else}
+              <div class="field"><span class="label">Size</span><span class="value num" title={fmtSz(p.szi, dec(p.coin))} class:buy={p.szi > 0} class:sell={p.szi < 0}>{Math.abs(p.szi) >= 1000 ? fmtCompact(p.szi) : fmtSz(p.szi, dec(p.coin))}</span></div>
+            {/if}
             <div class="field"><span class="label">Entry</span><span class="value num price entry {tone}" data-testid="position-entry">{fmtPx(p.entryPx, dec(p.coin))}</span></div>
             <div class="field" data-testid="position-liq"><span class="label">Liq. price</span><span class="value num">{@render liq(p)}</span></div>
           </div>
           {#if open}
             <div class="position-details">
               <div class="field"><span class="label">Mark</span><span class="value num price mark {tone}" data-testid="position-mark">{fmtPx(mark(p), dec(p.coin))}</span></div>
-              <div class="field"><span class="label">Value</span><span class="value num position-value">{@render positionValue(p, true)}</span></div>
+              <div class="field"><span class="label" class:on={sorter.key === 'value'}>Value</span><span class="value num position-value">{@render positionValue(p, true)}</span></div>
               <div class="field margin" data-testid="position-margin"><span class="label">Margin <span class="margin-mode dim" data-testid="position-margin-mode">{p.leverage.type === 'cross' ? 'Cross' : 'Isolated'}</span></span><span class="value num">{@render margin(p, true)}</span></div>
               <div class="field"><span class="label">Funding</span><span class="value">{@render positionFunding(p)}</span></div>
               <div class="field"><span class="label">TP / SL</span><span class="value num">{@render tpsl(p, true)}</span></div>

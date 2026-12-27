@@ -60,7 +60,7 @@ export function sweepOf(e: MouseEvent, kind: SweepKind, filtered = false) {
 }
 
 export type Column<T> = { key: string; label: string; value: (r: T) => string | number | null; title?: string; fixed?: boolean };
-/** Header-click sorting: a first click ascends (time descends), a second flips; empty values sort last either way. */
+/** Header-click sorting: a first click ascends (time and value descend), a second flips; empty values sort last either way. */
 export class Sorter<T> {
   key = $state('');
   desc = $state(true);
@@ -68,7 +68,7 @@ export class Sorter<T> {
     this.key = key;
   }
   toggle(key: string) {
-    this.desc = this.key === key ? !this.desc : key === 'time';
+    this.desc = this.key === key ? !this.desc : key === 'time' || key === 'value';
     this.key = key;
   }
   sort(rows: T[], key = this.key, desc = this.desc): T[] {

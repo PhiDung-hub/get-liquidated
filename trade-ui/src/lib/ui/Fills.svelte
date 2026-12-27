@@ -5,11 +5,11 @@
   const known = (v: number) => (Number.isFinite(v) ? v : null);
   const sorter = new Sorter<FillGroup>([
     { key: 'time', label: 'Time (UTC)', value: (f) => f.time },
-    { key: 'coin', label: 'Coin', value: (f) => f.coin },
+    { key: 'coin', label: 'Coin', value: (f) => f.coin, fixed: true },
     { key: 'dir', label: 'Direction', value: (f) => f.dir },
-    { key: 'entry', label: 'Entry', value: (f) => known(f.entry), title: 'What an opening order paid, or the average entry of the size a close took off' },
-    { key: 'exit', label: 'Exit', value: (f) => known(f.exit), title: 'What a close got' },
-    { key: 'size', label: 'Size', value: (f) => f.sz },
+    { key: 'entry', label: 'Entry', value: (f) => known(f.entry), fixed: true, title: 'What an opening order paid, or the average entry of the size a close took off' },
+    { key: 'exit', label: 'Exit', value: (f) => known(f.exit), fixed: true, title: 'What a close got' },
+    { key: 'size', label: 'Size', value: (f) => f.sz, fixed: true },
     { key: 'pnl', label: 'PnL (net of fee)', value: (f) => f.pnl, title: 'Net of fees; a fee paid in the coin is valued at the fill price' },
     { key: 'value', label: 'Value', value: (f) => f.value },
     { key: 'fee', label: 'Fee', value: (f) => f.fee }
@@ -84,7 +84,7 @@
 {#if !rows.length}
   <p class="dim" data-testid="account-empty">{!fills.seeded ? 'Loading fills…' : fills.list.length ? 'No fills match the filter.' : 'No fills.'}</p>
 {:else if cards.current}
-  <CardSort {sorter} name="fills" keys={['coin', 'size', 'entry', 'exit', 'pnl', 'time']} />
+  <CardSort {sorter} name="fills" keys={['value', 'pnl', 'time']} />
   <div class="cards trading-rows">
     {#each rows.slice(0, cardsShown) as f (f.id)}
       {@const open = folds.has(f.id)}
@@ -101,9 +101,13 @@
           </span>
         </div>
         <div class="cols" data-testid="fill-summary">
-          <div class="field"><span class="label" class:on={sorter.key === 'size'}>Size</span><span class="value num" class:buy={f.side === 'B'} class:sell={f.side === 'A'} data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</span></div>
-          <div class="field"><span class="label" class:on={sorter.key === 'entry'}>{opening && many ? 'Avg. entry' : 'Entry'}</span><span class="num" class:value={!Number.isNaN(f.entry)} class:dim={Number.isNaN(f.entry)}>{@render entry(f)}</span></div>
-          <div class="field"><span class="label" class:on={sorter.key === 'exit'}>{!opening && many && !f.liquidation ? 'Avg. exit' : 'Exit'}</span><span class="num" class:value={!opening} class:dim={opening}>{@render exit(f)}</span></div>
+          {#if sorter.key === 'value' && !open}
+            <div class="field"><span class="label on">Value</span><span class="value num" class:buy={f.side === 'B'} class:sell={f.side === 'A'}>{@render value(f, f.value)}</span></div>
+          {:else}
+            <div class="field"><span class="label">Size</span><span class="value num" class:buy={f.side === 'B'} class:sell={f.side === 'A'} data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</span></div>
+          {/if}
+          <div class="field"><span class="label">{opening && many ? 'Avg. entry' : 'Entry'}</span><span class="num" class:value={!Number.isNaN(f.entry)} class:dim={Number.isNaN(f.entry)}>{@render entry(f)}</span></div>
+          <div class="field"><span class="label">{!opening && many && !f.liquidation ? 'Avg. exit' : 'Exit'}</span><span class="num" class:value={!opening} class:dim={opening}>{@render exit(f)}</span></div>
           <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim" title="{fmtTime(f.time)} UTC">{fmtWhen(f.time)}</span></div>
           {#if open && many}
             {#each split(f) as p (p.tid)}

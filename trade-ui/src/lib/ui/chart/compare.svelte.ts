@@ -38,9 +38,11 @@ export function toggleCompare(coin: string) {
 }
 
 /** `from` is as far back as its candles were asked for, `have` as far back as they came. */
-interface Line { coin: string; interval: Interval; from: number; have: number; s: ISeriesApi<'Line'>; bars: Bar[]; pts: Bar[]; dec: number; off: () => void }
+interface Line { coin: string; interval: Interval; from: number; have: number; s: ISeriesApi<'Line'>; bars: Bar[]; pts: Bar[]; dec: number; line: number; off: () => void }
 /** coin|interval → its bars so far: a market compared again fetches only the bars since, or none within the current bar. */
 const cache = new Map<string, Bar[]>();
+/** When each left the chart, and the connection it was live on. */
+const shown = new Map<string, { at: number; line: number }>();
 const point = (b: Bar) => ({ time: (b.time / 1000) as UTCTimestamp, value: b.close });
 
 /**
@@ -159,6 +161,7 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     const l = lines.get(coin);
     if (!l) return;
     l.off();
+    shown.set(`${coin}|${l.interval}`, { at: Date.now(), line: l.line });
     chart.removeSeries(l.s);
     lines.delete(coin);
   }
@@ -180,13 +183,15 @@ export function compareLines(chart: IChartApi, main: ISeriesApi<'Candlestick'>, 
     const kept = cache.get(key) ?? [];
     const had = (kept.at(-1)?.time ?? 0) >= from ? kept : [];
     const since = had.at(-1)?.time ?? from;
-    const l: Line = { coin, interval, from: Math.min(from, had[0]?.time ?? from), have: Math.min(from, had[0]?.time ?? from), s, bars: [], pts: [], dec: 2, off: () => {} };
+    const l: Line = { coin, interval, from: Math.min(from, had[0]?.time ?? from), have: Math.min(from, had[0]?.time ?? from), s, bars: [], pts: [], dec: 2, line: socket.reconnects, off: () => {} };
     lines.set(coin, l);
     const feed = candleFeed(coin, interval);
-    const load = () => feed.load(since, true);
+    const load = () => feed.load(since, !had.length || dailySource(interval));
     // One retry 1–3 s later: HL refuses a snapshot over the per-IP weight (a 429 post error frame), as on a reload right after another.
     const again = () => new Promise((r) => setTimeout(r, 1000 + Math.random() * 2000)).then(() => (lines.get(coin) === l ? load() : []));
-    const fetched = !dailySource(interval) && since >= barStart(now, MS[interval]) ? Promise.resolve([]) : load().catch(again);
+    // The open bar may have traded since, unless this is a quick flip on one connection.
+    const seen = shown.get(key), quick = seen?.line === socket.reconnects && now - seen.at < 30_000;
+    const fetched = quick && !dailySource(interval) && since >= barStart(now, MS[interval]) ? Promise.resolve([]) : load().catch(again);
     fetched.then((snap) => {
       if (lines.get(coin) !== l) return;
       const all = [...had.filter((b) => b.time < (snap[0]?.time ?? Infinity)), ...snap];

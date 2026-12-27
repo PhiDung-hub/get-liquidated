@@ -24,7 +24,8 @@ import { onRespot, prove, proved, proveEnded } from './spotPending';
 async function pollRate(user: string) {
   const key = `trade-ui:rate:${net.current}:${user}`;
   try {
-    const hit = fresh<any>(key, 25_000);
+    // The rate-limit notice goes only once this tab reads for itself.
+    const hit = socket.limited ? null : fresh<any>(key, 25_000);
     const r = hit ?? (await info<any>({ type: 'userRateLimit', user }));
     if (!hit) keep(key, r);
     if (viewAddress() !== user) return;

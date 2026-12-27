@@ -103,7 +103,7 @@ function listOrders() {
 }
 
 export interface Lost { coin: string; isBuy: boolean; sz: number; oid: number; cloid?: string; type: string; status: string }
-/** Resting orders Hyperliquid itself gave up: no margin, an open-interest cap, a stop refused at its trigger. */
+/** Resting orders Hyperliquid itself gave up: no margin, an open-interest cap, a stop refused at its trigger, or the rest of a stop or target that part-filled ('filled', `sz` unfilled). */
 export const lostOrders = emitter<Lost[]>();
 const LOST = /^(margin|openInterestCap)Canceled$|(?<!^reduceOnly)Rejected$/;
 
@@ -112,7 +112,8 @@ export function applyOrderUpdates(d: any[]) {
   for (const u of d) {
     const [status, oid, cloid] = [str(u.status, 'status'), num(u.order?.oid, 'oid'), u.order?.cloid ?? undefined];
     const listed = openByOid.get(oid);
-    if (LOST.test(status) && (listed || ledger.entries.some((e) => e.oid === oid && e.state === 'resting')))
+    const cut = status === 'filled' && Number(u.order.sz) > 0 && !!listed?.reduceOnly && /^(Stop|Take|Trailing)/.test(listed.orderType);
+    if (cut || LOST.test(status) && (listed || ledger.entries.some((e) => e.oid === oid && e.state === 'resting')))
       lost.push({ coin: u.order.coin, isBuy: u.order.side === 'B', sz: Number(u.order.sz), oid, cloid, type: listed?.orderType ?? 'Limit', status });
     applyOrderUpdate(cloid, status, oid, u.order);
   }

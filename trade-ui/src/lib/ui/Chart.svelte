@@ -357,7 +357,7 @@
     if (closePressed || !e.detail) void closeLine(market.coin);
   };
   type GroupRow = (typeof lineLabels.groups)[number]['rows'][number];
-  const SORTS = { px: (r: GroupRow) => (r.o.isTrigger ? r.o.triggerPx : r.o.limitPx), sz: (r: GroupRow) => r.o.sz, pnl: (r: GroupRow) => r.pnl ?? 0, pos: (r: GroupRow) => r.projected };
+  const SORTS = { pnl: (r: GroupRow) => r.pnl ?? 0, pos: (r: GroupRow) => r.projected };
   /** A view order only: # keeps each order's place in fill order, which the effects and totals are computed in. */
   let groupSort = $state<{ key: keyof typeof SORTS; dir: 1 | -1 } | null>(null);
   const cycleSort = (key: keyof typeof SORTS) => (groupSort = groupSort?.key !== key ? { key, dir: -1 } : groupSort.dir === -1 ? { key, dir: 1 } : null);
@@ -1325,7 +1325,7 @@
   <span class="sort" class:sorted={dir} role="button" tabindex="0" data-testid="group-sort-{key}" title={`${title ? title + ' ' : ''}Click to sort; a third click restores fill order.`} aria-label="Sort by {label}" onclick={() => cycleSort(key)} onkeydown={(e) => e.key === 'Enter' && cycleSort(key)}>{label}{dir ? (dir < 0 ? ' ▾' : ' ▴') : ''}</span>
 {/snippet}
 {#snippet groupRows(g: (typeof lineLabels.groups)[number])}
-  <div class="group-heading"><span>#</span>{@render sortHead('px', 'Price')}{@render sortHead('sz', 'Size')}{#if !spot}{@render sortHead('pnl', 'Fill effect', 'PnL is what the fill closes, in price order, against the current entry, before fees.')}{/if}{@render sortHead('pos', spot ? 'Σ filled' : 'Σ position')}<span></span></div>
+  <div class="group-heading"><span>#</span><span>Price</span><span>Size</span>{#if !spot}{@render sortHead('pnl', 'Fill effect', 'PnL is what the fill closes, in price order, against the current entry, before fees.')}{/if}{@render sortHead('pos', spot ? 'Σ filled' : 'Σ position')}<span></span></div>
   {#each sortRows(g.rows) as { r, n } (r.key)}
     <div class="row" class:through={groupThrough !== null && n <= groupThrough} class:under={r.under} class:opening={r.phase !== 'close'} role="row" tabindex="0" onpointerenter={() => (groupThrough = n)} onpointerleave={() => (groupThrough = null)} onfocus={() => (groupThrough = n)} onblur={() => (groupThrough = null)} data-phase={r.phase} data-position={r.projected} data-testid="group-row" data-oid={r.o.oid}>
       <span class="n">{n + 1}</span>{' '}{#each r.cells as c, i}<span class:price={i === 0} class:detail={i === 2} data-testid={i === 2 ? 'group-effect' : undefined}>{#if i === 2}{#if c}<span class="transition">{c}</span>{/if}{#if r.pnl !== undefined}{#if c}<span class="effect-separator">{' · '}</span>{/if}<b class="pnl" class:buy={r.pnl > 0} class:sell={r.pnl < 0}>{signed(r.pnl)}</b>{/if}{:else}{c}{/if}</span>{' '}{/each}

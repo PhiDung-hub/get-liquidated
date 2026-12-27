@@ -2,10 +2,15 @@
   import { FUNDING_DAY_MS, funding, fundingPx, loadFundings, type Funding } from '$lib/account/funding.svelte';
   import { cards, Folds, inFilter, Sorter, szDecimals as dec } from './tables.svelte';
   const folds = new Folds<string>();
+  const valueOf = (f: Funding) => {
+    const at = fundingPx(f);
+    return at && at.px * Math.abs(f.szi);
+  };
   const sorter = new Sorter<Funding>([
     { key: 'time', label: 'Time (UTC)', value: f => f.time },
-    { key: 'coin', label: 'Coin', value: f => f.coin },
-    { key: 'size', label: 'Size', value: f => f.szi },
+    { key: 'coin', label: 'Coin', value: f => f.coin, fixed: true },
+    { key: 'size', label: 'Size', value: f => f.szi, fixed: true },
+    { key: 'value', label: 'Value', value: valueOf, title: 'At the oracle price the payment was charged at' },
     { key: 'rate', label: 'Rate', value: f => f.rate, title: 'Positive rates mean longs pay shorts. Negative rates mean shorts pay longs.' },
     { key: 'payment', label: 'Payment', value: f => f.usdc }
   ], 'time', (a, b) => b.time - a.time);
@@ -59,11 +64,12 @@
   <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? 'Older payments, if any, are not loaded.' : undefined}>{partial && loaded.length ? `Since ${fmtWhen(loaded.at(-1)!.time)}` : 'Total shown'}: {fmtUsd(total)}</span>
 </div>
 
+{#snippet value(f: Funding)}{@const usd = valueOf(f) ?? NaN}{fundingPx(f)?.rough ? '≈ ' : ''}{usd >= 1000 ? `$${fmtNum(usd, 0)}` : fmtUsd(usd)}{/snippet}
 {#if !rows.length}
   <p class="dim" data-testid="account-empty">{funding.list.length ? 'No funding payments match the filter.' : funding.ready ? 'No funding payments yet.' : 'Loading funding…'}</p>
 {:else}
   {#if cards.current}
-    <CardSort {sorter} name="funding" keys={['coin', 'size', 'rate', 'payment', 'time']} />
+    <CardSort {sorter} name="funding" keys={['value', 'rate', 'payment', 'time']} />
     <div class="cards trading-rows funding">
       {#each rows.slice(0, steps * step) as f (keyOf(f))}
         {@const k = keyOf(f)}
@@ -76,13 +82,16 @@
             <span class="net"><span class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0} title={fundingAmount(f.usdc)} data-testid="funding-payment">{open || Math.abs(f.usdc) < 1e5 ? fundingAmount(f.usdc) : fmtUsdShort(f.usdc)}</span><button class="chevron" data-testid="funding-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} funding details" onclick={(e) => (e.stopPropagation(), folds.toggle(k), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
           </div>
           <div class="cols" data-testid="funding-summary">
-            <div class="field"><span class="label" class:on={sorter.key === 'size'}>Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{open ? fmtSz(f.szi, dec(f.coin)) : size}</span></div>
+            {#if sorter.key === 'value' && !open}
+              <div class="field"><span class="label on">Value</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0}>{@render value(f)}</span></div>
+            {:else}
+              <div class="field"><span class="label">Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{open ? fmtSz(f.szi, dec(f.coin)) : size}</span></div>
+            {/if}
             <div class="field"><span class="label" class:on={sorter.key === 'rate'}>Rate</span><span class="value num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</span></div>
             <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim" title="{fmtTime(f.time)} UTC">{open ? fmtTime(f.time) : fmtWhen(f.time)}</span></div>
             {#if open}
               {@const at = fundingPx(f)}
-              {@const value = at ? at.px * Math.abs(f.szi) : NaN}
-              <div class="field"><span class="label">Value</span><span class="value num" data-testid="funding-value">{at?.rough ? '≈ ' : ''}{value >= 1000 ? `$${fmtNum(value, 0)}` : fmtUsd(value)}</span></div>
+              <div class="field"><span class="label" class:on={sorter.key === 'value'}>Value</span><span class="value num" data-testid="funding-value">{@render value(f)}</span></div>
               <div class="field"><abbr class="label" title="The oracle price this payment was charged at">Price</abbr><span class="value num" data-testid="funding-price">{at?.rough ? '≈ ' : ''}{at ? fmtPx(at.px, dec(f.coin)) : '—'}</span></div>
             {/if}
           </div>
@@ -99,6 +108,7 @@
             <td class="num dim">{fmtTime(f.time)}</td>
             <td><Coin coin={f.coin} /></td>
             <td class="num" class:buy={f.szi > 0} class:sell={f.szi < 0}>{fmtSz(f.szi, dec(f.coin))}</td>
+            <td class="num">{@render value(f)}</td>
             <td class="num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</td>
             <td class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0}>{fundingAmount(f.usdc)}</td>
           </tr>

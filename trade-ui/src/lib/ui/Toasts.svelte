@@ -8,8 +8,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ADL, entrySizeOf, fillEvents, liveFills, netPnl, shownPx, type Fill } from '$lib/account/fills.svelte';
-  import { fillProgress, lostOrders, openOrders } from '$lib/account/orders.svelte';
-  import { isSpot, meta, nameOf } from '$lib/market/meta.svelte';
+  import { fillProgress, lostOrders, openOrders, type Lost } from '$lib/account/orders.svelte';
+  import { dexOf, isSpot, meta, nameOf } from '$lib/market/meta.svelte';
+  import { positionsOn } from '$lib/orders/execute';
   import { entryOf, ledger, notFound, unsettled } from '$lib/exchange/ledger.svelte';
   import { onAccount, session } from '$lib/session/session.svelte';
   import { fmtPx, fmtSz, fmtUsd } from '$lib/util/format';
@@ -38,12 +39,23 @@
   // Every fill since the page opened, not only live ones: a locked phone gets its liquidation back in a snapshot.
   onMount(() => fillEvents.on((fills) => tellForced(fills.filter((f) => f.time > opened))));
 
+  /** A stop or target can leave size over only because the position was smaller, so ask first. */
+  async function tellCut(o: Lost) {
+    const on = onAccount(), held = await positionsOn([dexOf(o.coin)]).catch(() => null);
+    const szi = held?.get(o.coin) ?? 0;
+    if (held && !(o.isBuy ? szi < 0 : szi > 0)) return;
+    toast.order(`cut:${o.oid}`, `${o.type} part-filled and the rest was cancelled${on}: ${szi ? `${fmtSz(Math.abs(szi), meta.byName.get(o.coin)?.szDecimals)} ` : ''}${nameOf(o.coin)} still open. Check your stop`, sideOf(o.isBuy), true);
+  }
   const WHY: [RegExp, string][] = [[/margin/i, 'not enough margin'], [/openInterest/i, 'open-interest cap'], [/SpotBalance/, 'not enough balance'], [/^iocCancel|NoLiquidity/, 'nothing to trade against']];
   onMount(() => lostOrders.on((orders) => {
     for (const o of session.master ? orders : []) {
       // A batch still being confirmed names it in its own toast.
       const group = o.cloid && entryOf(o.cloid)?.group;
       if (group && ledger.entries.some((e) => e.group === group && (unsettled(e) || notFound(e)))) continue;
+      if (o.status === 'filled') {
+        void tellCut(o);
+        continue;
+      }
       const why = WHY.find(([re]) => re.test(o.status))?.[1] ?? o.status;
       const s = add(`${o.type}:${o.coin}:${o.isBuy}:${why}`, o.oid, o.sz);
       const side = sideOf(o.isBuy), type = o.type === 'Limit' ? '' : `${o.type} `;

@@ -318,6 +318,8 @@
     .bar { flex: 99 1 calc(var(--fs) * 14 + 130px); min-width: 0; order: 1; padding-block: 6px; }
     .bar .logo, .bar .px { display: none; }
     .ticker { flex: 1 1 auto; }
+    /* A change that grows by a digit must not wrap the row and move the page. */
+    .ticker .day { min-width: 18ch; }
     .ticker:has(> .stats) { flex-basis: 100%; }
     .migration-suggestion { flex: 1 0 100%; order: 2; }
   }

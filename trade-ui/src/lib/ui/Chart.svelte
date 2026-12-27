@@ -20,7 +20,7 @@
   import { extremesOn, settings, persist } from '$lib/settings/settings.svelte';
   import { fmtCompact, fmtIn, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
   import { toast } from './toast.svelte';
-  import { isTouch, phone as narrow, pressedOn } from './touch';
+  import { isTouch, phone as narrow, pressedOn, strayTap } from './touch';
   import { rateLimited, socket } from '$lib/transport/ws.svelte';
   import { modal, openSettings, ui } from './state.svelte';
   import { chartFont } from './display.svelte';
@@ -353,8 +353,15 @@
   }
   // A tap makes the browser hover the label, which shows the ✕, and then lands on it, so only a press that began on the ✕ (or a key) closes.
   let closePressed = false;
+  // The second click of a double click beside a dialog, or on a market in the list, lands on the chart once those have closed.
+  const strayClose = (e: MouseEvent) => strayTap(e, '.tag .x, .row .x');
+  const cancelShown = (e: MouseEvent & { currentTarget: HTMLElement }, order: Parameters<typeof cancelLine>[0]) => {
+    e.currentTarget.blur();
+    if (!strayClose(e)) cancelLine(order);
+  };
   const closeShown = (e: MouseEvent & { currentTarget: HTMLElement }) => {
     e.currentTarget.blur();
+    if (strayClose(e)) return;
     if (closePressed || !e.detail) void closeLine(market.coin);
   };
   type GroupRow = (typeof lineLabels.groups)[number]['rows'][number];
@@ -1351,7 +1358,7 @@
       <span class="cumulative" data-testid="group-cumulative" title="{spot ? 'Size filled if every order in this group' : 'Your position if every order on this side'} fills, in price order, through this row."><b class:buy={!spot && r.projected > 0} class:sell={r.projected < 0}>{#if r.projected === 0}Flat{:else}{#if !spot}<span>{r.projected > 0 ? 'Long' : 'Short'}</span>{' '}{/if}<span>{fmtSz(Math.abs(r.projected), meta.byName.get(market.coin)?.szDecimals)}</span>{/if}</b></span>
       {#if r.x}
         {@const o = r.o}
-        <button class="x" data-testid="group-cancel" data-oid={o.oid} disabled={r.busy} title="Cancel this order" aria-label="Cancel {o.coin} order {o.oid}" onclick={(e) => (e.currentTarget.blur(), cancelLine(o))}>✕</button>
+        <button class="x" data-testid="group-cancel" data-oid={o.oid} disabled={r.busy} title="Cancel this order" aria-label="Cancel {o.coin} order {o.oid}" onclick={(e) => cancelShown(e, o)}>✕</button>
       {:else}<span></span>{/if}
     </div>
   {/each}
@@ -1526,7 +1533,7 @@
         {/each}
         {#if t.x && t.o}
           {@const o = t.o}
-          <button class="x" data-testid="line-cancel" data-oid={o.oid} disabled={t.busy} style:width="{lineLabels.size}px" title="Cancel this order" aria-label="Cancel {o.coin} order {o.oid}" onclick={(e) => (e.currentTarget.blur(), cancelLine(o))}>✕</button>
+          <button class="x" data-testid="line-cancel" data-oid={o.oid} disabled={t.busy} style:width="{lineLabels.size}px" title="Cancel this order" aria-label="Cancel {o.coin} order {o.oid}" onclick={(e) => cancelShown(e, o)}>✕</button>
         {:else if t.x && t.kind === 'position'}
           <button class="x close" data-testid="line-close" disabled={t.busy} style:width="{lineLabels.size}px" title="Close this position at market" aria-label="Close {market.coin} position at market" onclick={closeShown}>✕</button>
         {/if}

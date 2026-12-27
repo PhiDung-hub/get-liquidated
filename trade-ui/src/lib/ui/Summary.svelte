@@ -72,14 +72,16 @@
     return read;
   }
 
-  /** `sized` adds shares: a return on the most money put in so far, a fall of the money in the account then. Not for perps: their balance means nothing on a unified account. */
+  /** `sized` adds shares: a return on the most money put in so far, a fall of the money in the account then, once it held enough at one time. Not for perps: their balance means nothing on a unified account. */
   function figures(points: Point[], sized: boolean) {
     const none = { usd: 0, pct: 0, from: 0, to: 0 }, start = { t: points[0].t, pnl: 0, value: 0, worth: 1 };
     // `worth` is what $1 left in the account became, whatever was put in or taken out.
-    let [put, last, top, high, byPct, byUsd, run, unmeasured] = [0, start, start, start, none, none, 0, 0];
+    let [put, held, last, top, high, byPct, byUsd, run, unmeasured] = [0, 0, start, start, start, none, none, 0, 0];
     const rows = points.map((p): Row => {
       put = Math.max(put, p.value - p.pnl);
-      const gain = p.pnl - last.pnl, money = Math.max(MIN_MONEY, last.value, p.value - gain);
+      const gain = p.pnl - last.pnl;
+      held = Math.max(held, p.value, p.value - gain);
+      const money = Math.max(MIN_MONEY, last.value, p.value - gain);
       // A gain or loss larger than the money seen before it: deposited, traded and withdrawn between two points, so there is no telling what it was a share of.
       const blind = last.value < MIN_MONEY && p.value < MIN_MONEY && Math.abs(gain) > last.value;
       if (blind) unmeasured = Math.max(unmeasured, (run = Math.max(0, run - gain)));
@@ -92,7 +94,7 @@
       const share = p.pnl / put, shown = Math.abs(share) >= MIN_SHARE && Math.abs(share) < MAX_SHARE;
       return { ...p, share: sized && put >= MIN_MONEY && Math.abs(p.pnl) >= HALF_CENT && shown ? share : NaN };
     });
-    return { rows, fall: sized && put >= MIN_MONEY && byPct.pct >= MIN_SHARE && byPct.usd >= unmeasured ? byPct : byUsd };
+    return { rows, fall: sized && held >= MIN_MONEY && byPct.pct >= MIN_SHARE && byPct.usd >= unmeasured ? byPct : byUsd };
   }
 
   /** The running total of what came in less what left, from the period's start to its end. */

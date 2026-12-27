@@ -557,12 +557,12 @@
         {#if ticket.isBuy && quote === 'USDC' && !(avail > 0) && modeOf(inventory.abstraction) === 'standard'}<p class="dim" data-testid="panel-spot-hint">Move USDC from perps to spot on Hyperliquid to buy</p>{/if}
         <div><span class="dim">Current Balance</span><span data-testid="panel-current">{fmtSz(roundSz(balanceOf(base), szDec), szDecimals)} {base}</span></div>
       {:else}
-        <div><span class="dim">{phone.current ? 'Available' : 'Available to Trade'}</span><span data-testid="panel-avail">{fmtNum(avail, 2)} {quote}</span></div>
+        <div><span class="dim">{phone.current ? 'Available' : 'Available to Trade'}</span><span data-testid="panel-avail">{session.master && assetData.coin !== coin ? '—' : fmtNum(avail, 2)} {quote}</span></div>
         {#if phone.current && pos?.szi}
         <button class="position" data-testid="panel-position" title="Show this position" onclick={(e) => (blur(e), showPosition())}>
           <span class="dim">Position</span><span class="held"><span data-testid="panel-current" title={fmtSz(pos.szi, szDecimals)} class:buy={pos.szi > 0} class:sell={pos.szi < 0}>{Math.abs(pos.szi) >= 1000 ? fmtCompact(pos.szi) : fmtSz(pos.szi, szDecimals)}</span><span data-testid="panel-pnl" class:buy={pos.uPnl > 0} class:sell={pos.uPnl < 0}>{pos.uPnl > 0 ? '+' : pos.uPnl < 0 ? '-' : ''}${Math.abs(pos.uPnl) >= 1000 ? fmtCompact(Math.abs(pos.uPnl)) : fmtNum(Math.abs(pos.uPnl), 2)}</span></span>
         </button>
-        {:else}<div><span class="dim">{phone.current ? 'Position' : 'Current Position'}</span><span data-testid="panel-current" class:buy={(pos?.szi ?? 0) > 0} class:sell={(pos?.szi ?? 0) < 0}>{fmtSz(pos?.szi ?? 0, szDecimals)} {symOf(coin)}</span></div>{/if}
+        {:else}<div><span class="dim">{phone.current ? 'Position' : 'Current Position'}</span><span data-testid="panel-current" class:buy={(pos?.szi ?? 0) > 0} class:sell={(pos?.szi ?? 0) < 0}>{session.master && !inventory.loaded ? '—' : fmtSz(pos?.szi ?? 0, szDecimals)} {symOf(coin)}</span></div>{/if}
       {/if}
     </div>
 

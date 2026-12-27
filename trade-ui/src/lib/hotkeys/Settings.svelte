@@ -5,7 +5,8 @@
   import { extremesOn, settings, persist, exportJson, importJson, resetSettings, DEFAULTS, RANGES, type Binding, type HotkeyType, type SizeUnit } from '$lib/settings/settings.svelte';
   import { THEMES } from '$lib/settings/themes';
   import { market } from '$lib/market/market.svelte';
-  import { meta, symOf } from '$lib/market/meta.svelte';
+  import { meta } from '$lib/market/meta.svelte';
+  import { coinLabel } from '$lib/orders/size';
   import { cutDecimals, cutSz, grouping } from '$lib/signing/wire';
   import { ui, type SettingsTab } from '$lib/ui/state.svelte';
   import { session } from '$lib/session/session.svelte';
@@ -212,7 +213,7 @@
               <input inputmode="decimal" autocomplete="off" aria-label="{r.label} size" value={sizeShown(r.t)} oninput={(e) => typeSize(r.t, e.currentTarget)} />
               <select aria-label="{r.label} size unit" value={modeOf(r.t)} onchange={(e) => setMode(r.t, e.currentTarget.value)}>
                 <option value="usd">USD</option>
-                {#each coinsOf(r.t) as c (c)}<option value="coin:{c}">{symOf(c)}</option>{/each}
+                {#each coinsOf(r.t) as c (c)}<option value="coin:{c}">{coinLabel(c)}</option>{/each}
                 <option value="pct-balance">% balance</option>
                 <option value="pct-position">% position</option>
               </select>

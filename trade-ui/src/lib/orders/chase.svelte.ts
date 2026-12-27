@@ -37,8 +37,8 @@ export interface Chase {
 }
 type Book = { bid: number; ask: number; time: number };
 type OrderState = { status: string; sz: number; origSz: number; px: number; oid: number };
-/** `net` is the socket's reconnect count when the order was last read; `reading` while `op` only reads the order. */
-type Runtime = { offs: (() => void)[]; op: Promise<unknown> | null; reading?: boolean; lastModify: number; last: Book; net: number; gaps: number; timer?: ReturnType<typeof setTimeout> };
+/** `net` is the socket's reconnect count when the order was last read, `seen` when `last` came; `left` is what the exchange last said an oid has open; `reading` while `op` only reads the order. */
+type Runtime = { offs: (() => void)[]; op: Promise<unknown> | null; reading?: boolean; lastModify: number; last: Book; net: number; seen: number; left?: { oid: number; sz: number }; gaps: number; timer?: ReturnType<typeof setTimeout> };
 
 export const chases = $state({ list: [] as Chase[] });
 // The chase runtime and the ledger live in memory, so a reload or account switch would orphan their orders. A stale entry is no longer checked, so it no longer blocks.
@@ -135,7 +135,7 @@ export async function startChase(p: { coin: string; isBuy: boolean; sz: number; 
     deadline: p.timeoutSec > 0 ? Date.now() + p.timeoutSec * 1000 : null, cloid: '', oids: [], filled: 0, px: 0, live: 0, state: 'chasing', reason: ''
   }];
   const c = chases.list[chases.list.length - 1];
-  const rt: Runtime = { offs: [], op: null, lastModify: Date.now(), last: { bid: 0, ask: 0, time: 0 }, net: socket.reconnects, gaps: socket.gaps };
+  const rt: Runtime = { offs: [], op: null, lastModify: Date.now(), last: { bid: 0, ask: 0, time: 0 }, net: socket.reconnects, seen: socket.reconnects, gaps: socket.gaps };
   runtime.set(c.id, rt);
   const op = firstPlacement(c, rt);
   rt.op = op;
@@ -178,7 +178,7 @@ async function firstPlacement(c: Chase, rt: Runtime): Promise<string> {
 
 function watch(c: Chase, rt: Runtime) {
   rt.offs.push(() => clearTimeout(rt.timer));
-  rt.offs.push(watchBbo(c.coin, (x) => ((rt.last = x), onBbo(c, rt))));
+  rt.offs.push(watchBbo(c.coin, (x) => quoted(c, rt, x), () => void requote(c, rt)));
   if (c.deadline) {
     const t = setTimeout(() => expire(c), c.deadline - Date.now());
     rt.offs.push(() => clearTimeout(t));
@@ -188,7 +188,22 @@ function watch(c: Chase, rt: Runtime) {
   rt.offs.push(() => document.removeEventListener('visibilitychange', onHidden));
   onHidden();
   // The book moved on while the first order was being acknowledged, and only a further change is pushed.
-  if (c.coin === market.coin && bbo.bid > 0 && bbo.ask > 0) (rt.last = { bid: bbo.bid, ask: bbo.ask, time: bbo.time }), onBbo(c, rt);
+  if (c.coin === market.coin && bbo.bid > 0 && bbo.ask > 0) quoted(c, rt, { bid: bbo.bid, ask: bbo.ask, time: bbo.time });
+  else void requote(c, rt);
+}
+
+const quoted = (c: Chase, rt: Runtime, x: Book) => ((rt.last = x), (rt.seen = socket.reconnects), onBbo(c, rt));
+
+/** HL sends no bbo on subscribe, only the next change, so after a reconnect the book is read, unless a quote comes first. */
+async function requote(c: Chase, rt: Runtime) {
+  const net = socket.reconnects;
+  while (c.state === 'chasing' && rt.seen !== net && socket.reconnects === net) {
+    const r = await orderInfo<any>({ type: 'l2Book', coin: c.coin }).catch(() => null);
+    if (rt.seen === net || socket.reconnects !== net) return;
+    const [bid, ask] = [0, 1].map((i) => Number(r?.levels?.[i]?.[0]?.px ?? 0));
+    if (r?.levels) return quoted(c, rt, { bid, ask, time: Number(r.time) || Date.now() });
+    await new Promise((done) => setTimeout(done, 2000));
+  }
 }
 
 /** Timers stop while the computer sleeps, and a market leg must not go out hours late at whatever the price is by then. */
@@ -218,7 +233,7 @@ function reread(c: Chase, rt: Runtime) {
   rt.net = socket.reconnects;
   rt.reading = true;
   rt.op = chasedOrder(c)
-    .then((o) => o && applyOrderUpdate(c.cloid, o.status, o.oid, o))
+    .then((o) => o && ((rt.left = o), applyOrderUpdate(c.cloid, o.status, o.oid, o)))
     .finally(() => ((rt.op = null), (rt.reading = false), onBbo(c, rt)));
 }
 
@@ -226,6 +241,8 @@ function onBbo(c: Chase, rt: Runtime) {
   const target = best(c, rt.last);
   if (c.state !== 'chasing' || !(target > 0)) return;
   if (c.deadline && Date.now() >= c.deadline) return expire(c);
+  // The price and the feeds are from before the drop until the first quote after it.
+  if (socket.state !== 'open' || rt.seen !== socket.reconnects) return;
   if (rt.net !== socket.reconnects) return reread(c, rt);
   if (beyondCap(c, target)) return capped(c, rt);
   // One sent before a sleep can still be waiting to be read after it.
@@ -251,7 +268,7 @@ async function modify(c: Chase, rt: Runtime, px: number) {
   }
   // The fill feed can lag; the exchange's open size for this cloid caps the modify.
   const open = openOrders.list.find((o) => o.cloid === c.cloid);
-  const sz = open ? Math.min(remaining(c), open.sz) : remaining(c);
+  const sz = Math.min(remaining(c), open?.sz ?? Infinity, rt.left?.oid === c.oids.at(-1) ? rt.left!.sz : Infinity);
   if (!(sz > 0)) return void stopChase(c.id, 'filled');
   const short = spotGrowth({ coin: c.coin, side: c.isBuy ? 'B' : 'A', limitPx: c.px, sz }, px, sz);
   if (short && unshown(c.cloid)) return;
@@ -288,7 +305,7 @@ async function resync(c: Chase, rt: Runtime, why: string) {
   const o = await chasedOrder(c);
   if (!o) return void stopChase(c.id, `lost track of order: ${why}`);
   if (o.status === 'filled') return filled(c, o);
-  if (o.status === 'open') return adopt(c, o);
+  if (o.status === 'open') return (rt.left = o), adopt(c, o);
   if (/cannot modify/i.test(why)) return void stopChase(c.id, 'cancelled elsewhere');
   if (c.state === 'chasing') await replace(c, rt, why, o.sz);
 }
@@ -306,7 +323,7 @@ async function unsure(c: Chase, rt: Runtime, until: number | null) {
       const reached = socket.live;
       const o = await orderState(c.cloid);
       if (o?.status === 'filled') return filled(c, o);
-      if (o?.status === 'open' && (final || o.oid !== was)) return adopt(c, o);
+      if (o?.status === 'open' && (final || o.oid !== was)) return (rt.left = o), adopt(c, o);
       // With the connection down a failed read says nothing, and a cancel would be lost too.
       if ((final && (o || reached || cancelsFirst(c))) || (o && o.status !== 'open')) break;
       await new Promise((r) => setTimeout(r, final ? 2000 : 500));

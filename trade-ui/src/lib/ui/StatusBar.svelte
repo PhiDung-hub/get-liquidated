@@ -9,6 +9,7 @@
   import { scaleFromTicket } from '$lib/hotkeys/actions';
   import { market } from '$lib/market/market.svelte';
   import { symOf } from '$lib/market/meta.svelte';
+  import { coinLabel } from '$lib/orders/size';
   import { HOTKEY_TYPES, settings, type HotkeyType, type Sizing } from '$lib/settings/settings.svelte';
   import { fmtCompact } from '$lib/util/format';
   import BuildProof from './BuildProof.svelte';
@@ -21,7 +22,7 @@
   const SHORT: Record<HotkeyType, string> = { market: 'mkt', alo: 'alo', chase: 'chase', scale: 'scale' };
   /** A coin size names its coin only when that is not the market shown. */
   const short = (s: Sizing) =>
-    s.unit === 'usd' ? `$${fmtCompact(s.value).toLowerCase()}` : s.unit === 'coin' ? `${s.value}${s.coin && s.coin !== market.coin ? ' ' + symOf(s.coin) : ''}` : `${s.value}%${s.basis === 'position' ? ' pos' : ''}`;
+    s.unit === 'usd' ? `$${fmtCompact(s.value).toLowerCase()}` : s.unit === 'coin' ? `${s.value}${s.coin && s.coin !== market.coin ? ' ' + coinLabel(s.coin) : ''}` : `${s.value}%${s.basis === 'position' ? ' pos' : ''}`;
   // Scale is the last type, so its ticket side closes the armed line.
   const side = $derived(scaleFromTicket(ticket.isBuy) ? sideOf(ticket.isBuy) : undefined);
   const sizes = $derived(HOTKEY_TYPES.map((t) => (t === 'scale' && side ? 'ticket' : short(settings.hotkeySizes[t]))));

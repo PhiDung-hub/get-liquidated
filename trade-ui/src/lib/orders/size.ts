@@ -71,9 +71,9 @@ export function maxSize(coin: string, isBuy: boolean, reduceOnly = ticket.reduce
 }
 
 // HYPE and HYPE/USDC share a base name, so a spot coin is named as its pair.
-const label = (coin: string) => (isSpot(coin) ? nameOf(coin) : symOf(coin));
+export const coinLabel = (coin: string) => (isSpot(coin) ? nameOf(coin) : symOf(coin));
 function rawSize(coin: string, isBuy: boolean, s: Sizing, held?: number, px?: number): number {
-  if (s.unit === 'coin' && s.coin && s.coin !== coin) throw new Error(`size is ${s.value} ${label(s.coin)} and ${label(coin)} is selected — set it in Settings › Execution`);
+  if (s.unit === 'coin' && s.coin && s.coin !== coin) throw new Error(`size is ${s.value} ${coinLabel(s.coin)} and ${coinLabel(coin)} is selected — set it in Settings › Execution`);
   if (s.unit === 'coin') return s.value;
   if (s.unit === 'usd') return s.value / refPx(coin);
   if (isSpot(coin)) {

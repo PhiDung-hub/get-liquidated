@@ -9,7 +9,7 @@ import { marketBuyPx, resolveSize, refPx } from '$lib/orders/size';
 import { limitDraft, bestPx } from '$lib/orders/limit';
 import { scaleAvg, scaleDrafts, scaleRange } from '$lib/orders/scale';
 import { marketEntry, withExits } from '$lib/orders/entry';
-import { assertFree, place, cancelCloids, closePosition, closeAll, assertPerp, assertPositionsLoaded, sizeShown, REDUCE_SPOT } from '$lib/orders/execute';
+import { assertFree, place, cancelCloids, closePosition, closeAll, assertPerp, assertPositionsLoaded, precheck, reduceNeeds, sizeShown, REDUCE_SPOT } from '$lib/orders/execute';
 import { startChase, stopChase, chaseHolding, capFromPct } from '$lib/orders/chase.svelte';
 import { openSweep, stopThenCancel } from '$lib/orders/sweep.svelte';
 import { buys, removeWaiting, waitingOrders } from '$lib/orders/waiting.svelte';
@@ -38,6 +38,7 @@ const size = (isBuy: boolean, t: HotkeyType, held?: number, px?: number, at?: nu
   if (sz > 0) return sz;
   if (s.basis === 'position' && s.unit === 'pct' && !(held ?? positionOf(coin())?.szi)) throw new Error(`no ${coin()} position to size ${s.value}% of`);
   assertFree(coin(), isBuy, s, px);
+  if (held !== undefined && s.unit === 'pct' && ticket.reduceOnly && !(isBuy ? held < 0 : held > 0)) throw new Error(reduceNeeds(isBuy));
   throw new Error(`${t} size resolves to 0 — set it in Settings › Execution`);
 };
 
@@ -82,6 +83,7 @@ function bare(what: string) {
   if (!isSpot(coin()) && !ticket.reduceOnly && ticket.tpsl && (ticket.tp || ticket.sl)) toast.error(`${what} sent without the ticket's TP/SL`, undefined, true);
 }
 async function chaseKey(isBuy: boolean, sz: number) {
+  precheck(coin(), [limitDraft(coin(), isBuy, bestPx(isBuy), sz, 'Alo', ticket.reduceOnly)]);
   const c = await chase(isBuy, sz, ticket.reduceOnly);
   if (c.oids.length) bare('Chase');
 }

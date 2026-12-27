@@ -48,7 +48,7 @@ let closingAll: Promise<unknown> | undefined;
 /** An entry never goes out longer than this after its press. */
 const ENTRY_MS = 3000;
 const isEntry = (a: ActionDef) => a.gate === 'X' && a.id !== 'closeLimit';
-// These read positions, open orders or the last placement, so they start once everything pressed before them on the coin has settled; so does a key sized at a % of the position.
+// These read positions, open orders or the last placement, so they start once everything pressed before them on the coin has settled; so does a key sized at a % of the position, as every % is with Reduce Only on.
 // Cancels wait only for the acks ahead of them: x and Alt+B/S add what was acked but is not listed yet, and z cancels by cloid.
 const CANCELS = new Set<ActionId>(['cancelMarket', 'cancelBuys', 'cancelSells', 'cancelLast']);
 // Keys that only leave an order resting.
@@ -56,7 +56,7 @@ const RESTS = new Set<ActionId>(['bidAlo', 'askAlo', 'chaseBuy', 'chaseSell', 's
 const SIZED_BARRIERS = new Set<ActionId>(['close', 'closeLimit', 'chaseBuy', 'chaseSell']);
 const ofPosition = (a: ActionDef) => {
   const t = SIZED[a.id];
-  return !!t && settings.hotkeySizes[t].unit === 'pct' && settings.hotkeySizes[t].basis === 'position';
+  return !!t && settings.hotkeySizes[t].unit === 'pct' && (settings.hotkeySizes[t].basis === 'position' || (ticket.reduceOnly && !isSpot(market.coin)));
 };
 // A close and a key sized at a % of the position size from the position read when it succeeds, not the feed.
 const fromRead = (a: ActionDef) =>

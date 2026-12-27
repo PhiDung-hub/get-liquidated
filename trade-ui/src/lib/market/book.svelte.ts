@@ -134,5 +134,5 @@ export function applyBbo(d: any) {
   scheduleMerge();
 }
 
-export const watchBbo = (coin: string, f: (b: { bid: number; ask: number; bidSz: number; askSz: number; time: number }) => void) =>
-  socket.subscribe({ type: 'bbo', coin }, (d) => f(parseBbo(d)));
+export const watchBbo = (coin: string, f: (b: { bid: number; ask: number; bidSz: number; askSz: number; time: number }) => void, onAck?: () => void) =>
+  socket.subscribe({ type: 'bbo', coin }, (d) => f(parseBbo(d)), onAck);

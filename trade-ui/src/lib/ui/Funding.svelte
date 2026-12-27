@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { FUNDING_DAY_MS, FUNDING_LIMIT, funding, fundingPx, type Funding } from '$lib/account/funding.svelte';
+  import { FUNDING_DAY_MS, funding, fundingPx, loadFundings, type Funding } from '$lib/account/funding.svelte';
   import { cards, Folds, inFilter, Sorter, szDecimals as dec } from './tables.svelte';
   const folds = new Folds<string>();
   const sorter = new Sorter<Funding>([
@@ -13,6 +13,7 @@
 
 <script lang="ts">
   import { fmtCompact, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fmtWhen, fundingAmount } from '$lib/util/format';
+  import { viewAddress } from '$lib/session/session.svelte';
   import CardSort from './CardSort.svelte';
   import SortHead from './SortHead.svelte';
   import Coin from './Coin.svelte';
@@ -26,16 +27,28 @@
     return () => clearInterval(timer);
   });
   const start = $derived(days ? now - days * FUNDING_DAY_MS : 0);
-  const partial = $derived(funding.list.length === FUNDING_LIMIT && funding.list[FUNDING_LIMIT - 1].time > start);
-  const shown = $derived(funding.list.filter(f => f.time >= start && inFilter('funding', f.coin, f.szi > 0)));
+  // All reads 30 days.
+  $effect(() => {
+    const [user, since] = [viewAddress(), start || Date.now() - 30 * FUNDING_DAY_MS];
+    if (user) void loadFundings(user, since);
+  });
+  const partial = $derived(funding.from > 0 && funding.from >= start);
+  // The hour the loaded payments begin in can miss some coins.
+  const hourOf = (time: number) => Math.floor(time / 3_600_000);
+  const loaded = $derived(partial ? funding.list.filter((f) => hourOf(f.time) > hourOf(funding.from)) : funding.list);
+  const shown = $derived(loaded.filter(f => f.time >= start && inFilter('funding', f.coin, f.szi > 0)));
   const rows = $derived(sorter.sort(shown));
   const total = $derived(shown.reduce((s, f) => s + f.usdc, 0));
   const keyOf = (f: Funding) => `${f.time}:${f.coin}`;
   folds.offer(() => rows.map(keyOf));
 
-  const CARD_STEP = 50;
-  let cardsShown = $state(CARD_STEP);
+  const step = $derived(cards.current ? 50 : 200);
+  let steps = $state(1);
 </script>
+
+{#snippet more()}
+  {#if rows.length > steps * step}<button class="more" data-testid="funding-more" onclick={() => steps++}>Show more</button>{/if}
+{/snippet}
 
 <div class="bar">
   <div class="ranges" role="group" aria-label="Funding period">
@@ -43,7 +56,7 @@
       <button aria-pressed={days === d} onclick={() => days = d}>{d === 1 ? '24h' : d ? d + 'd' : 'All'}</button>
     {/each}
   </div>
-  <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? `Partial total. Loaded history covers up to the latest ${FUNDING_LIMIT} payments.` : undefined}>{partial ? `Since ${fmtWhen(funding.list[FUNDING_LIMIT - 1].time)}` : 'Total shown'}: {fmtUsd(total)}</span>
+  <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? 'Older payments, if any, are not loaded.' : undefined}>{partial && loaded.length ? `Since ${fmtWhen(loaded.at(-1)!.time)}` : 'Total shown'}: {fmtUsd(total)}</span>
 </div>
 
 {#if !rows.length}
@@ -52,7 +65,7 @@
   {#if cards.current}
     <CardSort {sorter} name="funding" keys={['coin', 'size', 'rate', 'payment', 'time']} />
     <div class="cards trading-rows funding">
-      {#each rows.slice(0, cardsShown) as f (keyOf(f))}
+      {#each rows.slice(0, steps * step) as f (keyOf(f))}
         {@const k = keyOf(f)}
         {@const open = folds.has(k)}
         {@const size = Math.abs(f.szi) >= 1000 ? fmtCompact(f.szi) : fmtSz(f.szi, dec(f.coin))}
@@ -75,13 +88,13 @@
           </div>
         </div>
       {/each}
-      {#if rows.length > cardsShown}<button class="more" data-testid="funding-more" onclick={() => (cardsShown += CARD_STEP)}>Show more</button>{/if}
+      {@render more()}
     </div>
   {:else}
     <table>
       <thead><tr><SortHead {sorter} /></tr></thead>
       <tbody>
-        {#each rows as f (keyOf(f))}
+        {#each rows.slice(0, steps * step) as f (keyOf(f))}
           <tr data-testid="funding-row">
             <td class="num dim">{fmtTime(f.time)}</td>
             <td><Coin coin={f.coin} /></td>
@@ -92,6 +105,7 @@
         {/each}
       </tbody>
     </table>
+    {@render more()}
   {/if}
 {/if}
 

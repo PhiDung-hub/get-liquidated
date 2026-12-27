@@ -122,6 +122,7 @@
     untrack(() => {
       if (c === prevCoin) return;
       prevCoin = c;
+      own = { coin: '', bid: 0, ask: 0, time: 0 };
       clearTyped();
     });
     // untrack: subscribe reads the socket's reactive state, which must not re-run this effect.

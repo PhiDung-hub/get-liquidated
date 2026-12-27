@@ -17,7 +17,7 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { dailyFunding, FUNDING_DAY_MS } from '$lib/account/funding.svelte';
+  import { dailyFunding, FUNDING_DAY_MS, loadFundings } from '$lib/account/funding.svelte';
   import { isTrailing, openOrders } from '$lib/account/orders.svelte';
   import { session, viewAddress } from '$lib/session/session.svelte';
   import { listed, notListed, maintenance, meta } from '$lib/market/meta.svelte';
@@ -44,6 +44,10 @@
     };
     update();
     return () => clearTimeout(timer);
+  });
+  $effect(() => {
+    const user = viewAddress();
+    if (user && dayStart !== null) void loadFundings(user, dayStart);
   });
   const todayFunding = $derived(dayStart !== null && socket.state === 'open' ? dailyFunding(dayStart) : null);
   function hourlyFunding(p: Position): number | null {

@@ -70,26 +70,17 @@ const excess = (c: Chase) => lots(c, c.live - filledSizeOf({ coin: c.coin, oid: 
 const marketsOnStop = (c: Chase, reason: string) =>
   c.onStop === 'market' && (reason === 'cap' || reason === 'timeout' || (reason === belowMin(c.coin) && c.reduceOnly));
 
-async function readBook(coin: string): Promise<Book | null> {
-  const r = await orderInfo<any>({ type: 'l2Book', coin }).catch(() => null);
-  const px = (side: number) => Number(r?.levels?.[side]?.[0]?.px ?? 0);
-  return r?.levels ? { bid: px(0), ask: px(1), time: Number(r.time) || Date.now() } : null;
-}
-
-/** HL sends no bbo on subscribe, only the next change, so the book is read beside it. */
 const firstBbo = (coin: string) => {
   const cached = coin === market.coin && bbo.bid > 0 && bbo.ask > 0 && Date.now() - bbo.seen < 3000;
   if (cached) return Promise.resolve({ bid: bbo.bid, ask: bbo.ask, time: bbo.time });
   return new Promise<Book>((resolve, reject) => {
     const timer = setTimeout(() => (off(), reject(new Error(`no ${nameOf(coin)} book within 3s`))), 3000);
-    const take = (b: Book | null) => {
-      if (!(b && b.bid > 0 && b.ask > 0)) return;
+    const off = watchBbo(coin, (b) => {
+      if (!(b.bid > 0 && b.ask > 0)) return;
       clearTimeout(timer);
       off();
       resolve(b);
-    };
-    const off = watchBbo(coin, take);
-    void readBook(coin).then(take);
+    }, 0);
   });
 };
 
@@ -187,7 +178,7 @@ async function firstPlacement(c: Chase, rt: Runtime): Promise<string> {
 
 function watch(c: Chase, rt: Runtime) {
   rt.offs.push(() => clearTimeout(rt.timer));
-  rt.offs.push(watchBbo(c.coin, (x) => quoted(c, rt, x), () => void requote(c, rt)));
+  rt.offs.push(watchBbo(c.coin, (x) => quoted(c, rt, x)));
   if (c.deadline) {
     const t = setTimeout(() => expire(c), c.deadline - Date.now());
     rt.offs.push(() => clearTimeout(t));
@@ -197,22 +188,10 @@ function watch(c: Chase, rt: Runtime) {
   rt.offs.push(() => document.removeEventListener('visibilitychange', onHidden));
   onHidden();
   // The book moved on while the first order was being acknowledged, and only a further change is pushed.
-  if (rt.net === socket.reconnects && c.coin === market.coin && bbo.bid > 0 && bbo.ask > 0) quoted(c, rt, { bid: bbo.bid, ask: bbo.ask, time: bbo.time });
-  else void requote(c, rt);
+  if (rt.net === socket.reconnects && c.coin === market.coin && bbo.bid > 0 && bbo.ask > 0 && bbo.time > rt.last.time) quoted(c, rt, { bid: bbo.bid, ask: bbo.ask, time: bbo.time });
 }
 
 const quoted = (c: Chase, rt: Runtime, x: Book) => ((rt.last = x), (rt.seen = socket.reconnects), onBbo(c, rt));
-
-/** After a reconnect the book is read, unless a quote comes first. */
-async function requote(c: Chase, rt: Runtime) {
-  const net = socket.reconnects;
-  while (c.state === 'chasing' && rt.seen !== net && socket.reconnects === net) {
-    const b = await readBook(c.coin);
-    if (rt.seen === net || socket.reconnects !== net) return;
-    if (b) return quoted(c, rt, b);
-    await new Promise((done) => setTimeout(done, 2000));
-  }
-}
 
 /** Timers stop while the computer sleeps, and a market leg must not go out hours late at whatever the price is by then. */
 function expire(c: Chase) {
@@ -310,7 +289,13 @@ function filled(c: Chase, o: OrderState) {
 
 /** After a definite rejection the modify placed nothing new, but its cancel half may have run. Ask, never resend blind. */
 async function resync(c: Chase, rt: Runtime, why: string) {
-  const o = await chasedOrder(c);
+  let o: OrderState | null;
+  rt.reading = true;
+  try {
+    for (const end = performance.now() + 10_000; !(o = await chasedOrder(c)) && c.state === 'chasing' && performance.now() < end; ) await new Promise((r) => setTimeout(r, 1000));
+  } finally {
+    rt.reading = false;
+  }
   if (!o) return void stopChase(c.id, `lost track of order: ${why}`);
   if (o.status === 'filled') return filled(c, o);
   if (o.status === 'open') return (rt.left = o), adopt(c, o);
@@ -343,8 +328,17 @@ async function unsure(c: Chase, rt: Runtime, until: number | null) {
   void stopChase(c.id, MODIFY_UNKNOWN);
 }
 
+/** On spot the balance still shows a cancelled order's hold until the next push. Waits 3 s at most; '' once it is back, else what is short. */
+async function holdFreed(c: Chase, px: number, sz: number, done: () => boolean) {
+  const held = () => spotGrowth({ coin: c.coin, side: c.isBuy ? 'B' : 'A', limitPx: 0, sz: 0 }, px, sz);
+  for (const end = Date.now() + 3000; !done() && Date.now() < end && held(); ) await Promise.race([nextFeed(), new Promise((r) => setTimeout(r, 100))]);
+  return held();
+}
+
 async function replace(c: Chase, rt: Runtime, why: string, unfilled: number, n = 1): Promise<void> {
   if (!(rt.last.bid > 0 && rt.last.ask > 0)) return void stopChase(c.id, `no book to re-place after: ${why}`);
+  await holdFreed(c, best(c, rt.last), Math.min(remaining(c), unfilled), () => c.state !== 'chasing');
+  if (c.state !== 'chasing') return;
   const px = best(c, rt.last);
   if (beyondCap(c, px)) return capped(c, rt);
   // Our fill feed can lag the exchange's own record; size from whichever says less is left.
@@ -436,17 +430,15 @@ async function marketRest(c: Chase) {
   if (!(sz > 0)) return;
   const ref = await (early ?? price()).catch((e) => { throw new Error(`order cancelled, rest not sent: ${(e as Error).message}`); });
   const d = marketDraft(c.coin, c.isBuy, sz, ref, { slippage: settings.market.slippage, reduceOnly: c.reduceOnly });
-  // On spot the balance still shows the cancelled order's hold until the next push.
-  const held = () => spotGrowth({ coin: c.coin, side: c.isBuy ? 'B' : 'A', limitPx: 0, sz: 0 }, d.px, sz);
   // A buy of the whole balance never fits at the market price, so its wait ends once the hold is back and its own order no longer counted, and it buys what that covers.
   const back = () => c.isBuy && !unshown(c.cloid) && freeOf(quote) - before > (c.px * o.sz) / 2;
-  for (const end = Date.now() + 3000; !c.abort && Date.now() < end && held() && !back(); ) await Promise.race([nextFeed(), new Promise((r) => setTimeout(r, 100))]);
+  const short = await holdFreed(c, d.px, sz, () => !!c.abort || back());
   if (c.abort) return;
   // Late, as after a sleep, or beside a newer order, the rest is no longer what was asked for.
   const why = Date.now() - since > 15_000 ? 'too much time passed' : newest() !== last ? `another ${nameOf(c.coin)} order was placed meanwhile` : '';
   if (why) return toast.error(`${named(c)}: order cancelled, rest not sent: ${why}. Check Positions`, sideOf(c.isBuy));
   // Under half, the hold is not back: the whole size is then refused, saying what is free.
-  const fit = c.isBuy && held() ? roundSz(Math.max(0, spotFree(quote)) / d.px, asset(c.coin).szDecimals) : sz;
+  const fit = c.isBuy && short ? roundSz(Math.max(0, spotFree(quote)) / d.px, asset(c.coin).szDecimals) : sz;
   const sent = place('market', c.coin, [{ ...d, sz: fit < sz / 2 ? sz : fit }]);
   // place() has already listed it.
   const own = newest();
@@ -463,7 +455,7 @@ function ending(c: Chase, work: () => Promise<void>): Promise<void> {
 }
 
 /** Cancels beside an unanswered reprice, which keeps the cloid, so this reaches whichever order is live. */
-const cancelEarly = (c: Chase, rt?: Runtime) => (rt?.op && !rt.reading && c.cloid && !c.cleared ? cancelOwn(c, true) : undefined);
+const cancelEarly = (c: Chase, rt?: Runtime) => (rt?.op && !(rt.reading && CANCELS.has(c.reason)) && c.cloid && !c.cleared ? cancelOwn(c, true) : undefined);
 
 /** Marks the chase stopping and tears it down at once; the promise settles after its cleanup. `abort` vetoes a market leg still to come, also on a chase already stopping. `now` cancels beside an unanswered reprice; off when the caller cancels the order itself. */
 export function stopChase(id: string, reason: string, abort = false, now = abort): Promise<void> {

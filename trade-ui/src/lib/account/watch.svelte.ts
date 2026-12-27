@@ -15,7 +15,7 @@ import { chases } from '$lib/orders/chase.svelte';
 import { applyClearinghouse, applySpot, inventory, mergeClearinghouse, spotCoins } from './inventory.svelte';
 import { applyOpenOrders, applyOrderUpdates, mergeOpenOrders, openOrders, resetOrders, splitOrders } from './orders.svelte';
 import { fills, liveFills, mergeFills, seedFills } from './fills.svelte';
-import { applyFundings, funding } from './funding.svelte';
+import { applyFundings, funding, resetFunding } from './funding.svelte';
 import { applyAssetData, assetData } from './assetData.svelte';
 import { loadFees } from './fees.svelte';
 import { onRespot, prove, proved, proveEnded } from './spotPending';
@@ -40,7 +40,7 @@ function resetAccount() {
     borrowRatio: 0, abstraction: '', rate: null, loaded: false, spotLoaded: false, twaps: []
   });
   resetOrders();
-  Object.assign(funding, { list: [], ready: false });
+  resetFunding();
   ledger.entries = ledger.entries.filter((e) => e.state === 'pending' || e.state === 'unknown');
   ledger.moves = [];
   chases.list = chases.list.filter((c) => c.state !== 'stopped');

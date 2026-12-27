@@ -4,7 +4,7 @@ import { settings } from '$lib/settings/settings.svelte';
 import { DEFS } from './studies';
 import { market } from './market.svelte';
 import { watchDexCtxs, dexOf, isSpot, loadCaps, meta, parseCtx, parseSpotCtx, spotName } from './meta.svelte';
-import { applyBbo, applyDepth, applyTop, book, bbo, bookAcked, clearBook, currentBins, setBin } from './book.svelte';
+import { applyBbo, applyDepth, applyTop, book, bbo, bookAcked, clearBook, currentBins, onQuote, setBin } from './book.svelte';
 import { pickBin } from './bins';
 import { applyTrades, parseTrade, trades } from './trades.svelte';
 import { addOi, addTrades, newFlow, type Flow, type Hist } from './flow';
@@ -115,7 +115,7 @@ export function startMarketFeeds(): () => void {
       Object.assign(bbo, { bid: 0, ask: 0, bidSz: 0, askSz: 0, time: 0, seen: 0 });
       trades.list = [];
       const offs = [
-        socket.subscribe({ type: 'bbo', coin }, safe('bbo', applyBbo)),
+        onQuote(coin, safe('bbo', applyBbo)),
         socket.subscribe({ type: 'trades', coin }, safe('trades', applyTrades)),
         socket.subscribe({ type: 'activeAssetCtx', coin }, safe('ctx', (d) => (market.ctx = isSpot(coin) ? parseSpotCtx(d.ctx) : parseCtx(d.ctx))))
       ];
@@ -140,7 +140,9 @@ export function startMarketFeeds(): () => void {
         socket.subscribe({ ...sub, fast: true }, safe('l2Book fast', applyTop), () => bookAcked(gen, 'top')),
         socket.subscribe(sub, safe('l2Book', applyDepth), () => bookAcked(gen, 'depth'))
       ];
-      return () => offs.forEach((off) => off());
+      // HL sends the rows past the fifth only every 7 to 20 s, but at once on a subscribe.
+      const timer = setInterval(() => document.hidden || socket.refresh(sub), 3000);
+      return () => (clearInterval(timer), offs.forEach((off) => off()));
     });
   });
 }

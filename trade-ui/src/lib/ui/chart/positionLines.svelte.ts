@@ -8,6 +8,7 @@ import { market } from '$lib/market/market.svelte';
 import { meta, quoteOf } from '$lib/market/meta.svelte';
 import { cancelOpenOrder, chaseOwning } from '$lib/orders/chase.svelte';
 import { addPositionExit, closePosition, exitsOf, moveOrder, moveRefusal, openSize, plainTrigger, positionExitForDrag } from '$lib/orders/execute';
+import { sweep } from '$lib/orders/sweep.svelte';
 import { closing } from '$lib/orders/ticket.svelte';
 import { editable, editOrder } from '$lib/ui/order/EditOrderModal.svelte';
 import { session, viewAddress } from '$lib/session/session.svelte';
@@ -80,9 +81,11 @@ export async function closeLine(coin: string) {
 /** An order's own Cancel, on its chart line or its Open orders row. */
 export function cancelLine(o: OpenOrder) {
   cancelling.add(o.oid);
+  sweep.late++;
   cancelOpenOrder(o)
     .catch((err) => (toast.error(err?.message || 'failed'), false))
-    .then((ok) => ok || cancelling.delete(o.oid));
+    .then((ok) => ok || cancelling.delete(o.oid))
+    .finally(() => sweep.late--);
 }
 
 /** What the position would have made at px, and how far px is from its entry. */

@@ -734,9 +734,10 @@ export async function closeAll(mode: 'market' | 'limit') {
 
 export async function setLeverage(coin: string, isCross: boolean, leverage: number) {
   try {
-    await sendAction(signer(), updateLeverageAction(asset(coin).index, isCross, leverage));
+    // One that lands late would undo a newer one.
+    await once(`leverage ${coin}`, async () => sendAction(signer(), updateLeverageAction(asset(coin).index, isCross, leverage)), silent);
   } catch (e) {
-    toast.error(silent(e) ? `leverage not confirmed: ${failure(e)}. Confirm again to be sure` : `leverage update failed: ${failure(e)}`);
+    toast.error(silent(e) ? `leverage not confirmed: ${failure(e)}. Wait 10 s, then confirm again` : `leverage update failed: ${failure(e)}`);
     throw e;
   }
 }
@@ -753,7 +754,7 @@ function soon<T>(sent: Promise<T>, late: (r: PromiseSettledResult<T>) => void): 
 
 const last = new Map<string, number>();
 /** One at a time per key, for an action that would run twice and that nothing on the account tells apart: after an unproven answer the next waits until this one can no longer run. */
-async function once<T>(what: string, send: () => Promise<T>): Promise<T> {
+async function once<T>(what: string, send: () => Promise<T>, doubt = unproven): Promise<T> {
   const key = `${session.master} ${what}`;
   if ((last.get(key) ?? 0) > Date.now()) throw new Error('the one before may still land, wait 10 s');
   last.set(key, Date.now() + LAST_ANSWER_MS);
@@ -762,7 +763,7 @@ async function once<T>(what: string, send: () => Promise<T>): Promise<T> {
     last.delete(key);
     return r;
   } catch (e) {
-    if (!unproven(e)) last.delete(key);
+    if (!doubt(e)) last.delete(key);
     throw e;
   }
 }

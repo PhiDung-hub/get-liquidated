@@ -86,8 +86,6 @@ export class Socket {
   private pongAt = 0;
   private wakeAt = 0;
   private pingsOut = 0;
-  /** Action posts this socket never answered. */
-  private unanswered = new Set<number>();
   private queued: (() => void)[] = [];
   private wanted = false;
   private everOpened = false;
@@ -211,8 +209,7 @@ export class Socket {
       return held > 0 ? new Promise((r) => setTimeout(r, held)).then(() => this.read(payload, timeoutMs)) : this.read(payload, timeoutMs, wait);
     }
     const full = this.pending.size >= MAX_IN_FLIGHT;
-    // Behind an unanswered action it stays on the socket, so a cancel never overtakes its own order.
-    const sent = !this.up || (this.doubtful && !this.unanswered.size) ? this.rest(type, payload, timeoutMs) : full || this.queued.length ? this.enqueue(payload, timeoutMs) : this.wsPost(type, payload, timeoutMs);
+    const sent = !this.up || this.doubtful ? this.rest(type, payload, timeoutMs) : full || this.queued.length ? this.enqueue(payload, timeoutMs) : this.wsPost(type, payload, timeoutMs);
     return sent.catch(this.limit);
   }
 
@@ -243,7 +240,6 @@ export class Socket {
         reject(new TransportError('timeout', noAnswer(timeoutMs)));
       }, timeoutMs);
       this.pending.set(id, { type, resolve, reject, timer });
-      if (type === 'action') this.unanswered.add(id);
       this.send({ method: 'post', id, request: { type, payload } });
     });
   }
@@ -302,7 +298,6 @@ export class Socket {
     this.state = 'open';
     this.openedAt = performance.now();
     this.wakeAt = this.pingsOut = 0;
-    this.unanswered.clear();
     if (this.everOpened) this.reconnects++;
     this.everOpened = true;
     // HL answers in turn, so the 27 KB frame of every market's prices goes behind the book and the account.
@@ -443,7 +438,6 @@ export class Socket {
     for (const i of ids) {
       const p = this.pending.get(i)!;
       this.pending.delete(i);
-      this.unanswered.delete(i);
       clearTimeout(p.timer);
       p.reject(busy ? new TransportError('limited', 'too many requests waiting at Hyperliquid') : new TransportError('server', raw.split('{')[0].replace(/[:\s]+$/, '') || 'Hyperliquid refused the request'));
     }
@@ -451,7 +445,6 @@ export class Socket {
   }
 
   private onPost(data: { id: number; response: { type: string; payload: any } }) {
-    this.unanswered.delete(data.id);
     const p = this.pending.get(data.id);
     if (!p) return;
     this.pending.delete(data.id);

@@ -335,10 +335,10 @@
 
   // A warm load shows its cached lists without reading them; a tab that can trade reads them, as an order is signed only from a list read this session.
   $effect(() => {
-    if (accountFirst && session.agent && session.holdsSigner && socket.state === 'open' && relist()) untrack(listPerps);
+    if (accountFirst && session.agent && session.holdsSigner && relist()) untrack(listPerps);
   });
   $effect(() => {
-    if (accountFirst && session.agent && session.holdsSigner && socket.state === 'open' && spotStale()) untrack(() => listSpot(true));
+    if (accountFirst && session.agent && session.holdsSigner && spotStale()) untrack(() => listSpot(true));
   });
   $effect(() => {
     if (ui.overlay !== 'picker' && ui.overlay !== 'compare') return;

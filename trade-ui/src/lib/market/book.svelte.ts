@@ -1,3 +1,6 @@
+import { untrack } from 'svelte';
+import { orderInfo } from '$lib/transport/info';
+import { age } from '$lib/transport/clock';
 import { socket } from '$lib/transport/ws.svelte';
 import { arr, num } from '$lib/util/parse';
 import { market } from './market.svelte';
@@ -134,5 +137,32 @@ export function applyBbo(d: any) {
   scheduleMerge();
 }
 
-export const watchBbo = (coin: string, f: (b: { bid: number; ask: number; bidSz: number; askSz: number; time: number }) => void, onAck?: () => void) =>
-  socket.subscribe({ type: 'bbo', coin }, (d) => f(parseBbo(d)), onAck);
+/** The best bid and ask of one book read, as a bbo frame, or null. */
+const readTop = (coin: string): Promise<any> =>
+  orderInfo<any>({ type: 'l2Book', coin }).then((r) => (r?.levels ? { coin, time: r.time ?? Date.now(), bbo: [r.levels[0]?.[0], r.levels[1]?.[0]] } : null), () => null);
+
+/** HL sends no bbo on subscribe, only the next change, which on a quiet market takes seconds or minutes. So at first, after each connection and back in view the book is read, unless a quote comes within `wait` ms. Each watcher reads for itself: a shared read can be older than what its watcher has seen. */
+export function onQuote(coin: string, f: (frame: any) => void, wait = 250) {
+  let run = 0, asked = -1;
+  const line = () => (socket.state === 'open' ? socket.reconnects : -1);
+  async function seed() {
+    const mine = ++run;
+    asked = line();
+    for (let ms = wait; ; ms = Math.min(Math.max(2000, ms * 2), 10_000)) {
+      if (ms) await new Promise((done) => setTimeout(done, ms));
+      const frame = mine === run ? await readTop(coin) : null;
+      if (mine !== run) return;
+      if (frame) return f(frame);
+    }
+  }
+  const onShow = () => void (document.hidden || seed());
+  // One sent before a sleep can still be waiting to be read after it.
+  const heard = (d: any) => (age(Number(d.time)) < 60_000 && run++, f(d));
+  const off = socket.subscribe({ type: 'bbo', coin }, heard, () => void (asked === line() || seed()));
+  document.addEventListener('visibilitychange', onShow);
+  untrack(() => void seed());
+  return () => (run++, document.removeEventListener('visibilitychange', onShow), off());
+}
+
+export const watchBbo = (coin: string, f: (b: { bid: number; ask: number; bidSz: number; askSz: number; time: number }) => void, wait?: number) =>
+  onQuote(coin, (d) => f(parseBbo(d)), wait);

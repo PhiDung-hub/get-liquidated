@@ -1,10 +1,10 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { info } from '$lib/transport/info';
 import { lastHeard, serverNow } from '$lib/transport/clock';
 import { net } from '$lib/transport/network';
-import { arr, num } from '$lib/util/parse';
+import { num } from '$lib/util/parse';
 import { load, note } from '$lib/util/storage';
 import { bookedPnl, fill, fills, type Fill } from './fills.svelte';
+import { FUNDINGS, page, pages } from './pages';
 
 export const DAY_MS = 86_400_000;
 export const dayOf = (t: number) => Math.floor(t / DAY_MS);
@@ -20,11 +20,7 @@ function trade(day: Day, f: Fill) {
 const KEY = 'trade-ui:days', KEPT_DAYS = 92, KEPT_ACCOUNTS = 5;
 /** A day is final, and saved, once it ended this long before it was read, by Hyperliquid's own time. */
 const SETTLED = 300_000;
-// Of the 1,200 request weight a minute Hyperliquid allows this address, these reads take 400 at once, then 480 a minute.
-const PER_WEIGHT = 125, BURST = 400 * PER_WEIGHT;
-let paid = -Infinity;
-const pay = (weight: number) => void (paid = Math.max(paid, performance.now() - BURST) + weight * PER_WEIGHT);
-const FUNDINGS = 500, SLICES = 2000;
+const SLICES = 2000;
 
 // Not in the class: made there, it would stop following the fills once the first Portfolio view closes.
 const traded = $derived.by(() => {
@@ -104,7 +100,7 @@ export class Days {
 
   private async reach(run: number) {
     const heard = lastHeard(), today = dayOf(serverNow()), found: Fill[] = [];
-    const whole = await this.page('userTwapSliceFillsByTime', SLICES, 0, serverNow() + DAY_MS, run, (r) => found.push(fill(r.fill, this.user)));
+    const whole = await page(this.user, 'userTwapSliceFillsByTime', SLICES, 0, serverNow() + DAY_MS, () => run !== this.run, (r) => found.push(fill(r.fill, this.user)));
     if (run !== this.run) return;
     [this.slices, this.sliced] = whole ? [found, dayOf(heard - SETTLED)] : [[], 0];
     this.probed = today;
@@ -119,11 +115,11 @@ export class Days {
       if (day) trade(day, f);
     };
     await Promise.all([
-      this.pages('userFunding', FUNDINGS, from, to, run, (r) => `${r.time}:${r.delta.coin}`, (r) => {
+      pages(this.user, 'userFunding', FUNDINGS, from, to, () => run !== this.run, (r) => `${r.time}:${r.delta.coin}`, (r) => {
         const day = got.get(dayOf(num(r.time, 'time')));
         if (day) day.funding += num(r.delta.usdc, 'usdc');
       }),
-      days.at(-1)! < this.sliced ? this.slices.forEach(slice) : this.pages('userTwapSliceFillsByTime', SLICES, from, to, run, ({ fill: f }) => `${f.coin}:${f.tid}:${f.oid}`, (r) => slice(fill(r.fill, this.user)))
+      days.at(-1)! < this.sliced ? this.slices.forEach(slice) : pages(this.user, 'userTwapSliceFillsByTime', SLICES, from, to, () => run !== this.run, ({ fill: f }) => `${f.coin}:${f.tid}:${f.oid}`, (r) => slice(fill(r.fill, this.user)))
     ]);
     if (run !== this.run) return;
     for (const [d, day] of got) {
@@ -133,36 +129,6 @@ export class Days {
     if (got.has(now)) this.running = now;
     const kept = [...this.final].filter((d) => d > now - KEPT_DAYS);
     note(KEY, this.key(), Object.fromEntries(kept.map((d) => [d, Object.values(this.rest.get(d)!)])), KEPT_ACCOUNTS);
-  }
-
-  /** One answer of a read; whether it held every row. */
-  private async page(type: string, size: number, startTime: number, endTime: number, run: number, each: (r: any) => void) {
-    const wait = paid - performance.now();
-    if (wait > 0) await new Promise((done) => setTimeout(done, wait));
-    if (run !== this.run) return true;
-    pay(20);
-    const rows = arr<any>(await info({ type, user: this.user, startTime, endTime }, 10_000), type);
-    pay(rows.length / 20);
-    rows.forEach(each);
-    return rows.length < size;
-  }
-
-  /** Every row of a read that answers `size` rows at a time, the oldest first. */
-  private async pages(type: string, size: number, startTime: number, endTime: number, run: number, id: (r: any) => string, each: (r: any) => void) {
-    const seen = new Set<string>();
-    for (;;) {
-      let last = startTime;
-      const whole = await this.page(type, size, startTime, endTime, run, (r) => {
-        last = Math.max(last, Number(r.fill?.time ?? r.time));
-        if (seen.has(id(r))) return;
-        seen.add(id(r));
-        each(r);
-      });
-      if (whole) return;
-      if (last === startTime) throw new Error(`${type}: more rows at one time than an answer holds`);
-      // The last time again, as a page can end inside a run of rows at one time.
-      startTime = last;
-    }
   }
 }
 

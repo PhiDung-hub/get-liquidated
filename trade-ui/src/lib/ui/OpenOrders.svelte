@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { isTrailing, openOrders, type OpenOrder } from '$lib/account/orders.svelte';
   import { orderMargin, type OrderMargin } from '$lib/account/orderMargin.svelte';
-  import { chases, stopChase } from '$lib/orders/chase.svelte';
+  import { chases, stopChase, type Chase } from '$lib/orders/chase.svelte';
   import { closeAt, removeWaiting, waitingRows, type Waiting } from '$lib/orders/waiting.svelte';
   import { ivLabel } from '$lib/market/candles';
   import { session, viewAddress } from '$lib/session/session.svelte';
@@ -40,6 +40,9 @@
 </script>
 
 <script lang="ts">
+  /** A stop's cancel can fail, or come too late, and leave the order. */
+  const chaseState = (c: Chase) =>
+    c.state === 'stopped' && c.reason === 'cancelled' && !c.cleared && openOrders.list.some((o) => o.cloid === c.cloid) ? 'stopped: order still open' : `${c.state}${c.reason ? `: ${c.reason}` : ''}`;
   const px = (coin: string, p: number) => fmtPx(p, dec(coin), isSpot(coin));
   const canTrade = $derived(!!session.agent && session.holdsSigner);
   const priceOf = (o: OpenOrder) => (atMarket(o) ? 'Market' : px(o.coin, o.limitPx));
@@ -122,7 +125,7 @@
           <div class="field"><span class="label">Cap</span><span class="value num">{px(c.coin, c.cap)}</span></div>
           <div class="field"><span class="label">Filled</span><span class="value num">{fmtSz(c.filled, dec(c.coin))} / {fmtSz(c.sz, dec(c.coin))}</span></div>
         </div>
-        <div class:warn={c.state === 'chasing'}>{c.state}{c.reason ? `: ${c.reason}` : ''}</div>
+        <div class:warn={c.state === 'chasing'}>{chaseState(c)}</div>
         {#if canTrade && c.state !== 'stopped' && !c.abort}<div class="actions"><button class="cancel" title="Stops the chase and cancels its order" onclick={act(() => stopChase(c.id, 'cancelled', true))}>Stop</button></div>{/if}
       </div>
     {/each}
@@ -138,7 +141,7 @@
           <td class="num">{px(c.coin, c.px)}</td>
           <td class="num">{px(c.coin, c.cap)}</td>
           <td class="num">{fmtSz(c.filled, dec(c.coin))} / {fmtSz(c.sz, dec(c.coin))}</td>
-          <td class:warn={c.state === 'chasing'}>{c.state}{c.reason ? `: ${c.reason}` : ''}</td>
+          <td class:warn={c.state === 'chasing'}>{chaseState(c)}</td>
           <td>{#if canTrade && c.state !== 'stopped' && !c.abort}<button title="Stops the chase and cancels its order" onclick={act(() => stopChase(c.id, 'cancelled', true))}>Stop</button>{/if}</td>
         </tr>
       {/each}

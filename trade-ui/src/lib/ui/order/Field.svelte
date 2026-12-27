@@ -59,7 +59,7 @@
 </label>
 
 <style>
-  .field { display: flex; align-items: center; gap: 4px; height: var(--ctl); padding: 0 8px; color: var(--dim); }
+  .field { display: flex; flex-shrink: 0; align-items: center; gap: 4px; height: var(--ctl); padding: 0 8px; color: var(--dim); }
   .label { flex-shrink: 1000; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   .label.tight { position: relative; color: transparent; }
   .label.tight::after { content: attr(data-short); position: absolute; top: 50%; left: 0; transform: translateY(-50%); max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }

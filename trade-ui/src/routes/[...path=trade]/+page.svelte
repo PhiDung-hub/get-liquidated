@@ -60,7 +60,7 @@
   import Divider from '$lib/ui/Divider.svelte';
   import ZenStrip from '$lib/ui/ZenStrip.svelte';
   import { inZen, setZen } from '$lib/ui/zen';
-  import { isTouch, listJump, notePress, phone, pullSheet, tabStops, watchBack } from '$lib/ui/touch';
+  import { isTouch, isTyping, listJump, notePress, phone, pullSheet, tabStops, watchBack } from '$lib/ui/touch';
   import { accountList } from '$lib/ui/AccountSwitch.svelte';
   import { lineLabels } from '$lib/ui/chart/positionLines.svelte';
   import { startExtremes } from '$lib/ui/chart/extremes.svelte';
@@ -394,13 +394,13 @@
   $effect(() => {
     if (tab === 'market' && ui.marketTab === 'chart' && accountFirst) phoneChart = true;
   });
-  // Otherwise it is made ahead, hidden, at a moment no finger is down, so the first tap on Market finds it ready.
+  // Otherwise it is made ahead, hidden, at a moment nobody touches or types, so the first tap on Market finds it ready.
   $effect(() => {
     if (!phone.current || phoneChart || !accountFirst) return;
     const due = performance.now() + 1500;
     let timer: ReturnType<typeof setTimeout>;
     const down = () => clearTimeout(timer);
-    const up = () => (down(), (timer = setTimeout(() => (phoneChart = true), Math.max(500, due - performance.now()))));
+    const up = () => (down(), (timer = setTimeout(() => (isTyping(document.activeElement) || ui.overlay ? up() : (phoneChart = true)), Math.max(500, due - performance.now()))));
     up();
     const ends = ['touchend', 'touchcancel'] as const;
     addEventListener('touchstart', down, { passive: true });

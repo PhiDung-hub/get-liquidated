@@ -96,13 +96,14 @@ export const listJump = { at: -Infinity };
 export const swipeSteps = (go: (by: 1 | -1) => boolean, missed: (e: MouseEvent) => boolean) => (el: HTMLElement) => {
   // The ticket and the chart move under the finger too.
   const area = el.closest<HTMLElement>('[data-testid=phone]') ?? el;
-  let from: Touch | null = null, own = false, early = false;
+  // Safari on iPhones may move a Touch it handed out before, so only its numbers are kept.
+  let from: { x: number; y: number } | null = null, own = false, early = false;
   const start = (e: TouchEvent) => {
     const t = e.touches[0], on = e.target as Element;
-    from = !phone.current || e.touches.length !== 1 || t.clientX < 32 || t.clientX > innerWidth - 32 || on.closest('input, select, textarea, [role=slider], [role=menu], [role=listbox]') ? null : t;
+    from = !phone.current || e.touches.length !== 1 || t.clientX < 32 || t.clientX > innerWidth - 32 || on.closest('input, select, textarea, [role=slider], [role=menu], [role=listbox]') ? null : { x: t.clientX, y: t.clientY };
   };
   const end = (e: TouchEvent) => {
-    const t = e.changedTouches[0], x = from ? t.clientX - from.clientX : 0, y = from ? Math.abs(t.clientY - from.clientY) : 0;
+    const t = e.changedTouches[0], x = from ? t.clientX - from.x : 0, y = from ? Math.abs(t.clientY - from.y) : 0;
     from = null;
     if (Math.abs(x) <= 60 || Math.abs(x) <= 2 * y) return;
     own = true;

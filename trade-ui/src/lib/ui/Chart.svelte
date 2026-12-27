@@ -882,7 +882,7 @@
       readRanges();
     };
     // A clearly vertical swipe on the plot scrolls the page; any other drag pans the chart. lightweight-charts picks at 5 px too, and reads the option for its price axis as well, so a drag there is left alone.
-    let swipe: Touch | null = null, passing = false;
+    let swipe: { x: number; y: number } | null = null, passing = false;
     const passSwipes = (on: boolean) => (passing = on, c.applyOptions({ handleScroll: { vertTouchDrag: !on } }));
     el.addEventListener('touchstart', (e) => {
       if (passing) passSwipes(false);
@@ -890,11 +890,11 @@
       const pane = c.panes().find((p) => p.getHTMLElement()?.contains(on))?.paneIndex() ?? 0;
       const own = fullscreen || !!drawings.tool || !c.priceScale('right', pane).options().autoScale;
       const axis = t.clientX < r.left + leftWidth(c) || t.clientX >= r.right - c.priceScale('right').width();
-      swipe = !narrow.current || own || axis || e.touches.length !== 1 || on.closest('.tag, button, .legends') ? null : t;
+      swipe = !narrow.current || own || axis || e.touches.length !== 1 || on.closest('.tag, button, .legends') ? null : { x: t.clientX, y: t.clientY };
     }, { capture: true, passive: true });
     el.addEventListener('touchmove', (e) => {
       if (!swipe) return;
-      const x = Math.abs(e.touches[0].clientX - swipe.clientX), y = Math.abs(e.touches[0].clientY - swipe.clientY);
+      const x = Math.abs(e.touches[0].clientX - swipe.x), y = Math.abs(e.touches[0].clientY - swipe.y);
       if (e.touches.length === 1 && x + y < 5) return;
       swipe = null;
       if (e.touches.length === 1 && y > 1.2 * x) passSwipes(true);

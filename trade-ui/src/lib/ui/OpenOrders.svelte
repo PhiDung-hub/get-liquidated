@@ -287,8 +287,12 @@
   .order-fields { font-size: min(var(--fs), 4.6cqi); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; gap: 4px 8px; }
   .order-fields .field:nth-child(3n+2) { align-items: center; text-align: center; }
   .order-fields .field:nth-child(3n) { align-items: flex-end; text-align: right; }
-  .card.open .actions { align-self: end; }
-  @container (min-width: 600px) { .card .order-fields { grid-column: 1; } }
+  .order-fields .field:last-child:nth-child(3n+2) { grid-column: span 2; align-items: flex-end; text-align: right; }
+  @container (min-width: 600px) {
+    .order-fields { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+    .order-fields .field:not(:first-child, :last-child) { align-items: center; text-align: center; }
+    .order-fields .field:last-child:not(:first-child) { grid-column: auto; align-items: flex-end; text-align: right; }
+  }
   .card .actions { grid-column: 2; display: flex; justify-content: flex-end; gap: 0 16px; }
   .card .actions button { min-height: 36px; min-width: 44px; padding: 0; text-align: right; background: none; color: var(--accent); font-size: max(8px, calc(var(--fs) * 0.917)); font-weight: 500; white-space: nowrap; }
   .card .actions button:hover { text-decoration: underline; }

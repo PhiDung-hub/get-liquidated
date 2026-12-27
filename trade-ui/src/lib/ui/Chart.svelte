@@ -360,12 +360,16 @@
     sorted = numbered.map(({ r }) => r.key);
     return numbered;
   };
-  // When the rows shown last changed places, which a fill or a move does to a sorted list at any time: a press then on its way was aimed at another row.
+  // When the rows shown last changed places, by a fill or a move in a sorted list, or with the whole list as the price scale moves: a press then on its way was aimed at another row.
   let slid = -SETTLE;
   let places = '';
+  let drawnAt = { x: 0, y: 0 };
   $effect(() => {
     const now = openGroup ? sortRows(openGroup.rows).map(({ r }) => r.key).join() : '';
-    if (now !== places) slid = performance.now();
+    const { vx: x, vy: y } = (!narrow.current && openGroup) || { vx: 0, vy: 0 };
+    const moved = Math.hypot(x - drawnAt.x, y - drawnAt.y) > 4;
+    if (now !== places || moved) slid = performance.now();
+    if (moved) drawnAt = { x, y };
     places = now;
   });
   // A row that moves when another leaves or joins the open list slides there from its last place. Svelte drops a leaving row before any effect runs,

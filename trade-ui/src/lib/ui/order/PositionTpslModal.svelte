@@ -237,38 +237,31 @@
 
 <div class="scrim" role="presentation" onmousedown={hold} onclick={(e) => pressedOn(e, opened) && close()}></div>
 <div class="modal" role="dialog" tabindex="-1" onmousedown={hold} data-sheet aria-modal="true" aria-label="Position TP/SL" data-testid="position-tpsl-modal">
-  <header><h3>Take Profit / Stop Loss</h3><span class="how" data-help data-testid="position-tpsl-how" title={`Exits are reduce-only trigger market orders. With Size blank a new exit covers the whole position and follows it as it changes; a size places it for that much only, or resizes exits that have their own size. Changing one price with a size leaves the other exit as it is. Existing exits keep their order type. A blank price leaves an exit unchanged; remove exits in Open orders.\n\nPositive values mean profit for TP and loss for SL; negative values reverse that direction. ROE uses entry margin at ${leverage}× leverage. PnL targets are before fees; the preview subtracts closing fees. Funding and slippage are excluded.`}>How it works</span><button class="x" aria-label="Close TP/SL" disabled={busy} onclick={close}>✕</button></header>
-  <div class="position"><Coin {coin} /><span class:buy={long} class:sell={!long}>{long ? 'Long' : 'Short'} {fmtSz(quantity)}</span></div>
+  <header><h3>TP / SL · <Coin {coin} /> <span class="held" class:buy={long} class:sell={!long}>{long ? 'long' : 'short'} {fmtSz(quantity)}</span></h3><span class="how" data-help data-testid="position-tpsl-how" title={`Exits are reduce-only trigger market orders. With Size blank a new exit covers the whole position and follows it as it changes; a size places it for that much only, or resizes exits that have their own size. Changing one price with a size leaves the other exit as it is. Existing exits keep their order type. A blank price leaves an exit unchanged; remove exits in Open orders.\n\nPositive values mean profit for TP and loss for SL; negative values reverse that direction. ROE uses entry margin at ${leverage}× leverage. PnL targets are before fees; the preview subtracts closing fees. Funding and slippage are excluded.`}>Help</span><button class="x" aria-label="Close TP/SL" disabled={busy} onclick={close}>✕</button></header>
   {#if plain}<p class="warn" data-testid="position-tpsl-plain">{plain}</p>{/if}
   <div class="prices">
-    <span class="dim">Entry price</span><span>{entry ? fmtPx(entry, d) : '—'}</span>
-    <span class="dim">Mark price</span><span data-testid="position-tpsl-mark" data-price={Number.isFinite(mark) && mark > 0 ? mark : undefined}>{Number.isFinite(mark) && mark > 0 ? fmtPx(mark, d) : '—'}</span>
+    <span><span class="dim">Entry</span> {entry ? fmtPx(entry, d) : '—'}</span>
+    <span><span class="dim">Mark</span> <span data-testid="position-tpsl-mark" data-price={Number.isFinite(mark) && mark > 0 ? mark : undefined}>{Number.isFinite(mark) && mark > 0 ? fmtPx(mark, d) : '—'}</span></span>
   </div>
-  <Field label="Size" bind:value={() => amount, (v) => { if (busy) return; amount = v; forget(); }} cut={(v) => cutSz(v, d)} testid="position-tpsl-size" placeholder={partial.some(Boolean) ? 'Unchanged' : 'Whole position'}>
-    {#snippet suffix()}{symOf(coin)}{/snippet}
-  </Field>
-  {#each kinds as kind, i}{#if orders[i].length > 1}<p class="warn">{orders[i].length} {kind} orders: change them in Open orders.</p>{/if}{/each}
-  {#if covers('covers').length}<p class="warn" data-testid="position-tpsl-partial">{#if amount.trim()}{covers('stays at').join(', ')}.{:else}{covers('covers').join(', ')}. Type a size to change {covers('covers').length > 1 ? 'them' : 'it'}.{/if}</p>{/if}
   {#each kinds as kind, i}
     {@const est = estimate(kind)}
-    <section class="leg">
-      <div class="unit"><h4 class:buy={kind === 'TP'} class:sell={kind === 'SL'}>{kind === 'TP' ? 'Take Profit' : 'Stop Loss'}</h4>
-        <Menu ariaLabel={`${kind} input mode`} testid={`position-${kind.toLowerCase()}-unit`} value={units[kind]} options={inputModes} onpick={(value) => { if (!busy && value !== units[kind]) changeUnit(kind, value as Unit); }} />
-      </div>
-      <Field label={units[kind] === 'price' ? 'Trigger price' : units[kind] === 'percent' ? 'Return on margin' : kind === 'TP' ? 'Profit' : 'Loss'} short={units[kind] === 'price' ? 'Price' : units[kind] === 'percent' ? 'ROE' : undefined} bind:value={() => kind === 'TP' ? tp : sl, (v) => type(kind, v)} cut={typed(units[kind])} grouped={units[kind] !== 'percent'} near={units[kind] === 'price' ? mark : 0} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
-        {#snippet suffix()}{units[kind] === 'percent' ? '%' : quote}{/snippet}
+    {@const change = previewed.changes.find((c) => c.kind === kind)}
+    <section class="leg" class:tp={kind === 'TP'} class:sl={kind === 'SL'}>
+      <Field label={kind === 'TP' ? 'Take Profit' : 'Stop Loss'} short={kind} ariaLabel={`${kind} ${units[kind] === 'price' ? 'trigger price' : units[kind] === 'percent' ? 'return on margin' : kind === 'TP' ? 'profit' : 'loss'}`} bind:value={() => kind === 'TP' ? tp : sl, (v) => type(kind, v)} cut={typed(units[kind])} grouped={units[kind] !== 'percent'} near={units[kind] === 'price' ? mark : 0} testid={`position-${kind.toLowerCase()}`} placeholder={orders[i].length ? 'Unchanged' : 'Not set'}>
+        {#snippet suffix()}<Menu ariaLabel={`${kind} input mode`} testid={`position-${kind.toLowerCase()}-unit`} align="right" value={units[kind]} options={inputModes} onpick={(value) => { if (!busy && value !== units[kind]) changeUnit(kind, value as Unit); }} />{/snippet}
       </Field>
-      {#if est}<div class="estimate" data-testid={`position-${kind.toLowerCase()}-estimate`}>
-        {#if units[kind] !== 'price'}<span>Trigger price</span><span>{fmtPx(est.price, d)}</span>{/if}
-        <span>Net PnL</span><span class:buy={est.net >= 0} class:sell={est.net < 0}>{fmtNum(est.net, 2)} {quote}</span>
-        <span>Close fee</span><span>{fmtNum(est.fee, 4)} {quote}</span>
+      {#if est || change}<div class="estimate">
+        <span data-testid={`position-${kind.toLowerCase()}-change`}>{#if change}{change.order ? 'Modify' : 'New'}{change.sz ? ` ${long ? 'sell' : 'buy'} ${fmtSz(change.sz, d)}` : ''}{/if}{#if est && units[kind] !== 'price'}{' '}at {fmtPx(est.price, d)}{/if}</span>
+        {#if est}<span data-testid={`position-${kind.toLowerCase()}-estimate`} data-help title={`After the ${fmtNum(est.fee, 4)} ${quote} close fee.`}>Net PnL <span class:buy={est.net >= 0} class:sell={est.net < 0}>{fmtNum(est.net, 2)} {quote}</span></span>{/if}
       </div>{/if}
+      {#if orders[i].length > 1}<p class="warn">{orders[i].length} {kind} orders: change them in Open orders.</p>{/if}
       {#if kind === 'SL' && est && p?.liqPx && (long ? est.price <= p.liqPx : est.price >= p.liqPx)}<p class="warn" data-testid="position-sl-beyond">Beyond liquidation at {fmtPx(p.liqPx, d)}, which comes first.</p>{/if}
     </section>
   {/each}
-  {#if previewed.changes.length}<div class="changes">
-    {#each previewed.changes as change}<div title={change.order ? `Modify order ${change.order.oid}` : 'Add trigger market'}><span>{change.kind} · {change.order ? 'Modify' : 'Market'} {long ? 'sell' : 'buy'}{change.sz ? ` ${fmtSz(change.sz, d)}` : ''}</span><span>{fmtPx(change.px, d)}</span></div>{/each}
-  </div>{/if}
+  <Field label="Size" bind:value={() => amount, (v) => { if (busy) return; amount = v; forget(); }} cut={(v) => cutSz(v, d)} testid="position-tpsl-size" placeholder={partial.some(Boolean) ? 'Unchanged' : 'Whole position'}>
+    {#snippet suffix()}{symOf(coin)}{/snippet}
+  </Field>
+  {#if covers('covers').length}<p class="warn" data-testid="position-tpsl-partial">{#if amount.trim()}{covers('stays at').join(', ')}.{:else}{covers('covers').join(', ')}. Type a size to change {covers('covers').length > 1 ? 'them' : 'it'}.{/if}</p>{/if}
   {#if !authorized && viewAddress() === owner}<p class="dim">{unauthorized} Preview is available read-only.</p>{/if}
   {#if !attempted && previewed.error}<p class="err" data-testid="position-tpsl-error">{previewed.error}</p>{/if}
   {#if result}<p role="status" data-testid="position-tpsl-result">{result}</p>{/if}
@@ -281,20 +274,20 @@
 <style>
   .scrim { position: fixed; inset: 0; background: #0008; z-index: 20; }
   .modal { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 21; width: min(420px, calc(100vw - 32px)); padding: 20px; display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); max-height: 90dvh; overflow-y: auto; font-size: var(--fs); }
-  header, .position, .unit, .changes > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  h3, h4, p { margin: 0; }
+  header, .prices, .estimate { display: flex; justify-content: space-between; align-items: center; gap: 4px 12px; }
+  h3, p { margin: 0; }
   .warn { color: var(--warn); }
   h3 { margin-right: auto; font-size: max(8px, calc(var(--fs) * 1.286)); font-weight: 600; color: var(--bright); }
-  h4 { font-size: inherit; font-weight: 500; }
+  .held { white-space: nowrap; }
   .x { background: none; color: var(--dim); padding: 4px; }
-  .position { padding-bottom: 12px; border-bottom: 1px solid var(--line); font-weight: 500; }
-  .prices { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-variant-numeric: tabular-nums; }
-  .leg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .estimate { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: max(8px, calc(var(--fs) * 0.917)); color: var(--dim); font-variant-numeric: tabular-nums; }
-  .estimate > :nth-child(even) { text-align: right; }
+  .prices { font-variant-numeric: tabular-nums; }
+  .leg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .tp :global(.label), .tp :global(.label.tight)::after { color: var(--buy-text); }
+  .sl :global(.label), .sl :global(.label.tight)::after { color: var(--sell-text); }
+  .leg :global(.label.tight) { color: transparent; }
+  .estimate { flex-wrap: wrap; font-size: max(8px, calc(var(--fs) * 0.917)); color: var(--dim); font-variant-numeric: tabular-nums; }
   .dim, .how { color: var(--dim); }
   .how { font-size: max(8px, calc(var(--fs) * 0.917)); white-space: nowrap; }
-  .changes { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: max(8px, calc(var(--fs) * 0.917)); }
   .err { color: var(--sell); }
   .actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
   .actions button { padding: 11px 12px; border-radius: var(--radius); background: var(--surface); }

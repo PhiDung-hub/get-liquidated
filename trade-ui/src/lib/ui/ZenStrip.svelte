@@ -1,9 +1,9 @@
 <script lang="ts">
   import { market } from '$lib/market/market.svelte';
   import { isSpot, meta, quoteOf } from '$lib/market/meta.svelte';
-  import { liqDist, positionOf } from '$lib/account/inventory.svelte';
+  import { inventory, liqDist, positionOf } from '$lib/account/inventory.svelte';
   import { socket } from '$lib/transport/ws.svelte';
-  import { session } from '$lib/session/session.svelte';
+  import { session, viewAddress } from '$lib/session/session.svelte';
   import { armed, setArmed } from '$lib/hotkeys/armed.svelte';
   import { fmtIn, fmtNum, fmtPct, fmtPx, fmtSz, fmtUsd, pxDecimals } from '$lib/util/format';
   import { settings } from '$lib/settings/settings.svelte';
@@ -44,7 +44,7 @@
       <span class="num" data-testid="zen-upnl" class:buy={pos.uPnl >= 0} class:sell={pos.uPnl < 0}>{fmtUsd(pos.uPnl)}</span>
       {#if pos.liqPx}<span class="num warn" data-testid="zen-liq">liq {liqDist(pos)}</span>{/if}
     {:else if !spot}
-      <span class="dim" data-testid="zen-pos">flat</span>
+      <span class="dim" data-testid="zen-pos">{viewAddress() && !inventory.loaded ? '—' : 'flat'}</span>
     {/if}
     {#if session.readOnlyReason}<span class="warn" data-testid="zen-readonly">{session.readOnlyReason}</span>{/if}
     <div class="tools">

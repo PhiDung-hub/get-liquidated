@@ -126,6 +126,8 @@
     const u = viewAddress();
     untrack(() => {
       if (prevUser && u !== prevUser) clearTyped();
+      // A % typed with no wallet was worked out at 1x, not at this account's leverage.
+      else if (u && !prevUser) for (const k of ['tp', 'sl'] as const) if (legs[k].unit === '%' && legs[k].from === ticket[k]) ticket[k] = '';
       prevUser = u;
     });
   });
@@ -246,7 +248,8 @@
     return chasePx || ref;
   });
   const entryPx = $derived(((kind === 'limit' || later) && Number(ticket.px)) || tryOr(() => refPx(coin), 0));
-  const levX = $derived(spot ? 1 : (lev?.value ?? 1));
+  /** 0 while an account's leverage here is still unknown: a % of margin has no price then. */
+  const levX = $derived(spot ? 1 : (lev?.value ?? pos?.leverage.value ?? (viewAddress() ? 0 : 1)));
 
   const defRange = $derived(tryOr(() => scaleRange(ticket.isBuy, refPx(coin), settings.scale.rangePct, settings.scale.offsetPct), { from: 0, to: 0 }));
   $effect(() => {
@@ -393,7 +396,7 @@
     const p = Number(ticket[k]);
     if (!(p > 0 && entryPx > 0)) return '';
     const move = (ticket.isBuy ? 1 : -1) * (k === 'tp' ? 1 : -1) * (p - entryPx);
-    if (legs[k].unit === '%') return ((move / entryPx) * levX * 100).toFixed(2);
+    if (legs[k].unit === '%') return levX ? ((move / entryPx) * levX * 100).toFixed(2) : '';
     return sz > 0 ? (move * sz).toFixed(2) : '';
   }
   // The typed Gain/Loss stands only while it is being typed (leaving the box or a 2 s pause ends that) and the inputs its price came from are unchanged. The live mid is left out, so a tick never rewrites the box mid-keystroke.
@@ -524,15 +527,15 @@
 {#snippet leg(k: Leg, label: string, short: string, aria: string, gainLabel: string, gainAria: string, placeholder: string)}
   <div class="two leg" onfocusout={() => (legs[k].text = '')}>
     <Field {label} {short} bind:value={() => ticket[k], (v) => (ticket[k] = v)} cut={typePx} grouped near={ref} ariaLabel={aria} {placeholder} />
+    {#snippet suffix()}
+      <Menu
+        testid="panel-{k}-unit" ariaLabel="{gainLabel} unit" align="right" value={legs[k].unit} onpick={(v) => pickGainUnit(k, v)}
+        options={[{ value: '%', label: '%', testid: `panel-${k}-unit-pct` }, { value: '$', label: '$', testid: `panel-${k}-unit-usd` }]}
+      />
+    {/snippet}
     <!-- The blank short label leaves the placeholder to name a box too narrow for the label. -->
-    <Field label={gainLabel} short=" " bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} grouped={legs[k].unit === '$'} ariaLabel={gainAria} placeholder={gainLabel}>
-      {#snippet suffix()}
-        <Menu
-          testid="panel-{k}-unit" ariaLabel="{gainLabel} unit" align="right" value={legs[k].unit} onpick={(v) => pickGainUnit(k, v)}
-          options={[{ value: '%', label: '%', testid: `panel-${k}-unit-pct` }, { value: '$', label: '$', testid: `panel-${k}-unit-usd` }]}
-        />
-      {/snippet}
-    </Field>
+    {#if !(entryPx > 0) || (legs[k].unit === '%' && !levX)}<Field label={gainLabel} short=" " value="…" readonly testid="panel-{k}-gain-wait" {suffix} />
+    {:else}<Field label={gainLabel} short=" " bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} grouped={legs[k].unit === '$'} ariaLabel={gainAria} placeholder={gainLabel} {suffix} />{/if}
   </div>
 {/snippet}
 
@@ -546,7 +549,7 @@
       <button data-testid="margin-button" disabled={!listed(coin)} onclick={(e) => (blur(e), (ui.overlay = 'margin'))}>
         {asset?.marginMode === 'strictIsolated' ? 'Isolated (locked)' : lev?.type === 'isolated' || isolatedOnly(asset) ? 'Isolated' : lev || asset ? 'Cross' : 'Margin'}
       </button>
-      <button data-testid="leverage-button" disabled={!listed(coin)} onclick={(e) => (blur(e), (ui.overlay = 'leverage'))}>{lev ? `${lev.value}x` : asset?.maxLeverage ? `${asset.maxLeverage}x` : 'Leverage'}</button>
+      <button data-testid="leverage-button" disabled={!listed(coin)} onclick={(e) => (blur(e), (ui.overlay = 'leverage'))}>{levX && viewAddress() ? `${levX}x` : viewAddress() ? '—' : asset?.maxLeverage ? `${asset.maxLeverage}x` : 'Leverage'}</button>
       {/if}
       <button class="gear" data-testid="panel-settings" aria-label="execution settings" title="Execution settings" onclick={(e) => (blur(e), openSettings('execution'))}>⚙</button>
     </div>
@@ -596,7 +599,7 @@
       {/snippet}
     </Field></div>
     <SizeSlider {pct} onpct={setPct} />
-    {#if maxRow}<p class="warn" style:visibility={overMax ? undefined : 'hidden'} data-testid="panel-max">Max {fmtSz(roundSz(maxSz, szDec), szDecimals)} {spot ? base : symOf(coin)}{spot ? '' : ` at ${levX}x`}</p>{/if}
+    {#if maxRow}<p class="warn" style:visibility={overMax ? undefined : 'hidden'} data-testid="panel-max">Max {fmtSz(roundSz(maxSz, szDec), szDecimals)} {spot ? base : symOf(coin)}{spot ? '' : levX ? ` at ${levX}x` : ''}</p>{/if}
 
     {#if kind === 'scale'}
       <Field label="Start ({quote})" short="Start" bind:value={scaleFrom} cut={typePx} grouped near={ref} placeholder={defRange.from > 0 ? fmtPx(defRange.from, szDec, spot) : undefined} testid="panel-scale-start" />

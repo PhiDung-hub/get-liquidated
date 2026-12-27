@@ -180,7 +180,6 @@
 
 {#snippet actions(p: Position)}
   <span class="actions">
-    {#if cards.current}<button class="link" data-testid="position-tpsl-link" class:set={folds.has(keyOf(p))} title="Add or edit TP/SL" disabled={!listed(p.coin)} onclick={(e) => editTpsl(e, p.coin)}>TP/SL</button>{/if}
     <button class="link" data-testid="position-limit" onclick={(e) => act(e, { kind: 'close', coin: p.coin, limit: true })}>Limit</button>
     <button class="link" data-testid="position-market" onclick={(e) => act(e, { kind: 'close', coin: p.coin, limit: false })}>Market</button>
     {#if !cards.current}<button class="link" data-testid="position-trailing" title="Follows price; triggers on a set retracement." onclick={(e) => act(e, { kind: 'trailing', coin: p.coin })}>Trailing</button>{/if}
@@ -245,7 +244,7 @@
               <div class="field"><span class="label">Mark</span><span class="value num price mark {tone}" data-testid="position-mark">{fmtPx(mark(p), dec(p.coin))}</span></div>
               {#if byValue}{@render sizeOf(p)}{:else}<div class="field"><span class="label" class:on={sorter.key === 'value'}>Value</span><span class="value num position-value">{@render positionValue(p, true)}</span></div>{/if}
               <div class="field margin" data-testid="position-margin"><span class="label">Margin <span class="margin-mode dim" data-testid="position-margin-mode">{p.leverage.type === 'cross' ? 'Cross' : 'Isolated'}</span></span><span class="value num">{@render margin(p, true)}{#if byValue}{@render effective(p)}{/if}</span></div>
-              <div class="field"><span class="label">Funding</span><span class="value">{@render positionFunding(p)}</span></div>
+              <div class="field paid"><span class="label">Funding</span><span class="value">{@render positionFunding(p)}</span></div>
               <div class="field exits"><span class="label">TP / SL</span><span class="value num">{@render tpsl(p, true)}</span></div>
             </div>
           {/if}
@@ -321,10 +320,10 @@
   .sweeps { display: flex; justify-content: flex-end; padding: 6px 8px 0; }
   .card { position: relative; container-type: inline-size; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .cards.trading-rows > div.card { padding-block: 2px; }
-  /* The figures keep the first three columns and the actions the last two, open or folded. Open, the details use all five and the actions close the card. */
+  /* The figures keep the first three columns and the actions the last two, open or folded. Open, the details use all five, and their last line has Funding at its left and the actions at its right. */
   .position-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(max-content, 1.3fr) repeat(2, minmax(6.5em, auto)); column-gap: 12px; }
   .summary { grid-column: 1 / 4; }
-  .position-details { grid-column: 1 / -1; padding: 4px 0; }
+  .position-details { grid-column: 1 / -1; grid-row: 3; padding-top: 4px; }
   .summary, .position-details { display: grid; grid-template-columns: subgrid; gap: 4px 12px; align-items: start; }
   .position-heading { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 24px; padding-right: 32px; }
   .head-pnl { display: flex; align-items: baseline; gap: 4px; margin-left: auto; white-space: nowrap; }
@@ -335,9 +334,11 @@
   .liq-warn { color: var(--warn-text); }
   .card .field { min-width: 0; }
   .position-details, .card .field, .position-controls { border: 0; }
-  .field:is(:nth-child(2), :nth-child(4)) { align-items: center; text-align: center; }
+  .field:nth-child(2) { align-items: center; text-align: center; }
   .field:is(:nth-child(3), :nth-child(5)) { align-items: flex-end; text-align: right; }
   .position-details > .field { contain: inline-size; }
+  .position-details > .paid { grid-area: 2 / 1; min-height: 36px; justify-content: flex-end; }
+  .position-details > .exits { grid-column: 4 / -1; }
   .pnl { white-space: nowrap; }
   .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .summary .label, .position-details .label, .head-pnl .label { font-size: max(10px, calc(var(--fs) * 0.857)); }
@@ -354,7 +355,7 @@
   .card .tpsl { flex-wrap: wrap; justify-content: flex-end; gap: 0 12px; text-align: inherit; }
   .card .chevron { position: absolute; top: 0; right: 4px; width: 32px; height: 32px; min-width: 32px; min-height: 32px; display: grid; place-items: center; background: none; padding: 0; color: var(--dim); font-size: 18px; line-height: 1; }
   .position-controls { grid-column: 4 / -1; align-self: end; display: flex; justify-content: flex-end; }
-  .card .link.set { visibility: hidden; }
+  .card.open .position-controls { grid-row: 3; }
   .identity { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
   .card .identity .link { display: inline-flex; align-items: center; min-height: 28px; min-width: 0; }
   .leverage { flex: none; color: var(--dim); white-space: nowrap; font-size: max(8px, calc(var(--fs) * 0.917)); }
@@ -370,12 +371,13 @@
     .card .summary, .card .position-details, .card .position-controls { grid-column: 1; }
     .card .summary, .card .position-details { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(max-content, 1.3fr); column-gap: 8px; }
     .position-details > .field { contain: none; }
-    .position-details > .field:nth-child(4) { align-items: flex-start; text-align: left; }
+    .card .position-details { padding-bottom: 4px; }
+    .position-details > .paid { grid-area: auto; min-height: 0; justify-content: flex-start; }
+    .card.open .position-controls { grid-row: 4; }
     .position-details > .exits { grid-column: 2 / -1; contain: inline-size; }
-    .card .link.set { display: none; }
     .card .actions { flex: 1; justify-content: space-between; gap: 0; }
     .card .actions .link { font-size: max(8px, min(calc(var(--fs) * 0.917), 4.5cqi)); }
-    .card .actions .link:first-child, .card .link.set + .link { text-align: left; }
+    .card .actions .link:first-child { text-align: left; }
   }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   table :global(:is(th, td)) { padding-inline: 3px; }

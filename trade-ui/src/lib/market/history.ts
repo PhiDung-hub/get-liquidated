@@ -8,7 +8,8 @@ const isBar = (b: HistBar) => typeof b?.t === 'number' && nul(b.buy) && nul(b.se
 
 /** The collector's bars up to the start minute, plus one bar before the chart's first so its OI delta has a predecessor.
  * Only JSON of the right shape counts: `vite preview` and an expired Access session answer with HTML or a redirect. */
-export async function loadHistory(coin: string, interval: Interval, start: number, ctl: AbortController): Promise<Hist> {
+export async function loadHistory(coin: string, interval: Interval, start: number): Promise<Hist> {
+  const ctl = new AbortController();
   const calendar = dailySource(interval);
   const since = barOffset(snapshotFrom(interval, start), MS[interval], -1);
   // The collector takes at most 8 days below 1h, counted from the start of the first bar.

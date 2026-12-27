@@ -401,8 +401,8 @@
   nav { grid-area: nav; display: flex; border-bottom: 1px solid var(--line); }
   nav button { padding: 8px 12px; }
   .now { grid-area: now; container-type: inline-size; padding: 8px var(--side) 14px; }
-  .views { display: flex; margin-inline: -8px; font-size: min(1em, 4.2cqi); }
-  .views button { padding: 2px 8px; }
+  .views { display: flex; margin-inline: -8px; font-size: min(1em, 3.9cqi); }
+  .views button { padding: 2px min(8px, 1.5cqi); }
   .views .ui-tab[aria-pressed='true'] { background: none; color: var(--accent); font-weight: 700; }
   .headline { display: flex; align-items: baseline; gap: .35em; color: var(--bright); font-size: min(calc(var(--fs) * 2.5), 9cqi); font-weight: 600; line-height: 1.2; letter-spacing: -.015em; white-space: nowrap; }
   .headline abbr { font-size: .55em; letter-spacing: 0; }

@@ -178,7 +178,7 @@
       const sz = size ?? order?.sz ?? 0;
       if (order && px === order.triggerPx && sz === order.sz) return [];
       const above = kind === 'TP' ? long : !long;
-      if ((above ? px <= mark : px >= mark) || Math.abs(px - mark) < tickSize(mark, t))
+      if ((above ? px <= mark : px >= mark) || Math.abs(px - mark) < tickSize(mark, t) / 2)
         throw new Error(`${kind} must be ${above ? 'above' : 'below'} current mark (${mark}), by at least one tick.`);
       return [{ kind, px, order, sz }];
     });
@@ -197,7 +197,7 @@
     const current = exits().filter((o) => o.orderType.startsWith('Take') === (kind === 'TP'));
     if (order ? JSON.stringify(current) !== JSON.stringify([order]) : current.length > 0) return 'not sent because exit orders changed';
     const above = kind === 'TP' ? long : !long;
-    if (!(Number.isFinite(mark) && mark > 0) || (above ? px <= mark : px >= mark) || Math.abs(px - mark) < tickSize(mark, t)) return 'not sent because mark changed';
+    if (!(Number.isFinite(mark) && mark > 0) || (above ? px <= mark : px >= mark) || Math.abs(px - mark) < tickSize(mark, t) / 2) return 'not sent because mark changed';
     try {
       return (order ? await moveOrder(order, px, sz) : await addPositionExit(coin, px, sz || undefined)) ? 'accepted' : 'failed or unconfirmed';
     } catch (e) { return `failed: ${(e as Error).message}`; }

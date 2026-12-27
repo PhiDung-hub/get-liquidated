@@ -29,6 +29,18 @@ let replay = false;
 let next: Flow | null = null;
 const flowOn = () => settings.chart.studies.some((s) => DEFS[s.type]?.flow && !s.hidden);
 
+/** Asks again, each minute at most, while the read fails; an answer without flow is final. */
+async function recorded(coin: string, interval: typeof settings.chart.interval, to: number, wanted: () => boolean, show?: (h: Hist) => void) {
+  for (let wait = 15_000; ; wait = Math.min(wait * 2, 60_000)) {
+    const hist = await loadHistory(coin, interval, to);
+    if (!wanted()) return null;
+    show?.(hist);
+    if (hist.status !== 'off') return hist;
+    await new Promise((done) => setTimeout(done, wait));
+    if (!wanted()) return null;
+  }
+}
+
 /** Recorded flow covers what an outage missed, but only up to a whole minute: a second count starts at the next one and takes over once that flow has arrived. Else the bars and their gap mark stay. */
 async function refill() {
   if (!flowOn() || spotName(market.coin)) return;
@@ -39,8 +51,8 @@ async function refill() {
   // The recorder writes a minute 2 s after its end, or up to 10 s later while its OI read hangs.
   await new Promise((done) => setTimeout(done, at + 15_000 - Date.now()));
   if (!current()) return;
-  const hist = await loadHistory(coin, interval, at, new AbortController());
-  if (!current()) return;
+  const hist = await recorded(coin, interval, at, current);
+  if (!hist) return;
   const last = hist.bars.find((b) => b.t === barStart(at - 1, flow.now.step));
   if (last && last.buy !== null && !last.gap) [flow.hist, flow.now] = [hist, next!];
   next = null;
@@ -87,16 +99,16 @@ export function startMarketFeeds(): () => void {
       return () => offs.forEach((off) => off());
     });
     const on = $derived(flowOn());
-    // History is fetched once per count and again after a gap (refill); live takes over from its start.
+    // History is fetched per count and again after a gap (refill), one from before a flow study was on included; live takes over from its start.
     $effect(() => {
       const [coin, interval, start] = [market.coin, settings.chart.interval, untrack(() => flow.now.start)];
       if (!on) return void (flow.hist = NO_HIST);
       if (spotName(coin)) return void (flow.hist = { status: 'none', bars: [], note: 'no spot history' });
-      const ctl = new AbortController();
       let live = true;
       flow.hist = { status: 'loading', bars: [], note: '' };
-      loadHistory(coin, interval, start, ctl).then((h) => live && flow.now.start === start && (flow.hist = h));
-      return () => ((live = false), ctl.abort());
+      void recorded(coin, interval, start, () => live && flow.now.start === start, (h) => (flow.hist = h));
+      untrack(() => flow.now.gaps.length && void refill());
+      return () => void (live = false);
     });
     $effect(() => {
       const coin = market.coin;

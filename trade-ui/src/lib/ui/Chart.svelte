@@ -435,6 +435,7 @@
   let rateFrom = $state(0);
   let rateStatus = $state('');
   const rateHour = $derived(publishedHour(now));
+  let rateTry = $state(0);
   const spot = $derived(isSpot(market.coin));
   const ratesOn = $derived(settings.chart.studies.some((s) => DEFS[s.type].data && !s.hidden) && !spot);
   const fundingOn = $derived(settings.chart.studies.some((s) => DEFS[s.type].data === 'funding' && !s.hidden) && !spot);
@@ -1274,9 +1275,9 @@
   $effect(() => {
     const coin = market.coin;
     const from = rateFrom;
-    void rateHour;
+    void [rateHour, rateTry, socket.reconnects];
     if (!chart || !ratesOn || !from) return;
-    let live = true;
+    let live = true, again: ReturnType<typeof setTimeout>;
     untrack(() => {
       if (rateCoin !== coin) rateStatus = 'loading…';
       fundingHistory(coin, from).then((hist) => {
@@ -1285,11 +1286,11 @@
         [rateHist, rateCoin, rateStatus] = [hist, coin, !hist.rows.length ? 'No funding history' : from < oldest ? `from ${new Date(oldest).toISOString().slice(0, 10)}` : ''];
         draw();
       }, (e) => {
-        if (live) rateStatus = 'History unavailable; retried next hour';
+        if (live) [rateStatus, again] = ['History unavailable; retrying', setTimeout(() => rateTry++, 60_000)];
         console.warn('funding history not loaded', coin, e);
       });
     });
-    return () => { live = false; };
+    return () => { live = false; clearTimeout(again); };
   });
 </script>
 

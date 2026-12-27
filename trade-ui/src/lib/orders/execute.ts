@@ -971,7 +971,7 @@ function positionExitAt(coin: string, px: number) {
   const p = positionOf(coin);
   if (!p?.szi) throw new Error(`no ${coin} position`);
   const mark = markOf(coin);
-  if (Math.abs(px - mark) < tickSize(mark, asset(coin))) throw new Error('TP/SL at mark: not placed');
+  if (Math.abs(px - mark) < tickSize(mark, asset(coin)) / 2) throw new Error('TP/SL at mark: not placed');
   const long = p.szi > 0;
   const tp = long ? px > mark : px < mark;
   return { p, long, tp, orders: exitsOf(coin, long, tp) };

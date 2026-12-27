@@ -52,7 +52,7 @@ function position({ seen, p }: Ctx): Why | undefined {
   if (Math.sign(p.szi) !== Math.sign(seen.szi)) return [`Now ${sideOf(p.szi)}`, `You are ${sideOf(p.szi)} now; this was for another position.`];
 }
 /** Price at a stop or target already, or within a tick, where Hyperliquid would trigger it at once. */
-const reached = (long: boolean, { name, px }: Leg, price: number, a: Asset) => (((name === 'TP') === long) ? px <= price : px >= price) || Math.abs(px - price) < tickSize(price, a);
+const reached = (long: boolean, { name, px }: Leg, price: number, a: Asset) => (((name === 'TP') === long) ? px <= price : px >= price) || Math.abs(px - price) < tickSize(price, a) / 2;
 function past(long: boolean, legs: Leg[], { mark, a }: Ctx): Why | undefined {
   if (!mark) return;
   const gone = legs.find((l) => reached(long, l, mark, a));

@@ -17,6 +17,8 @@
   });
   let press = $state.raw<PointerEvent | null>(null);
   let dragging = false;
+  /** How far off the knob's centre a finger took hold of it. */
+  let grip = 0;
   let rect: DOMRect;
 
   /** `exact` re-applies an equal value: a size typed at 75% is not the same order as the 75% dot. */
@@ -27,7 +29,7 @@
     onpct(next);
   }
 
-  const at = (e: PointerEvent) => set(((e.clientX - rect.left) / rect.width) * 100);
+  const at = (e: PointerEvent) => set(((e.clientX - grip - rect.left) / rect.width) * 100);
 
   /** A dot gives its exact value; anywhere else rounds the pointer position. */
   function pick(e: PointerEvent) {
@@ -51,6 +53,10 @@
     if (!press) return;
     const x = Math.abs(e.clientX - press.clientX), y = Math.abs(e.clientY - press.clientY);
     if (!dragging && (e.pointerType === 'mouse' ? x < 3 : x < 8 || x <= y)) return;
+    if (!dragging && e.pointerType !== 'mouse') {
+      const off = press.clientX - rect.left - (rect.width * pct) / 100;
+      grip = Math.abs(off) <= 20 ? off : 0;
+    }
     dragging = true;
     at(e);
   }
@@ -66,6 +72,7 @@
   function drop() {
     press = null;
     dragging = false;
+    grip = 0;
   }
 
   function key(e: KeyboardEvent) {
@@ -115,7 +122,7 @@
     {/each}
     <span class="knob" style:left="{pct}%"></span>
   </div>
-  <label class="ui-field pct">
+  <label class="ui-field pct" class:first={id === 'panel'}>
     <input bind:this={input} data-testid="{id}-pct" inputmode="numeric" autocomplete="off" aria-label="Size percent box" value={pct} oninput={typed} onchange={(e) => (e.currentTarget.value = String(pct))} />
     <span>%</span>
   </label>
@@ -133,6 +140,8 @@
   .pct { display: flex; align-items: center; gap: 4px; height: var(--ctl); padding: 0 12px 0 10px; color: var(--bright); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .track::after { inset: -12px -9px; }
+    /* Off the edge, where a drag from 0% would be Android's Back. */
+    .pct.first { order: -1; }
   }
   .pct input { width: 20px; flex: 1; min-width: 3ch; padding: 0; background: none; border: 0; border-radius: 0; outline: none; text-align: left; font-variant-numeric: tabular-nums; }
 </style>

@@ -19,7 +19,7 @@
   import Menu from './order/Menu.svelte';
   import { ui, type BottomTab } from './state.svelte';
   import { toast } from './toast.svelte';
-  import { pressedRow } from './touch';
+  import { pressedRow, swipeSteps } from './touch';
   import { accountViews, cardFold, cards, sweepOf, type AccountSide } from './tables.svelte';
 
   // A spot pair has no position: its first tab is the spot balances, and a perp brings Positions back.
@@ -49,17 +49,23 @@
     if (shown === 'balances' || !view.coin || view.coin === 'active') return;
     if (!coins.includes(view.coin)) view.coin = '';
   });
+  const missed = () => toast.info(`${shown[0].toUpperCase()}${shown.slice(1)} just moved: check the row, then press again`);
   /** A finger lifts on whatever row is under it by then, which an update may have moved there. */
   function aimed(body: HTMLElement) {
     const click = (e: MouseEvent) => {
       const target = e.target as Element, row = target.closest<HTMLElement>('.card, tr');
       if (!row || pressedRow(e, row)) return;
       e.stopPropagation();
-      if (target.closest('button')) toast.info(`${shown[0].toUpperCase()}${shown.slice(1)} just moved: check the row, then press again`);
+      if (target.closest('button')) missed();
     };
     body.addEventListener('click', click, true);
     return () => body.removeEventListener('click', click, true);
   }
+  const swipe = swipeSteps((by) => {
+    const next = TABS[TABS.findIndex(([id]) => id === shown) + by];
+    if (next) ui.bottomTab = next[0];
+    return !!next;
+  }, (e) => !!(e.target as Element).closest('.card button:not(.chevron), [data-testid=panel-submit], [data-testid=line-cancel], [data-testid=line-close]') && (missed(), true));
   const coinOptions = $derived([
     { value: '', label: 'All coins', testid: 'account-coin-all' },
     { value: 'active', label: 'Active', testid: 'account-filter-active' },
@@ -85,7 +91,7 @@
           {/each}
         </div>
         <span class="acts">
-          {#if cardFold.run}<button class="fold" data-testid="cards-toggle-all" aria-expanded={cardFold.open} onclick={(e) => (cardFold.run?.(), e.currentTarget.blur())}>{cardFold.open ? 'Collapse All' : 'Expand All'}</button>{/if}
+          {#if cardFold.run}<button class="fold" data-testid="cards-toggle-all" aria-expanded={cardFold.open} aria-label={cardFold.open ? 'Collapse All' : 'Expand All'} title={cardFold.open ? 'Collapse All' : 'Expand All'} onclick={(e) => (cardFold.run?.(), e.currentTarget.blur())}>{cardFold.open ? '▴' : '▾'}</button>{/if}
           {#if closeAll}<button class="sweep" data-testid="flatten-open" onclick={(e) => sweepOf(e, 'flatten')}>Close All</button>{/if}
           {#if cancelAll}<button class="sweep" data-testid="cancel-all-open" onclick={(e) => sweepOf(e, 'cancel', true)}>Cancel All</button>{/if}
         </span>
@@ -93,7 +99,7 @@
     {/if}
     <button class="minimize" data-testid="minimize-positions" aria-label={settings.display.minimized.positions ? 'Expand positions panel' : 'Minimize positions panel'} aria-expanded={!settings.display.minimized.positions} onclick={async (e) => { const bar = e.currentTarget; settings.display.minimized.positions = !settings.display.minimized.positions; persist(); await tick(); if (!settings.display.minimized.positions) bar.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }}>{settings.display.minimized.positions ? '+' : '−'}</button>
   </div>
-  <div class="body" hidden={settings.display.minimized.positions} {@attach aimed}>
+  <div class="body" hidden={settings.display.minimized.positions} {@attach swipe} {@attach aimed}>
     {#if !viewAddress()}
       <p class="dim empty" data-testid="account-empty">Connect a wallet, or open with ?user=0x… to view an account read-only.</p>
     {:else}
@@ -130,19 +136,20 @@
   .tools { display: contents; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .bar { flex-wrap: wrap; }
+    .body { touch-action: pan-y; }
     nav { flex-wrap: wrap; overflow: visible; }
-    nav button { padding: 8px 3px; }
+    nav button { flex: 1 1 auto; padding: 8px 3px; }
     .filter .ui-tab.on { background: none; color: var(--accent); font-weight: 600; }
     .minimize { padding: 7px 8px; }
     .tools { order: 1; flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 8px; border-top: 1px solid var(--line); }
     .filter { flex-wrap: wrap; gap: 2px; padding: 0; overflow: visible; }
-    .acts { gap: 4px; }
-    .filter button { min-height: 32px; padding-inline: 6px; }
-    .coin-filter { padding-inline: 0 6px; }
+    .acts { gap: 16px; }
+    .filter button { min-height: 32px; padding-inline: 4px; }
+    .coin-filter { padding-inline: 0 2px; }
     .coin-filter :global(button) { min-height: 32px; }
   }
   .tools .sweep { min-height: 32px; }
-  .tools .fold { min-height: 32px; padding: 0 4px; background: none; color: var(--dim); white-space: nowrap; }
+  .tools .fold { min-width: 36px; min-height: 36px; padding: 0; background: none; color: var(--dim); font-size: 18px; line-height: 1; }
   :is(.tools, .body) :global(.sweep) { background: none; color: var(--sell-text); padding: 0 4px; white-space: nowrap; font-weight: 600; }
   :is(.tools, .body) :global(.sweep:hover) { text-decoration: underline; }
   .body :global(.pin-last :is(th, td):last-child) { position: sticky; right: 0; background: var(--panel); }

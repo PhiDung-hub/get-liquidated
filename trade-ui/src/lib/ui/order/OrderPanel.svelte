@@ -41,11 +41,11 @@
   import { startChase, capFromPct } from '$lib/orders/chase.svelte';
   import type { Grouping, Tif } from '$lib/exchange/actions';
   import { MIN_NOTIONAL, cutDecimals, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
-  import { fmtIn, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
+  import { fmtCompact, fmtIn, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
   import { autoPx, placing, ticket, type TicketKind } from '$lib/orders/ticket.svelte';
   import { toast } from '$lib/ui/toast.svelte';
   import { openSettings, ui } from '$lib/ui/state.svelte';
-  import { pressedOn } from '$lib/ui/touch';
+  import { listJump, phone, pressedOn } from '$lib/ui/touch';
   import Menu from './Menu.svelte';
   import Field from './Field.svelte';
   import SideToggle from './SideToggle.svelte';
@@ -95,6 +95,17 @@
     }
   };
   const blur = (e: MouseEvent) => (e.currentTarget as HTMLElement).blur();
+  /** To its card, or to the lists when a filter hides it. */
+  async function showPosition() {
+    ui.bottomTab = 'positions';
+    settings.display.minimized.positions = false;
+    persist();
+    await tick();
+    listJump.at = performance.now();
+    const lists = document.querySelector('[data-testid="phone-positions"]');
+    const card = lists?.querySelector(`[data-testid="position-row"][data-coin="${coin}"]`);
+    (card ?? lists)?.scrollIntoView({ block: card ? 'center' : 'start', behavior: 'instant' });
+  }
   const numOf = (v: string) => (v.trim() ? Number(v) : NaN);
 
   // Typed prices belong to the coin and account they were typed for. The new coin's own bbo (tagged by coin, unlike the global one for a tick after a switch) fills the limit price once.
@@ -546,8 +557,12 @@
         {#if ticket.isBuy && quote === 'USDC' && !(avail > 0) && modeOf(inventory.abstraction) === 'standard'}<p class="dim" data-testid="panel-spot-hint">Move USDC from perps to spot on Hyperliquid to buy</p>{/if}
         <div><span class="dim">Current Balance</span><span data-testid="panel-current">{fmtSz(roundSz(balanceOf(base), szDec), szDecimals)} {base}</span></div>
       {:else}
-        <div><span class="dim">Available to Trade</span><span data-testid="panel-avail">{fmtNum(avail, 2)} {quote}</span></div>
-        <div><span class="dim">Current Position</span><span data-testid="panel-current" class:buy={(pos?.szi ?? 0) > 0} class:sell={(pos?.szi ?? 0) < 0}>{fmtSz(pos?.szi ?? 0, szDecimals)} {symOf(coin)}</span></div>
+        <div><span class="dim">{phone.current ? 'Available' : 'Available to Trade'}</span><span data-testid="panel-avail">{fmtNum(avail, 2)} {quote}</span></div>
+        {#if phone.current && pos?.szi}
+        <button class="position" data-testid="panel-position" title="Show this position" onclick={(e) => (blur(e), showPosition())}>
+          <span class="dim">Position</span><span class="held"><span data-testid="panel-current" title={fmtSz(pos.szi, szDecimals)} class:buy={pos.szi > 0} class:sell={pos.szi < 0}>{Math.abs(pos.szi) >= 1000 ? fmtCompact(pos.szi) : fmtSz(pos.szi, szDecimals)}</span><span data-testid="panel-pnl" class:buy={pos.uPnl > 0} class:sell={pos.uPnl < 0}>{pos.uPnl > 0 ? '+' : pos.uPnl < 0 ? '-' : ''}${Math.abs(pos.uPnl) >= 1000 ? fmtCompact(Math.abs(pos.uPnl)) : fmtNum(Math.abs(pos.uPnl), 2)}</span></span>
+        </button>
+        {:else}<div><span class="dim">{phone.current ? 'Position' : 'Current Position'}</span><span data-testid="panel-current" class:buy={(pos?.szi ?? 0) > 0} class:sell={(pos?.szi ?? 0) < 0}>{fmtSz(pos?.szi ?? 0, szDecimals)} {symOf(coin)}</span></div>{/if}
       {/if}
     </div>
 
@@ -616,7 +631,7 @@
       {/if}
     </div>
     {#if showTpsl}
-      <div class="opt">{@render check('Take Profit / Stop Loss', ticket.tpsl, setTpsl, 'panel-tpsl')}</div>
+      <div class="opt">{@render check(phone.current ? 'TP / SL' : 'Take Profit / Stop Loss', ticket.tpsl, setTpsl, 'panel-tpsl')}</div>
       {#if ticket.tpsl}
         {@render leg('tp', 'TP Price', 'TP', 'TP price', 'Gain', 'TP gain', 'optional')}
         {@render leg('sl', 'SL Price', 'SL', 'SL price', 'Loss', 'SL loss', 'optional')}
@@ -679,6 +694,14 @@
   .lines span:nth-child(even) { margin-left: auto; text-align: right; color: var(--bright); overflow-wrap: anywhere; }
   .lines span:nth-child(even).buy { color: var(--buy-text); }
   .lines span:nth-child(even).sell { color: var(--sell-text); }
+  .position { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: -11px -9px; padding: 0; background: none; font: inherit; }
+  .position > .dim { flex: none; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
+  /* A PnL that does not fit wraps out of sight. */
+  .position > .held { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 8px; min-width: 0; height: calc(var(--fs) * 1.25); overflow: hidden; }
+  .position .held > span { margin: 0; white-space: nowrap; }
+  .position .held > span:first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .position .held > .buy { color: var(--buy-text); }
+  .position .held > .sell { color: var(--sell-text); }
   .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
   .size-field :global(.field) { gap: 4px; padding-block: 0; }
   .size-field :global(input) { flex: 1 1 0; width: 0; min-width: 0; }
@@ -738,6 +761,7 @@
   }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     .panel { --ctl: max(40px, calc(var(--fs) * 2.4)); }
+    .panel :global(.slider) { grid-template-columns: minmax(calc(var(--fs) * 4), auto) 1fr; }
     .acct { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
     .acct button { min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .form { gap: 4px; }

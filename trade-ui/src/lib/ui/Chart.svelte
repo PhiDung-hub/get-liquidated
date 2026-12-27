@@ -185,6 +185,7 @@
   function fitPinnedIntervals(toolbar: HTMLDivElement) {
     void [pinnedIntervals, settings.chart.interval, narrow.current, compact, fullscreen, showZen];
     const measure = () => {
+      if (!toolbar.clientWidth) return;
       const style = getComputedStyle(toolbar), gap = parseFloat(style.columnGap) || 0;
       const children = [...toolbar.children] as HTMLElement[];
       const fixed = children.filter((child) => !child.classList.contains('iv'));
@@ -813,7 +814,8 @@
     buy = css('--buy');
     sell = css('--sell');
     const c = createChartEx<Time, ZonedScale>(el, timeAxis, {
-      autoSize: true,
+      // Made hidden it has no size yet, and at 0 px wide it would lose its place at the last candle.
+      width: el.clientWidth || innerWidth, height: el.clientHeight || 300,
       layout: { fontSize: chartFont() },
       timeScale: { timeVisible: true, rightOffset: rightGap(), minBarSpacing: 0.2 },
       rightPriceScale: { entireTextOnly: true },
@@ -879,6 +881,24 @@
       setRange(axis, up ? { from: r.from, to: r.to + step } : { from: r.from - step, to: r.to });
       readRanges();
     };
+    // A clearly vertical swipe on the plot scrolls the page; any other drag pans the chart. lightweight-charts picks at 5 px too, and reads the option for its price axis as well, so a drag there is left alone.
+    let swipe: Touch | null = null, passing = false;
+    const passSwipes = (on: boolean) => (passing = on, c.applyOptions({ handleScroll: { vertTouchDrag: !on } }));
+    el.addEventListener('touchstart', (e) => {
+      if (passing) passSwipes(false);
+      const t = e.touches[0], on = e.target as Element, r = el.getBoundingClientRect();
+      const pane = c.panes().find((p) => p.getHTMLElement()?.contains(on))?.paneIndex() ?? 0;
+      const own = fullscreen || !!drawings.tool || !c.priceScale('right', pane).options().autoScale;
+      const axis = t.clientX < r.left + leftWidth(c) || t.clientX >= r.right - c.priceScale('right').width();
+      swipe = !narrow.current || own || axis || e.touches.length !== 1 || on.closest('.tag, button, .legends') ? null : t;
+    }, { capture: true, passive: true });
+    el.addEventListener('touchmove', (e) => {
+      if (!swipe) return;
+      const x = Math.abs(e.touches[0].clientX - swipe.clientX), y = Math.abs(e.touches[0].clientY - swipe.clientY);
+      if (e.touches.length === 1 && x + y < 5) return;
+      swipe = null;
+      if (e.touches.length === 1 && y > 1.2 * x) passSwipes(true);
+    }, { capture: true, passive: true });
     const tools = chartTools(c, candles, el, () => bars, barTimes, () => MS[settings.chart.interval], () => legendH + 4);
     const lines = positionLines(candles, el, () => c.timeScale().logicalToCoordinate((bars.length - 24) as Logical), () => leftWidth(c), () => legendH + 4, () => (narrow.current && !legendOpen ? 28 : legendH + 4), { auto: autoscale, widen, point: (e) => pointAt(e) });
     const offCompare = compareLines(c, candles, () => bars, () => canCompare, el, readRanges);
@@ -931,7 +951,7 @@
       if (onAxis(e)) autoscale();
       else if (!finger && plain && !(e.target as Element).closest('.legends, .annotation-chat')) lines.tap(e);
     });
-    // Touch has no reliable dblclick: two taps within 300 ms and 30 px, each moving under 10 px, reset the price axis or, on the plot, offer a TP or SL there, or toggle fullscreen without a position.
+    // Touch has no reliable dblclick: two taps with under 300 ms between them, within 45 px, each moving under 10 px, reset the price axis or, on the plot, offer a TP or SL there, or toggle fullscreen without a position.
     let press = { t: 0, x: 0, y: 0 }, tap = { t: 0, x: 0, y: 0 };
     // A second finger voids the first one's tap, and holding is no tap, so neither is ever half of a double tap.
     el.addEventListener('pointerdown', (e) => void (press = { t: e.timeStamp, x: e.isPrimary ? e.clientX : Infinity, y: e.clientY }));
@@ -939,7 +959,7 @@
       if (e.pointerType !== 'touch' || !e.isPrimary || drawings.tool || (e.target as Element).closest('button, input, textarea, .tag, .legends, .annotation-chat')) return;
       if (e.timeStamp - press.t > 400 || Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 10) return void (tap.t = 0);
       if (measure.m?.done) clearMeasure();
-      const second = e.timeStamp - tap.t < 300 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
+      const second = press.t - tap.t < 300 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 45;
       tap = second ? { t: 0, x: 0, y: 0 } : { t: e.timeStamp, x: e.clientX, y: e.clientY };
       if (second) void (onAxis(e) ? autoscale() : lines.tap(e) || toggleFullscreen());
     });
@@ -948,7 +968,11 @@
     el.addEventListener('pointerup', readRanges);
     el.addEventListener('wheel', () => (held = false), { capture: true, passive: true });
     void document.fonts.ready.then(() => { pinned = ''; readRanges(); });
-    const resized = new ResizeObserver(readRanges);
+    // Hidden with its tab it keeps its size, so coming back shows whole candles in the first frame.
+    const resized = new ResizeObserver(() => {
+      if (el.clientWidth && el.clientHeight) c.resize(el.clientWidth, el.clientHeight, true);
+      readRanges();
+    });
     resized.observe(el);
     document.addEventListener('visibilitychange', drawFlowSoon);
     return () => {

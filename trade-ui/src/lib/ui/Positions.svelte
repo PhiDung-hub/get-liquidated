@@ -177,6 +177,7 @@
 
 {#snippet actions(p: Position)}
   <span class="actions">
+    {#if cards.current}<button class="link" data-testid="position-tpsl-link" title="Add or edit TP/SL" disabled={!listed(p.coin)} onclick={(e) => editTpsl(e, p.coin)}>TP/SL</button>{/if}
     <button class="link" data-testid="position-limit" onclick={(e) => act(e, { kind: 'close', coin: p.coin, limit: true })}>Limit</button>
     <button class="link" data-testid="position-market" onclick={(e) => act(e, { kind: 'close', coin: p.coin, limit: false })}>Market</button>
     <button class="link" data-testid="position-trailing" title="Follows price; triggers on a set retracement." onclick={(e) => act(e, { kind: 'trailing', coin: p.coin })}>Trailing</button>
@@ -213,19 +214,19 @@
   {#if canTrade && !cards.current && (openOrders.list.length || inventory.positions.some((p) => p.szi !== 0))}<div class="sweeps">{@render closeAll()}</div>{/if}
   <p class="dim" data-testid="account-empty">{viewAddress() && !inventory.loaded ? 'Loading positions…' : inventory.positions.some((p) => p.szi !== 0) ? 'No positions match the filter.' : 'No open positions.'}</p>
 {:else if cards.current}
-  <CardSort {sorter} name="positions" keys={['value', 'liq', 'pnl']} />
+  {#if rows.length > 1}<CardSort {sorter} name="positions" keys={['value', 'liq', 'pnl']} />{/if}
   <div class="cards trading-rows">
     {#each rows as p (keyOf(p))}
       {@const k = keyOf(p)}
       {@const open = folds.has(k)}
       {@const tone = priceTone(p)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="card" class:open data-testid="position-row" onclick={(e) => !(e.target as Element).closest('button, [data-help], abbr') && folds.toggle(k)}>
+      <div class="card" class:open data-testid="position-row" data-coin={p.coin} onclick={(e) => !(e.target as Element).closest('button, [data-help], abbr') && folds.toggle(k)}>
         <button class="chevron" data-testid="position-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {p.coin} position details" onclick={(e) => { e.stopPropagation(); folds.toggle(k); }}>{open ? '▴' : '▾'}</button>
         <div class="position-content">
           <div class="position-heading">{@render coinCell(p)}<span class="head-pnl"><abbr class="label" title="excl. funding & fees">PnL</abbr><span class="value num" class:buy={p.uPnl >= 0} class:sell={p.uPnl < 0}>{@render pnl(p)}</span></span></div>
           <div class="grid summary">
-            {#if sorter.key === 'value' && !open}
+            {#if sorter.key === 'value' && rows.length > 1 && !open}
               <div class="field"><span class="label on">Value</span><span class="value num" class:buy={p.szi > 0} class:sell={p.szi < 0}>{@render usd(p.positionValue, true)}</span></div>
             {:else}
               <div class="field"><span class="label">Size</span><span class="value num" title={fmtSz(p.szi, dec(p.coin))} class:buy={p.szi > 0} class:sell={p.szi < 0}>{Math.abs(p.szi) >= 1000 ? fmtCompact(p.szi) : fmtSz(p.szi, dec(p.coin))}</span></div>
@@ -315,9 +316,8 @@
   .card { position: relative; container-type: inline-size; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .cards.trading-rows > div.card { padding-block: 2px; }
   .card:not(.open) .position-content { display: flex; flex-wrap: wrap; gap: 0 12px; }
-  .card:not(.open) .summary { flex: 1 0 auto; grid-template-columns: auto auto auto; }
+  .card:not(.open) .summary { flex: 1 1 0; }
   .card:not(.open) .summary .value { min-height: 0; line-height: 1.2; }
-  .card:not(.open) .position-controls { margin-left: auto; }
   .position-content { display: grid; gap: 2px; }
   .position-heading { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 24px; padding-right: 32px; }
   .head-pnl { display: flex; align-items: baseline; gap: 4px; margin-left: auto; white-space: nowrap; }
@@ -327,7 +327,6 @@
   /* A field that reacts to a press keeps its own tap: the browser otherwise hands a near miss to the closest button, such as Market. */
   .summary > .field:active { opacity: 0.6; }
   .liq-warn { color: var(--warn-text); }
-  .card [data-testid='position-liq-distance'] { font-size: max(10px, 0.857em); }
   .card .field { min-width: 0; }
   .position-details, .card .field, .position-controls { border: 0; }
   .field:nth-child(3n+2) { align-items: center; text-align: center; }
@@ -338,8 +337,9 @@
   .summary > .field > .value { font-weight: 500; }
   .card .value { display: flex; align-items: baseline; min-height: 20px; font-size: min(var(--fs), 5cqi); line-height: 20px; white-space: nowrap; overflow-wrap: normal; }
   .card .position-value { max-width: 100%; flex-wrap: wrap; justify-content: center; column-gap: 4px; }
-  .card .margin .value { flex-direction: column; align-items: flex-end; }
-  .card .margin-amount { display: flex; align-items: baseline; min-height: 24px; }
+  .card .margin .value { flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; }
+  .card .margin-amount { display: flex; align-items: baseline; }
+  .card .margin-amount:has(button) { min-height: 24px; }
   .card .margin-mode { margin-left: 4px; font-size: inherit; }
   .card .tpsl, .card [data-testid='margin-edit'] { display: flex; align-items: stretch; justify-content: flex-start; min-height: 24px; min-width: 0; padding: 0; text-align: left; line-height: inherit; }
   .card .tpsl { flex-direction: column; text-align: inherit; white-space: nowrap; }
@@ -351,8 +351,16 @@
   button.leverage { min-height: 0; padding: 0; background: none; text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
   button.leverage:is(:hover, :focus-visible) { color: var(--accent); }
   .card button.leverage { min-height: 28px; min-width: 24px; text-align: left; }
-  .card .actions { flex: 0 1 auto; min-width: 0; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; gap: 0 8px; }
-  .card .actions .link { flex: none; min-height: 32px; min-width: 24px; padding: 0; white-space: nowrap; }
+  .card .actions { gap: 0 16px; }
+  .card .actions .link { flex: none; min-height: 36px; min-width: 44px; padding: 0; white-space: nowrap; }
+  .card .actions .link:last-child { text-align: right; }
+  .card .actions .link:disabled { color: var(--dim); }
+  @container (max-width: 599px) or (max-width: 40em) {
+    .card:not(.open) .summary, .card .position-controls { flex: 1 0 100%; }
+    .card .actions { flex: 1; justify-content: space-between; gap: 0; }
+    .card .actions .link { font-size: max(8px, min(calc(var(--fs) * 0.917), 4.5cqi)); }
+    .card .actions .link:first-child { text-align: left; }
+  }
   .actions { display: flex; justify-content: flex-end; gap: 8px; }
   table :global(:is(th, td)) { padding-inline: 3px; }
   table :global(:is(th, td):first-child) { padding-left: 8px; }

@@ -116,6 +116,8 @@ td { padding: 3px 8px; white-space: nowrap; }
   .link-modal > .x { right: max(14px, env(safe-area-inset-right)); }
   input, select, textarea { font-size: max(16px, 1em); }
   button:not([data-testid='book-ask'], [data-testid='book-bid']), select { min-height: 36px; min-width: 36px; }
+  button { -webkit-tap-highlight-color: transparent; }
+  button:active:not(:disabled) { opacity: 0.6; }
 }
 @keyframes arm { from, to { pointer-events: none; } }
 @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
@@ -126,6 +128,10 @@ td { padding: 3px 8px; white-space: nowrap; }
     width: auto; max-width: 560px; max-height: min(90dvh, calc(100dvh - 16px - env(safe-area-inset-top) - var(--clear))); margin-inline: auto; padding: 16px 12px 12px;
     transform: none; overflow-y: auto; scroll-padding-bottom: 80px;
   }
+  /* The title pulls the sheet down; the bar above it says so. */
+  html [data-sheet] > :is(h3, header) { touch-action: none; }
+  html [data-sheet] > :is(h3, header)::before { content: ''; position: absolute; inset: 0 56px auto 0; height: 16px; }
+  html [data-sheet]::before { content: ''; position: absolute; top: 5px; left: calc(50% - 16px); width: 32px; height: 3px; border-radius: 2px; background: var(--faint); pointer-events: none; }
   /* Sticky insets count from inside the card's padding; the spread paints the row's opaque band over that padding. */
   html [data-sheet] > :is(.actions, .confirm) { position: sticky; bottom: 0; z-index: 1; order: 1; flex: none; box-shadow: 0 0 0 12px var(--panel); }
   html [data-sheet] > .actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; background: var(--panel); }

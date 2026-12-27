@@ -60,7 +60,7 @@
   import Divider from '$lib/ui/Divider.svelte';
   import ZenStrip from '$lib/ui/ZenStrip.svelte';
   import { inZen, setZen } from '$lib/ui/zen';
-  import { isTouch, notePress, phone, tabStops, watchBack } from '$lib/ui/touch';
+  import { isTouch, listJump, notePress, phone, pullSheet, tabStops, watchBack } from '$lib/ui/touch';
   import { accountList } from '$lib/ui/AccountSwitch.svelte';
   import { lineLabels } from '$lib/ui/chart/positionLines.svelte';
   import { startExtremes } from '$lib/ui/chart/extremes.svelte';
@@ -114,6 +114,12 @@
     if (!ui.overlay) return (lineLabels.open = ''), accountList.close?.();
     if (!closing.n && !sweep.busy) ui.overlay = null;
   }
+  let overlayAt = 0;
+  $effect(() => {
+    void ui.overlay;
+    overlayAt = performance.now();
+  });
+  const sheetPull = pullSheet(closeSheet, () => !phone.current || menus.open > 0 || Date.now() - menus.closedAt < 100 || performance.now() - overlayAt < 350 || document.documentElement.hasAttribute('data-keyboard'));
   // Counts Backs, so a dialog that stays open watches for the next one.
   let backs = $state(0);
   $effect(() => {
@@ -388,12 +394,40 @@
   $effect(() => {
     if (tab === 'market' && ui.marketTab === 'chart' && accountFirst) phoneChart = true;
   });
+  // Otherwise it is made ahead, hidden, at a moment no finger is down, so the first tap on Market finds it ready.
+  $effect(() => {
+    if (!phone.current || phoneChart || !accountFirst) return;
+    const due = performance.now() + 1500;
+    let timer: ReturnType<typeof setTimeout>;
+    const down = () => clearTimeout(timer);
+    const up = () => (down(), (timer = setTimeout(() => (phoneChart = true), Math.max(500, due - performance.now()))));
+    up();
+    const ends = ['touchend', 'touchcancel'] as const;
+    addEventListener('touchstart', down, { passive: true });
+    for (const end of ends) addEventListener(end, up);
+    return () => {
+      down();
+      removeEventListener('touchstart', down);
+      for (const end of ends) removeEventListener(end, up);
+    };
+  });
   const PHONE_TABS: [PhoneTab, string][] = [['market', 'Market'], ['trade', 'Trade'], ['summary', 'Portfolio'], ['account', 'Account']];
   const SEGMENTS: [typeof ui.marketTab, string][] = [['chart', 'Chart'], ['book', 'Book'], ['trades', 'Trades'], ['funding', 'Funding']];
+  let tabTap = -Infinity;
+  /** The open Trade or Market tab, tapped again at the top, goes to the lists; any other tap goes to the top. */
   function pickPhoneTab(e: MouseEvent, t: PhoneTab) {
     if (e.detail) (e.currentTarget as HTMLElement).blur();
+    const page = document.querySelector('[data-testid="phone"]'), quick = e.timeStamp - tabTap < 350;
+    tabTap = e.timeStamp;
+    if (t === tab) {
+      if (quick) return;
+      if (page && page.scrollTop <= 2 && (t === 'trade' || t === 'market')) {
+        listJump.at = e.timeStamp;
+        return page.querySelector('[data-testid="phone-positions"]')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    }
     settings.display.phoneTab = t;
-    document.querySelector('[data-testid="phone"]')?.scrollTo({ top: 0 });
+    page?.scrollTo({ top: 0 });
     persist();
   }
 
@@ -430,7 +464,7 @@
     const bottom = clamp(l.bottom || Math.ceil((gridH - 1) * DESKTOP_RESERVE), BOTTOM_MIN, gridH ? gridH - 1 - TOP_MIN : Infinity);
     const sidebarMin = Math.min(SUMMARY_MIN, sidebarH / 2);
     const sidebarTrade = sidebarH ? Math.floor(clamp(l.sidebarTrade || sidebarTradeH, sidebarMin, sidebarH - sidebarMin)) : l.sidebarTrade;
-    const phoneReserve = phoneH < 400 ? 38 : Math.min(160, phoneH * 0.22);
+    const phoneReserve = phoneH < 400 ? 0 : Math.min(160, phoneH * 0.22);
     // The phone chart is fixed at its largest, leaving the account tabs and a first row below; nothing resizes it.
     // Under 240px its own bars leave no candles, so a phone held sideways scrolls to those tabs instead.
     const phone = phoneH ? Math.floor(Math.max(Math.min(300, Math.max(240, phoneH * 0.55)), phoneH - phoneReserve)) : 0;
@@ -502,7 +536,7 @@
   {/if}
 {/snippet}
 
-<div class="app" inert={!interactive} class:zen class:banner={banner && !tall} data-zen={zen} data-testid="app" style:--toast-bottom={tall ? `${Math.max(0, gridH - summaryH) + 32 + 3 * settings.display.fs}px` : null} style:--toast-top={tall ? '8px' : null}>
+<div class="app" inert={!interactive} class:zen class:banner={banner && !tall} data-zen={zen} data-testid="app" {@attach sheetPull} style:--toast-bottom={tall ? `${Math.max(0, gridH - summaryH) + 32 + 3 * settings.display.fs}px` : null} style:--toast-top={tall ? '8px' : null}>
   <TopBar portrait={tall}>
   {#snippet children(header, pinnedMarkets, marketSummary)}
   <div class="topbar">{@render header()}</div>
@@ -683,6 +717,7 @@
   .segments button { flex: 1; }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .app { height: 100dvh; padding-bottom: 0; } }
   @media (max-height: 500px) { :global(html[data-keyboard]) .topbar { height: 0; overflow: hidden; visibility: hidden; } }
+  @media (min-width: 600px) and (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .topbar { display: flex; flex-wrap: wrap; align-items: stretch; padding-top: env(safe-area-inset-top); background: var(--panel); } }
   .phone { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; background: var(--gutter); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     :global(html) { touch-action: pan-x pan-y; }
@@ -692,14 +727,14 @@
   .market { position: relative; flex: 0 0 clamp(300px, 62%, 600px); min-height: 0; display: flex; flex-direction: column; overflow: visible; }
   .market.full { flex: 1 1 0; }
   .market.full + .positions { flex: none; min-height: 0; }
-  @media (pointer: coarse) and (max-height: 500px) { .market:not(.full) { flex-basis: max(160px, calc(100% - 38px)); } .app:has(.market.full:not([hidden])) > :is(.topbar, .tabbar) { height: 0; padding: 0; border: 0; overflow: hidden; } }
+  @media (pointer: coarse) and (max-height: 500px) { .market:not(.full) { flex-basis: max(160px, 100%); } .app:has(.market.full:not([hidden])) > :is(.topbar, .tabbar) { height: 0; padding: 0; border: 0; overflow: hidden; } }
   .market .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   .market .pane.scrolls { overflow-y: auto; }
   .market[hidden], .market .pane[hidden] { display: none; }
   .positions { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 220px; background: var(--panel); }
   .positions.minimized { min-height: 34px; }
-  .positions :global(.tabs) { height: auto; }
-  .positions :global(.body) { flex: none; }
+  .positions :global(.tabs) { flex: 1 0 auto; height: auto; }
+  .positions :global(.body) { flex: 1 0 auto; }
   .mobile-trade:not(.shown) { display: none; }
   /* A scroll container here would catch Place's sticky, and it never scrolls itself. */
   .trade-form { overflow: clip visible; }

@@ -44,6 +44,91 @@ export function chartTouch(clear: () => void) {
   return { reads, stop };
 }
 
+/** Pulls a bottom sheet down by its title: far enough, or with a flick, it calls `close`, which may refuse; otherwise it goes back. It never confirms. */
+export const pullSheet = (close: () => void, off: () => boolean) => (root: HTMLElement) => {
+  let from: { x: number; y: number; sheet: HTMLElement; pulled: number; trail: { at: number; y: number }[] } | null = null;
+  const back = () => {
+    const sheet = from?.sheet, moved = from?.pulled;
+    from = null;
+    if (!sheet || !moved) return;
+    sheet.style.transform = '';
+    sheet.animate([{ transform: `translateY(${moved}px)` }, { transform: 'none' }], 150);
+  };
+  const start = (e: TouchEvent) => {
+    back();
+    const on = e.target as Element, sheet = on.closest<HTMLElement>('[data-sheet]');
+    if (!sheet || e.touches.length !== 1 || sheet.scrollTop > 0 || off() || on.closest('button, input, abbr, [data-help]') || !on.closest('h3, header')) return;
+    const { clientX: x, clientY: y } = e.touches[0];
+    from = { x, y, sheet, pulled: 0, trail: [{ at: e.timeStamp, y }] };
+  };
+  const move = (e: TouchEvent) => {
+    if (!from) return;
+    if (e.touches.length !== 1) return back();
+    const { clientX, clientY } = e.touches[0], x = Math.abs(clientX - from.x), y = clientY - from.y;
+    if (!from.pulled && (y < 12 || y <= x)) return void (Math.max(x, -y) >= 12 && (from = null));
+    from.pulled = Math.max(1, y);
+    from.trail = [...from.trail.filter((t) => e.timeStamp - t.at < 100), { at: e.timeStamp, y: clientY }];
+    from.sheet.style.transform = `translateY(${from.pulled}px)`;
+  };
+  const end = (e: TouchEvent) => {
+    if (!from) return;
+    const { sheet, pulled, trail } = from, recent = trail.filter((t) => e.timeStamp - t.at < 100);
+    const speed = recent.length > 1 ? (recent.at(-1)!.y - recent[0].y) / (e.timeStamp - recent[0].at) : 0;
+    if (pulled >= Math.max(80, sheet.offsetHeight / 4) || (pulled >= 40 && speed >= 0.5)) close();
+    // Refused, or not far enough.
+    setTimeout(() => sheet.isConnected && back());
+  };
+  root.addEventListener('touchstart', start, { passive: true });
+  root.addEventListener('touchmove', move, { passive: true });
+  root.addEventListener('touchend', end);
+  root.addEventListener('touchcancel', back);
+  return () => {
+    root.removeEventListener('touchstart', start);
+    root.removeEventListener('touchmove', move);
+    root.removeEventListener('touchend', end);
+    root.removeEventListener('touchcancel', back);
+  };
+};
+
+/** When a tap last brought the lists under the finger. */
+export const listJump = { at: -Infinity };
+/** A clear sideways swipe calls `go` with 1 (to the left, the next) or -1. For 400 ms after it, or after a jump to the lists, a tap was aimed at what was there before: `missed` tells whether to drop it. */
+export const swipeSteps = (go: (by: 1 | -1) => boolean, missed: (e: MouseEvent) => boolean) => (el: HTMLElement) => {
+  // The ticket and the chart move under the finger too.
+  const area = el.closest<HTMLElement>('[data-testid=phone]') ?? el;
+  let from: Touch | null = null, own = false, early = false;
+  const start = (e: TouchEvent) => {
+    const t = e.touches[0], on = e.target as Element;
+    from = !phone.current || e.touches.length !== 1 || t.clientX < 32 || t.clientX > innerWidth - 32 || on.closest('input, select, textarea, [role=slider], [role=menu], [role=listbox]') ? null : t;
+  };
+  const end = (e: TouchEvent) => {
+    const t = e.changedTouches[0], x = from ? t.clientX - from.clientX : 0, y = from ? Math.abs(t.clientY - from.clientY) : 0;
+    from = null;
+    if (Math.abs(x) <= 60 || Math.abs(x) <= 2 * y) return;
+    own = true;
+    if (go(x < 0 ? 1 : -1)) listJump.at = e.timeStamp;
+  };
+  const stop = () => (from = null);
+  const press = (e: PointerEvent) => void ([own, early] = [false, e.timeStamp - listJump.at < 400]);
+  const click = (e: MouseEvent) => {
+    if (!e.detail || !(own || (early && missed(e)))) return;
+    e.stopPropagation();
+    e.preventDefault();
+  };
+  el.addEventListener('touchstart', start, { passive: true });
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', stop);
+  area.addEventListener('pointerdown', press, true);
+  area.addEventListener('click', click, true);
+  return () => {
+    el.removeEventListener('touchstart', start);
+    el.removeEventListener('touchend', end);
+    el.removeEventListener('touchcancel', stop);
+    area.removeEventListener('pointerdown', press, true);
+    area.removeEventListener('click', click, true);
+  };
+};
+
 const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'password', 'tel', 'url', 'range', 'date', 'time']);
 
 export const isTyping = (t: EventTarget | null) =>
@@ -120,6 +205,13 @@ export const notePress = (e: PointerEvent) => {
 export function pressedOn(e: MouseEvent, since = 0) {
   const press = pressOf(e);
   return !press || (press.at >= since && !press.beside && !press.second && press.path.includes(e.currentTarget!));
+}
+
+/** The finger landed beside the button that got its tap. */
+export function pressedBeside(e: MouseEvent) {
+  const press = pressOf(e), row = (e.currentTarget as Element).closest<HTMLElement>('[data-row]');
+  // A repriced order is drawn anew under the finger, with the same `data-row`.
+  return !!press && (press.beside || !press.path.some((t) => t instanceof Element && t.matches('.cancel')) || (!!row && !pressedRow(e, row)));
 }
 
 /** The press behind a click, or none for a click no press led to. */

@@ -10,7 +10,7 @@
   import { market } from '$lib/market/market.svelte';
   import { cancelLine, cancelling, SETTLE } from './chart/positionLines.svelte';
   import { toast } from './toast.svelte';
-  import { strayTap } from './touch';
+  import { pressedBeside, strayTap } from './touch';
   import Coin from './Coin.svelte';
   import CardSort from './CardSort.svelte';
   import SortHead from './SortHead.svelte';
@@ -105,7 +105,7 @@
   const act = (f: () => unknown) => async (e: MouseEvent) => {
     const button = e.currentTarget as HTMLElement;
     button.blur();
-    if (strayTap(e, '[data-row] button')) return;
+    if (strayTap(e, '[data-row] button') || (cards.current && button.classList.contains('cancel') && pressedBeside(e))) return;
     const moved = movedAt.get(button.closest<HTMLElement>('[data-row]')?.dataset.row) ?? -SETTLE;
     if (e.detail && e.timeStamp - moved < SETTLE) return toast.info('Orders just moved: check the row, then press again');
     try { await f(); }
@@ -278,13 +278,14 @@
   .head > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .cards.trading-rows > div.card { gap: 2px; padding-block: 2px; -webkit-tap-highlight-color: transparent; }
   .card[data-oid] { cursor: pointer; }
-  .card[data-oid]:not(.open) { flex-flow: row wrap; align-items: center; gap: 0 12px; }
+  .card[data-oid]:not(.open) { flex-flow: row wrap; align-items: center; gap: 6px 12px; }
   .card:not(.open) .head { flex-basis: 100%; }
-  .cols { flex: 1 1 0; }
+  /* Room for a part-filled size, such as 0.050 / 0.100. */
+  .card .cols { flex: 1 1 0; grid-template-columns: minmax(min-content, 1.25fr) repeat(2, minmax(min-content, 1fr)); }
   /* A field that reacts to a press keeps its own tap: the browser otherwise hands a near miss to the closest button, such as Cancel. */
   :is(.cols, .order-fields) > .field:active, .time > .num:active { opacity: 0.6; }
   /* Edit's room is kept when a card has only Cancel, so the columns line up from card to card. */
-  .card:not(.open) .actions { min-width: 5.6em; }
+  .card:not(.open) .actions { min-width: max(5.6em, 104px); }
   .wide { grid-column: span 2; }
   .field .value.trigger { color: var(--warn-text); }
   .field .value.market { color: var(--dim); }
@@ -292,8 +293,8 @@
   .order-fields { font-size: min(var(--fs), 4.6cqi); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; gap: 4px 8px; }
   .order-fields .field:nth-child(3n+2) { align-items: center; text-align: center; }
   .order-fields .field:nth-child(3n) { align-items: flex-end; text-align: right; }
-  .card .actions { display: flex; justify-content: flex-end; gap: 0 8px; margin-left: auto; }
-  .card .actions button { min-height: 32px; min-width: 24px; padding: 0; background: none; color: var(--accent); font-size: max(8px, calc(var(--fs) * 0.917)); font-weight: 500; white-space: nowrap; }
+  .card .actions { display: flex; justify-content: flex-end; gap: 0 16px; margin-left: auto; }
+  .card .actions button { min-height: 36px; min-width: 44px; padding: 0; text-align: right; background: none; color: var(--accent); font-size: max(8px, calc(var(--fs) * 0.917)); font-weight: 500; white-space: nowrap; }
   .card .actions button:hover { text-decoration: underline; }
   .card .actions .cancel { color: var(--sell-text); }
   .card .actions .cancel:disabled { color: var(--dim); }

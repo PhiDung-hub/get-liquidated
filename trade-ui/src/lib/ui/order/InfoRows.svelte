@@ -3,7 +3,8 @@
   import { isSpot, meta, quoteOf } from '$lib/market/meta.svelte';
   import { bbo } from '$lib/market/book.svelte';
   import { assetData } from '$lib/account/assetData.svelte';
-  import { positionOf } from '$lib/account/inventory.svelte';
+  import { liqDist, liqDistance, markOf, positionOf } from '$lib/account/inventory.svelte';
+  import { phone } from '$lib/ui/touch';
   import { fees, feeFor } from '$lib/account/fees.svelte';
   import { settings } from '$lib/settings/settings.svelte';
   import { estFill } from '$lib/orders/size';
@@ -13,7 +14,7 @@
 
   let { kind, isBuy, sz, px, ladder }: { kind: TicketKind; isBuy: boolean; sz: number; px: number; ladder: Draft[] } = $props();
 
-  type Row = { label: string; value: string; short?: string; testid?: string; struck?: string; note?: string };
+  type Row = { label: string; value: string; short?: string; testid?: string; struck?: string; note?: string; far?: { text: string; tone: string } };
   const coin = $derived(market.coin);
   const szDec = $derived(meta.byName.get(coin)?.szDecimals ?? 0);
   const spot = $derived(isSpot(coin));
@@ -26,6 +27,10 @@
   const fee = $derived(feeFor(coin));
   const na = (ok: boolean, f: () => string) => (sz > 0 && ok ? f() : 'N/A');
 
+  const far = $derived.by(() => {
+    const d = pos?.szi && pos.liqPx && phone.current ? liqDistance(pos) : NaN;
+    return d <= 10 ? { text: `(${pos!.liqPx! < markOf(pos!) ? '-' : '+'}${liqDist(pos!)})`, tone: d < 0.003 ? 'sell' : d < 0.01 ? 'warn' : 'dim' } : undefined;
+  });
   const slippage = $derived.by(() => {
     const mid = (bbo.bid + bbo.ask) / 2;
     const est = kind === 'market' && sz > 0 ? estFill(isBuy, sz) : null;
@@ -38,7 +43,7 @@
           { label: 'Start', value: na(ladder.length > 0, () => fmtPx(ladder[0].px, szDec, spot)) },
           { label: 'End', value: na(ladder.length > 0, () => fmtPx(ladder[ladder.length - 1].px, szDec, spot)) }
         ]
-      : spot ? [] : [{ label: 'Current Liq. Price', value: pos?.szi && pos.liqPx ? fmtPx(pos.liqPx, szDec) : 'N/A' }]),
+      : spot ? [] : [{ label: phone.current ? 'Liq. Price' : 'Current Liq. Price', value: pos?.szi && pos.liqPx ? fmtPx(pos.liqPx, szDec) : 'N/A', far }]),
     { label: 'Order Value', value: na(value > 0, () => usdc(value)), testid: 'panel-value' },
     ...(spot ? [] : [{ label: 'Margin Required', value: na(value > 0 && !!lev, () => usdc(ticket.reduceOnly ? 0 : value / lev!.value)) }]),
     ...(kind === 'market' ? [{ label: 'Slippage', value: `Est: ${slippage[0]} / Max: ${slippage[1]}`, short: `${slippage[0]} / ${slippage[1]}` }] : []),
@@ -49,7 +54,7 @@
 
 <div class="info">
   {#each rows as r (r.label)}
-    <div class="row"><span class="dim">{r.label}</span><span class="v" data-testid={r.testid} title={r.short && r.value}>{#if r.struck}<s class="dim" data-testid="panel-fees-base">{r.struck}</s>{' '}{/if}{#if r.short}<span class="full">{r.value}</span><span class="short">{r.short}</span>{:else}{r.value}{/if}{#if r.note}{' '}<span class="dim">{r.note}</span>{/if}</span></div>
+    <div class="row" class:far={r.far}><span class="dim">{r.label}</span><span class="v" data-testid={r.testid} title={r.short && r.value}>{#if r.struck}<s class="dim" data-testid="panel-fees-base">{r.struck}</s>{' '}{/if}{#if r.short}<span class="full">{r.value}</span><span class="short">{r.short}</span>{:else}{r.value}{/if}{#if r.note}{' '}<span class="dim">{r.note}</span>{/if}{#if r.far}{' '}<span class={r.far.tone} data-testid="panel-liq-distance">{r.far.text}</span>{/if}</span></div>
   {/each}
 </div>
 
@@ -57,8 +62,13 @@
   .info { display: grid; gap: 10px; font-size: var(--fs); font-variant-numeric: tabular-nums; }
   .row { display: flex; justify-content: space-between; gap: 8px; line-height: calc(var(--fs) * 1.25); }
   .v { color: var(--bright); text-align: right; }
+  /* A distance that does not fit wraps out of sight. */
+  .far > .dim { flex: none; }
+  .far > .v { height: calc(var(--fs) * 1.25); overflow: hidden; }
   .short { display: none; }
+  .warn { color: var(--warn-text); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
+    .info { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr)); gap: 4px 16px; }
     .full { display: none; }
     .short { display: inline; }
   }

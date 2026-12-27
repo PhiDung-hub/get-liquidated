@@ -35,6 +35,8 @@
   const blur = (e: Event) => (e.currentTarget as HTMLElement).blur();
   // A press on selected page text starts a native drag of it, which cancels the thumb's drag.
   const unselect = () => getSelection()?.removeAllRanges();
+  /** A finger that brushed the slider and then scrolled puts the leverage back. */
+  let before = 0;
   function typed(e: Event & { currentTarget: HTMLInputElement }) {
     // Leverage is whole: the cut keeps the "." of a typed 2.5 and drops the 5, so it never reads as 25×.
     const digits = (e.currentTarget.value = cutDecimals(e.currentTarget.value, 0));
@@ -63,7 +65,7 @@
   <p>Control the leverage used for {coin} positions. The maximum leverage is {a.maxLeverage}x.</p>
   <p>Max position size decreases the higher your leverage.</p>
   <div class="pick">
-    <input type="range" min="1" max={a.maxLeverage} step="1" bind:value aria-label="leverage" data-testid="leverage-slider" style:--fill="{fill}%" onpointerdown={unselect} onpointerup={blur} />
+    <input type="range" min="1" max={a.maxLeverage} step="1" bind:value aria-label="leverage" data-testid="leverage-slider" style:--fill="{fill}%" onpointerdown={() => (unselect(), (before = value))} onpointercancel={() => (value = before)} onpointerup={blur} />
     <label class="ui-field box">
       <input bind:this={box} inputmode="numeric" aria-label="leverage value" data-testid="leverage-input" required pattern="[0-9]+" {value} oninput={typed} onchange={(e) => (e.currentTarget.value = String(value))} />
       <span>x</span>
@@ -99,6 +101,6 @@
   hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--surface); }
   .risk { padding: 12px; border: 1px solid var(--sell); border-radius: var(--radius); color: var(--sell); background: color-mix(in srgb, var(--sell) 12%, transparent); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
-    input[type='range'] { height: 32px; }
+    input[type='range'] { height: 32px; touch-action: pan-y; }
   }
 </style>

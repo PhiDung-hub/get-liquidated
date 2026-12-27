@@ -6,9 +6,8 @@
 
   /** `busy`: a reload is under way. */
   let { reload, busy }: { reload: () => void; busy: boolean } = $props();
-  const SLOP = 12, FULL = 90;
-  let pulled = $state(0);
-  const ready = $derived(pulled >= FULL);
+  const SLOP = 12, FULL = 90, STAY = 200;
+  let pulled = $state(0), ready = $state(false);
 
   onMount(() => {
     let from: { x: number; y: number; on: Element; scrollers: Element[] } | null = null;
@@ -17,7 +16,15 @@
     const blocked = () => busy || !!ui.overlay || ui.chartFull || menus.open > 0 || !!openDialog() || document.documentElement.hasAttribute('data-keyboard');
     // A menu closes on the press itself, before the touch starts.
     const press = () => (covered = blocked());
+    // A quick flick reaches the distance too, so the finger has to stay past it; a still one sends no moves, so a timer tells.
+    let arming: ReturnType<typeof setTimeout> | undefined;
+    const disarm = () => {
+      clearTimeout(arming);
+      arming = undefined;
+      ready = false;
+    };
     const end = () => {
+      disarm();
       from?.on.removeEventListener('touchmove', move as EventListener);
       from?.on.removeEventListener('touchend', release);
       from?.on.removeEventListener('touchcancel', end);
@@ -42,6 +49,8 @@
       const dx = Math.abs(e.touches[0].clientX - from.x), dy = e.touches[0].clientY - from.y;
       if (e.touches.length !== 1 || !atTop(from.scrollers) || (!pulled && (dy < -SLOP || (dx > SLOP && dx > dy)))) return end();
       pulled = dy > SLOP ? dy : 0;
+      if (pulled < FULL) disarm();
+      else arming ??= setTimeout(() => (ready = true), STAY);
     };
     const release = () => {
       const go = from && ready;

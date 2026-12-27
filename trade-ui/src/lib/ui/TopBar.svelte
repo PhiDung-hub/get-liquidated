@@ -296,6 +296,7 @@
   :global(:root[data-theme='paper']) .bar .logo { filter: brightness(0.4); }
   .bar [data-testid='settings-button'] { background: none; border: 1px solid var(--line); border-radius: var(--radius); font-size: calc(var(--fs) * 1.333); }
   .spacer { flex: 1 0 0; }
+  .bar .chip-track { padding-block: 0; }
   .bar .chip[aria-current='true'] { background: none; }
   .bar .chip[aria-current='true'] .coin { color: var(--accent); }
   .connect { background: var(--accent); color: var(--bg); font-weight: 600; padding: 6px 14px; border-radius: var(--radius); }
@@ -312,4 +313,12 @@
   .sock { display: flex; align-items: center; padding: 0 2px; }
   .sock i { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius); background: var(--sell); }
   .sock i.ok { background: var(--buy); }
+  /* Unfolded or held sideways, the market and the pinned ones share one row. */
+  @media (min-width: 600px) and (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
+    .bar { flex: 99 1 calc(var(--fs) * 14 + 130px); min-width: 0; order: 1; padding-block: 6px; }
+    .bar .logo, .bar .px { display: none; }
+    .ticker { flex: 1 1 auto; }
+    .ticker:has(> .stats) { flex-basis: 100%; }
+    .migration-suggestion { flex: 1 0 100%; order: 2; }
+  }
 </style>

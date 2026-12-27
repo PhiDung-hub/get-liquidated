@@ -357,15 +357,14 @@
     if (closePressed || !e.detail) void closeLine(market.coin);
   };
   type GroupRow = (typeof lineLabels.groups)[number]['rows'][number];
-  const SORTS = { pnl: (r: GroupRow) => r.pnl ?? 0, pos: (r: GroupRow) => r.projected };
   /** A view order only: # keeps each order's place in fill order, which the effects and totals are computed in. */
-  let groupSort = $state<{ key: keyof typeof SORTS; dir: 1 | -1 } | null>(null);
-  const cycleSort = (key: keyof typeof SORTS) => (groupSort = groupSort?.key !== key ? { key, dir: -1 } : groupSort.dir === -1 ? { key, dir: 1 } : null);
+  let groupSort = $state<1 | 0 | -1>(0);
+  const cycleSort = () => (groupSort = groupSort === 0 ? -1 : groupSort === -1 ? 1 : 0);
   let groupThrough = $state<number | null>(null);
   const sortRows = (rows: GroupRow[]) => {
     const numbered = rows.map((r, n) => ({ r, n }));
-    const by = groupSort;
-    return by ? numbered.sort((a, b) => by.dir * (SORTS[by.key](a.r) - SORTS[by.key](b.r)) || a.n - b.n) : numbered;
+    const dir = groupSort;
+    return dir ? numbered.sort((a, b) => dir * ((a.r.pnl ?? 0) - (b.r.pnl ?? 0)) || a.n - b.n) : numbered;
   };
   // A row that moves when another leaves or joins the open list slides there from its last place. Svelte drops a leaving row before any effect runs,
   // so places are re-measured after everything that moves the list (a flip, its tag, a resize, a scroll) and compared when the rows change.
@@ -1320,12 +1319,8 @@
     {#if railMore}<div class="rail-menu" data-testid="rail-menu">{#each railItems.slice(railFit) as it (it.id)}{@render railButton(it)}{/each}</div>{/if}
   </div>
 {/snippet}
-{#snippet sortHead(key: keyof typeof SORTS, label: string, title = '')}
-  {@const dir = groupSort?.key === key ? groupSort.dir : 0}
-  <span class="sort" class:sorted={dir} role="button" tabindex="0" data-testid="group-sort-{key}" title={`${title ? title + ' ' : ''}Click to sort; a third click restores fill order.`} aria-label="Sort by {label}" onclick={() => cycleSort(key)} onkeydown={(e) => e.key === 'Enter' && cycleSort(key)}>{label}{dir ? (dir < 0 ? ' ▾' : ' ▴') : ''}</span>
-{/snippet}
 {#snippet groupRows(g: (typeof lineLabels.groups)[number])}
-  <div class="group-heading"><span>#</span><span>Price</span><span>Size</span>{#if !spot}{@render sortHead('pnl', 'Fill effect', 'PnL is what the fill closes, in price order, against the current entry, before fees.')}{/if}{@render sortHead('pos', spot ? 'Σ filled' : 'Σ position')}<span></span></div>
+  <div class="group-heading"><span>#</span><span>Price</span><span>Size</span>{#if !spot}<span class="sort" class:sorted={groupSort} role="button" tabindex="0" data-testid="group-sort-pnl" title="PnL is what the fill closes, in price order, against the current entry, before fees. Click to sort; a third click restores fill order." aria-label="Sort by Fill effect" onclick={cycleSort} onkeydown={(e) => e.key === 'Enter' && cycleSort()}>Fill effect{groupSort ? (groupSort < 0 ? ' ▾' : ' ▴') : ''}</span>{/if}<span>{spot ? 'Σ filled' : 'Σ position'}</span><span></span></div>
   {#each sortRows(g.rows) as { r, n } (r.key)}
     <div class="row" class:through={groupThrough !== null && n <= groupThrough} class:under={r.under} class:opening={r.phase !== 'close'} role="row" tabindex="0" onpointerenter={() => (groupThrough = n)} onpointerleave={() => (groupThrough = null)} onfocus={() => (groupThrough = n)} onblur={() => (groupThrough = null)} data-phase={r.phase} data-position={r.projected} data-testid="group-row" data-oid={r.o.oid}>
       <span class="n">{n + 1}</span>{' '}{#each r.cells as c, i}<span class:price={i === 0} class:detail={i === 2} data-testid={i === 2 ? 'group-effect' : undefined}>{#if i === 2}{#if c}<span class="transition">{c}</span>{/if}{#if r.pnl !== undefined}{#if c}<span class="effect-separator">{' · '}</span>{/if}<b class="pnl" class:buy={r.pnl > 0} class:sell={r.pnl < 0}>{signed(r.pnl)}</b>{/if}{:else}{c}{/if}</span>{' '}{/each}

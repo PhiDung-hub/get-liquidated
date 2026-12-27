@@ -9,7 +9,7 @@
     { key: 'entry', label: 'Entry', value: (p) => p.entryPx, fixed: true },
     { key: 'mark', label: 'Mark', value: (p) => mark(p), fixed: true },
     { key: 'pnl', label: 'uPnL (ROE)', value: (p) => p.uPnl, title: 'excl. funding & fees' },
-    { key: 'liq', label: 'Liq. (dist)', value: (p) => p.liqPx },
+    { key: 'liq', label: 'Liq. (dist)', value: (p) => { const d = liqDistance(p); return Number.isFinite(d) ? d : null; } },
     { key: 'margin', label: 'Margin', value: (p) => p.marginUsed },
     { key: 'funding', label: 'Funding', value: (p) => -p.fundingSinceOpen }
   ], '');

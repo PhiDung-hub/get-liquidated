@@ -7,7 +7,7 @@ import { market } from '$lib/market/market.svelte';
 import { bbo } from '$lib/market/book.svelte';
 import { LAST_ANSWER_MS } from '$lib/transport/clock';
 import { orderInfo } from '$lib/transport/info';
-import { noAnswer, socket } from '$lib/transport/ws.svelte';
+import { TransportError, noAnswer, socket } from '$lib/transport/ws.svelte';
 import { inventory, positionOf } from '$lib/account/inventory.svelte';
 import { filledSizeOf, fillEvents, fills } from '$lib/account/fills.svelte';
 import { isTrailing, openCount, openOrders, unlisted, type OpenOrder } from '$lib/account/orders.svelte';
@@ -232,7 +232,12 @@ export async function closeRef(coin: string, isBuy: boolean): Promise<number> {
   const asked = Date.now();
   return aggressorRef(coin, isBuy).catch((e) => {
     // A read gives up after 5 s, so a longer one slept through, and the mark is from before.
-    if (e instanceof EmptySide || !socket.live || Date.now() - asked > 8000) throw e;
+    if (e instanceof EmptySide || Date.now() - asked > 8000) throw e;
+    // The socket had just died under the read: this one and the close go over REST.
+    if (!socket.live) {
+      if (e instanceof TransportError && e.kind === 'timeout') return touchPx(coin, !isBuy);
+      throw e;
+    }
     try { return markOf(coin); } catch { throw e; }
   });
 }

@@ -138,10 +138,10 @@
   {/if}
 {/snippet}
 {#snippet fundingValue(since: number | null, today: number | null, hourly: number | null, total = false)}
-  {@const details = `Since open  ${fundingAmount(since)}\nToday UTC  ${fundingAmount(today)}\nEst. / hr  ${fundingAmount(hourly)}\nEst. / day  ${fundingAmount(hourly === null ? null : hourly * 24)}`}
+  {@const details = `Since open\t${fundingAmount(since)}\nToday UTC\t${fundingAmount(today)}\nEst. / hr\t${fundingAmount(hourly)}\nEst. / day\t${fundingAmount(hourly === null ? null : hourly * 24)}`}
   <button type="button" class="funding-value num" class:buy={(since ?? 0) > 0} class:sell={(since ?? 0) < 0}
     data-testid={total ? 'positions-total-funding' : 'position-funding'} data-help-detail={details}
-    aria-label={`${total ? 'Total funding for open positions' : 'Position funding'}. ${details.replaceAll('\n', '. ')}`}>
+    aria-label={`${total ? 'Total funding for open positions' : 'Position funding'}. ${details.replaceAll('\n', '. ').replaceAll('\t', ' ')}`}>
     {since === null ? '—' : Math.abs(since) >= 1000 && cards.current ? `${since < 0 ? '-' : ''}$${fmtCompact(Math.abs(since))}` : since !== 0 && Math.abs(since) < 0.01 ? fundingAmount(since) : fmtUsdShort(since)}
   </button>
 {/snippet}

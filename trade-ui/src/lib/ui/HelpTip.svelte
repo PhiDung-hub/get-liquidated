@@ -153,12 +153,21 @@
   });
 </script>
 
+<!-- `label<tab>amount` lines: two columns, received green and paid red. -->
+{#snippet amounts(text: string)}
+  <span class="amounts">
+    {#each text.split('\n').map((line) => line.split('\t')) as [label, amount] (label)}
+      <span class="dim">{label}</span> <span class="num" class:buy={amount.startsWith('+')} class:sell={amount.startsWith('-')}>{amount}</span>
+    {/each}
+  </span>
+{/snippet}
+
 {#if tip}
   <!-- Kept on the screen and out of the notch. clamp() applies its minimum last, so a tip taller than the screen shows its start. -->
   <!-- A popover, so it shows over the fullscreen chart and its order lists, which are in the top layer. -->
   <div bind:this={box} popover="manual" {@attach (n) => n.showPopover?.()} bind:offsetWidth={width} bind:offsetHeight={height} class="help-tip" role="tooltip" data-testid="help-tip"
     style:left="clamp(8px + env(safe-area-inset-left), {tip.x - width / 2}px, 100% - {width + 8}px - env(safe-area-inset-right))"
-    style:top="clamp(8px + env(safe-area-inset-top), {tip.above ? tip.y - height : tip.y}px, 100% - {height + 8}px - env(safe-area-inset-bottom))">{#if tip.emphasizeNumbers}{#each tip.text.split(/(-?\d[\d,]*(?:\.\d+)?)/) as part, i}{#if i % 2}<strong class="num">{part}</strong>{:else}{part}{/if}{/each}{:else}{tip.text}{/if}</div>
+    style:top="clamp(8px + env(safe-area-inset-top), {tip.above ? tip.y - height : tip.y}px, 100% - {height + 8}px - env(safe-area-inset-bottom))">{#if tip.emphasizeNumbers}{#each tip.text.split(/(-?\d[\d,]*(?:\.\d+)?)/) as part, i}{#if i % 2}<strong class="num">{part}</strong>{:else}{part}{/if}{/each}{:else if tip.text.includes('\t')}{@render amounts(tip.text)}{:else}{tip.text}{/if}</div>
 {/if}
 
 <style>
@@ -169,5 +178,7 @@
   }
   /* A phone held sideways: a wider, shorter tip ends above the dialog's Confirm. */
   @media (max-height: 500px) { .help-tip { max-width: min(560px, calc(100vw - 16px)); } }
+  .amounts { display: grid; grid-template-columns: auto auto; gap: 2px 16px; }
+  .amounts .num { text-align: right; }
   strong { color: var(--bright); font-weight: 700; white-space: nowrap; }
 </style>

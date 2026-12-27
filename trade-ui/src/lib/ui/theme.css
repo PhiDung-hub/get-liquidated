@@ -136,5 +136,5 @@ td { padding: 3px 8px; white-space: nowrap; }
 }
 /* So must a tap that closes a dialog or the market list over the ticket, or that opens the Trade tab. The whole ticket, as a finger near its button would reach the slider. */
 @media (max-width: 900px), (pointer: coarse) {
-  :root:not(:has([role=dialog])) [data-testid=panel] { animation: arm 350ms; }
+  :root:not([data-dialog]) [data-testid=panel] { animation: arm 350ms; }
 }

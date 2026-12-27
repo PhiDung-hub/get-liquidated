@@ -246,10 +246,14 @@
     }, 3000);
     const noPinch = (e: Event) => { if (phone.current) e.preventDefault(); };
     document.addEventListener('gesturestart', noPinch);
+    // Not :has() in CSS: with it Chrome restyles the whole page for every element added.
+    const dialogs = new MutationObserver(() => document.documentElement.toggleAttribute('data-dialog', !!document.querySelector('[role=dialog]')));
+    dialogs.observe(document.body, { subtree: true, childList: true });
     const guard = (e: BeforeUnloadEvent) => !leaving && sending() && e.preventDefault();
     addEventListener('beforeunload', guard);
     return () => {
       clearTimeout(due);
+      dialogs.disconnect();
       document.removeEventListener('visibilitychange', wake);
       removeEventListener('online', wake);
       clearTimeout(warm);

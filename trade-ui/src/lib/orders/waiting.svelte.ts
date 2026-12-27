@@ -107,14 +107,15 @@ export function forgetWaiting(user?: string) {
   if (n) toast.info(`${n} candle-close order${n > 1 ? 's' : ''} removed`);
 }
 /** One that only closes goes with the position it was seen to close, or it would close the coin's next one. */
-function followPositions() {
+function followPositions(pushed: boolean) {
   for (const o of waitingOrders()) {
     if (!o.drafts[0].reduceOnly || !inventory.dexStates.some((d) => d.dex === dexOf(o.coin))) continue;
     const szi = positionOf(o.coin)?.szi ?? 0;
     const closes = buys(o) ? szi < 0 : szi > 0;
     if (closes === !!o.held) continue;
     if (closes) update(o, { held: true });
-    else if (dropWaiting((x) => x.id === o.id)) toast.info(`${titleOf(o)}: candle-close order cancelled, its position is closed`, sideOf(buys(o)));
+    // Another tab may have seen a position this one has yet to hear of.
+    else if (pushed && dropWaiting((x) => x.id === o.id)) toast.info(`${titleOf(o)}: candle-close order cancelled, its position is closed`, sideOf(buys(o)));
   }
 }
 
@@ -217,10 +218,13 @@ export function startWaiting() {
       navigator.locks?.request('trade-ui-waiting', { mode: 'shared' }, () => new Promise<void>((done) => awake.signal.addEventListener('abort', () => done()))).catch(() => {});
       return () => (clearInterval(timer), off(), awake.abort());
     });
+    let judged = inventory.positions;
     $effect(() => {
-      if (!session.master || !inventory.loaded || !socket.live) return;
-      void [inventory.positions, inventory.dexStates, waitingRows()];
-      untrack(followPositions);
+      const { positions, loaded } = inventory;
+      void waitingRows();
+      if (!session.master || !loaded) return;
+      untrack(() => followPositions(positions !== judged));
+      judged = positions;
     });
     $effect(() => {
       const master = session.master;

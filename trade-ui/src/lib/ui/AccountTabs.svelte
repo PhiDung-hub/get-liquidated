@@ -63,8 +63,11 @@
   }
   const swipe = swipeSteps((by) => {
     const next = TABS[TABS.findIndex(([id]) => id === shown) + by];
-    if (next) ui.bottomTab = next[0];
-    return !!next;
+    if (!next) return false;
+    ui.bottomTab = next[0];
+    const lists = document.querySelector('[data-testid="phone-positions"]'), page = lists?.closest('[data-testid="phone"]');
+    if (lists && page && lists.getBoundingClientRect().top < page.getBoundingClientRect().top) lists.scrollIntoView({ block: 'start', behavior: 'instant' });
+    return true;
   }, (e) => !!(e.target as Element).closest('.card button:not(.chevron), [data-testid=panel-submit], [data-testid=line-cancel], [data-testid=line-close]') && (missed(), true));
   const coinOptions = $derived([
     { value: '', label: 'All coins', testid: 'account-coin-all' },

@@ -189,6 +189,7 @@
 {/if}
 
 {#snippet price(o: OpenOrder)}<span class="value num" class:market={atMarket(o)}>{priceOf(o)}</span>{/snippet}
+{#snippet tif(o: OpenOrder)}{#if o.tif && !o.isTrigger}<div class="field"><span class="label">Time in force</span><span class="value">{o.tif}</span></div>{/if}{/snippet}
 {#snippet cancelAll()}<button class="sweep" data-testid="cancel-all-open" onclick={(e) => sweepOf(e, 'cancel', true)}>Cancel All</button>{/snippet}
 {#snippet actions(o: OpenOrder)}{#if editable(o)}<button class="edit" data-testid="order-edit" disabled={!live.has(foldKey(o))} onclick={act(() => editOrder(o))}>Edit</button>{/if}<button class="cancel" disabled={cancelling.has(o.oid) || !live.has(foldKey(o))} onclick={act(() => cancel(o))}>Cancel</button>{/snippet}
 
@@ -217,8 +218,9 @@
             {#if trigger || exitsOf(o)}<div class="field"><span class="label">{trigger ? 'Trigger' : 'TP / SL'}</span><span class="value num trigger" data-help-detail={waiting(o)}>{triggerOf(o)}</span></div>{/if}
             <div class="field"><span class="label" class:on={orderSorter.key === 'value'}>Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>
             <div class="field" title={margin.note}><span class="label" class:on={orderSorter.key === 'margin'}>Margin</span><span class="value num" data-testid="order-margin">{marginText(margin)}</span></div>
+            {#if !(trigger || exitsOf(o))}{@render tif(o)}{/if}
             <div class="field"><span class="label" class:on={orderSorter.key === 'time'}>Time (UTC)</span><span class="value num">{time}</span></div>
-            {#if o.tif && !o.isTrigger}<div class="field"><span class="label">Time in force</span><span class="value">{o.tif}</span></div>{/if}
+            {#if trigger || exitsOf(o)}{@render tif(o)}{/if}
           </div>
         {:else}
           <div class="cols" class:part={o.sz !== o.origSz && !trigger} data-testid="order-summary">

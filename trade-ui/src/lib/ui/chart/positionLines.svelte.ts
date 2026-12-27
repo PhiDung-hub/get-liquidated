@@ -815,6 +815,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     const swiped = (m: MouseEvent) => early(m) && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) >= SWIPE;
     const move = (m: MouseEvent) => {
       if (finger ? other(m) || (held && !held.finger) : held?.finger) return;
+      if (!finger && !(m.buttons & 1)) return cancel();
       // A busy page gets its moves merged into one, stamped as the last.
       if (swiped(m) || (finger && (m as PointerEvent).getCoalescedEvents?.().some(swiped))) return undo(), own();
       if (early(m)) return void (last = m);
@@ -861,7 +862,12 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     window.addEventListener('keydown', key, { capture: true, signal });
     // A release outside the window is never seen, so a later click there must not send.
     window.addEventListener('blur', cancel, { signal });
-    if (!finger) return true;
+    // The browser keeps the Esc that leaves full screen, and its right-click menu keeps both releases.
+    document.addEventListener('fullscreenchange', cancel, { signal });
+    if (!finger) {
+      window.addEventListener('contextmenu', cancel, { signal });
+      return true;
+    }
     // A second finger, a touch the browser took and a turn of the phone all drop it.
     for (const type of ['pointerdown', 'pointercancel']) window.addEventListener(type, cancel, { capture: true, signal });
     matchMedia('(orientation: portrait)').addEventListener('change', cancel, { signal });

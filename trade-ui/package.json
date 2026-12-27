@@ -1,7 +1,7 @@
 {
   "name": "@trading/trade-ui",
   "private": true,
-  "version": "1.2.209",
+  "version": "1.2.210",
   "type": "module",
   "scripts": {
     "dev": "vite dev",

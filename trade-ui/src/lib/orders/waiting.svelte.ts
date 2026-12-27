@@ -190,7 +190,8 @@ async function lookUp(o: Waiting) {
 const running = new Set<string>();
 function look() {
   const heard = lastHeard();
-  for (const o of waitingRows()) {
+  // One that only closes goes first: after an entry the other way it would find nothing left to close.
+  for (const o of [...waitingRows()].sort((a, b) => +b.drafts[0].reduceOnly - +a.drafts[0].reduceOnly)) {
     const work = o.state === 'waiting' && heard >= closeAt(o) + SETTLE_MS ? judge : o.state === 'sending' && heard > (o.until ?? 0) + LOST_MS ? lookUp : null;
     if (!work || running.has(o.id)) continue;
     running.add(o.id);

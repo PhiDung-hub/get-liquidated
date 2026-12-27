@@ -3,6 +3,7 @@
   import { nameOf, symOf } from '$lib/market/meta.svelte';
   import { fillTicket, unusable } from '$lib/orders/fillTicket';
   import { toast } from '$lib/ui/toast.svelte';
+  import { pressedOn } from '$lib/ui/touch';
   import { fmtSz } from '$lib/util/format';
   import { detail, refers } from './AiMessage.svelte';
 
@@ -57,7 +58,7 @@
   {/if}
   <p class="meta dim"><span data-testid="ai-confidence">{Math.round(s.confidence * 100)}%</span> · <span data-testid="ai-age">{age}</span></p>
   <div class="actions">
-    <button class="use" data-testid="ai-use" disabled={!!blocked} title={blocked || 'Fill the order form with this; nothing is sent'} onclick={tap(() => useSuggestion(s))}>Use</button>
+    <button class="use" data-testid="ai-use" disabled={!!blocked} title={blocked || 'Fill the order form with this; nothing is sent'} onclick={(e) => pressedOn(e) && tap(() => useSuggestion(s))(e)}>Use</button>
     <button data-testid="ai-dismiss" onclick={tap(() => act(s.id, 'dismissed'))}>Dismiss</button>
     <button data-testid="ai-later" onclick={tap(() => act(s.id, 'later'))}>Later</button>
   </div>

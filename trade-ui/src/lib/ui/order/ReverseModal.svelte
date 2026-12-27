@@ -52,9 +52,9 @@
     <div><abbr class="dim" data-testid="reverse-help" title={help}>Ending position</abbr><span class:buy={!long} class:sell={long}>{long ? 'short' : 'long'} {fmtSz(sz - held, d)}</span></div>
   </div>
   {#if orders}<p class="warn" data-testid="reverse-exits">{orders} open {orders === 1 ? 'order stays' : 'orders stay'} after the flip: set your exits again.</p>{/if}
-  {#if short}<p class="warn" data-testid="reverse-margin">{sz} {symOf(coin)} is more than the margin may allow: HL can refuse it.</p>{/if}
+  {#if short}<p class="warn" data-testid="reverse-margin">{fmtSz(sz)} {symOf(coin)} is more than the margin may allow: HL can refuse it.</p>{/if}
   {#if error}<p class="err" data-testid="reverse-error">{error}</p>{/if}
-  <p data-testid="reverse-summary">Reverse · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {sz} {symOf(coin)} at market</p>
+  <p data-testid="reverse-summary">Reverse · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {fmtSz(sz)} {symOf(coin)} at market</p>
 </Dialog>
 
 <style>

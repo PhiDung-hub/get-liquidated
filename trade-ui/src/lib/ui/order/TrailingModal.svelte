@@ -91,7 +91,7 @@
     {#if activation !== null}<p class="warn" data-testid="trailing-pending"><abbr title="Price can move away and never reach it, and this order will not protect you.">No stop until activation</abbr></p>{/if}
   </div>
   {#if error}<p class="err" data-testid="trailing-error">{error}</p>{/if}
-  <p data-testid="trailing-summary">Trailing Stop · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {sz} {symOf(coin)} reduce-only</p>
+  <p data-testid="trailing-summary">Trailing Stop · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {fmtSz(sz)} {symOf(coin)} reduce-only</p>
 </Dialog>
 
 <style>

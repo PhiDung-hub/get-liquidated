@@ -94,11 +94,11 @@
   const movedAt = new Map<string | undefined, number>();
   let before = new Map<string | undefined, number>();
   $effect.pre(() => {
-    void [list, chaseList, waits];
+    void [list, chaseList, waits, folds.size];
     before = tops();
   });
   $effect(() => {
-    void [list, chaseList, waits];
+    void [list, chaseList, waits, folds.size];
     for (const [row, top] of tops()) if (before.size && Math.abs(top - (before.get(row) ?? Infinity)) > 4) movedAt.set(row, performance.now());
   });
   // A row that has just moved under the pointer ignores a press: it was aimed at the row that was there. A key stays on its own row.
@@ -221,7 +221,7 @@
             {#if o.tif && !o.isTrigger}<div class="field"><span class="label">Time in force</span><span class="value">{o.tif}</span></div>{/if}
           </div>
         {:else}
-          <div class="cols" data-testid="order-summary">
+          <div class="cols" class:part={o.sz !== o.origSz && !trigger} data-testid="order-summary">
             <div class="field"><span class="label">Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'} title={sizeHint(o)}>{whole(o) ? 'All' : sizeText(o)}</span></div>
             {#if !isTrailing(o)}<div class="field"><span class="label">Price</span>{@render price(o)}</div>{/if}
             {#if trigger}<div class="field" class:wide={isTrailing(o)}><span class="label">Trigger</span><span class="value num trigger">{triggerOf(o)}</span></div>{/if}
@@ -282,6 +282,7 @@
   .card:not(.open) .head { flex-basis: 100%; }
   /* Room for a part-filled size, such as 0.050 / 0.100. */
   .card .cols { flex: 1 1 0; grid-template-columns: minmax(min-content, 1.25fr) repeat(2, minmax(min-content, 1fr)); }
+  .card .cols.part { grid-template-columns: minmax(min-content, max-content) minmax(min-content, 1fr); }
   /* A field that reacts to a press keeps its own tap: the browser otherwise hands a near miss to the closest button, such as Cancel. */
   :is(.cols, .order-fields) > .field:active, .time > .num:active { opacity: 0.6; }
   /* Edit's room is kept when a card has only Cancel, so the columns line up from card to card. */

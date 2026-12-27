@@ -103,5 +103,5 @@
   </Field>
   <p class="dim">Was {fmtSz(seen, d)} at {fmtPx(first.limitPx, d, t.spot)}. Same side, TIF and reduce-only; one modify, nothing sent before Confirm.</p>
   {#if error}<p class="err" data-testid="edit-error">{error}</p>{/if}
-  <p data-testid="edit-summary"><span class:buy={isBuy} class:sell={!isBuy}>{isBuy ? 'Buy' : 'Sell'}</span> {sz} {symOf(coin)}{px > 0 ? ` at ${px} · ${fmtIn(sz * px, quoteIn(coin))}` : ''}</p>
+  <p data-testid="edit-summary"><span class:buy={isBuy} class:sell={!isBuy}>{isBuy ? 'Buy' : 'Sell'}</span> {fmtSz(sz)} {symOf(coin)}{px > 0 ? ` at ${px} · ${fmtIn(sz * px, quoteIn(coin))}` : ''}</p>
 </Dialog>

@@ -137,7 +137,7 @@
     {/each}
   </div>
   <div class="rows">
-    <p data-testid="close-summary">Close · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {sz} {symOf(coin)}{limit ? (px > 0 ? ` at ${px}` : '') : ' at market'}</p>
+    <p data-testid="close-summary">Close · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {fmtSz(sz)} {symOf(coin)}{limit ? (px > 0 ? ` at ${px}` : '') : ' at market'}</p>
     <span class="est"><abbr class="dim" data-testid="close-help" title={help}>PnL</abbr> <span data-testid="close-pnl" class:buy={pnl > 0} class:sell={pnl < 0}>{fmtUsd(pnl)}</span></span>
     <p class="fee dim" data-testid="close-fee"><abbr title="Closing fee at your current rates: maker {fmtNum(rate.maker * 100, 4)}% when the order rests first, taker {fmtNum(rate.taker * 100, 4)}% when it fills at once.">Fee</abbr>
       <span><span class:on={limit && tif !== 'Ioc'}>Maker {cost(feeAt(rate.maker))}</span> · <span class:on={!makerOnly}>Taker {cost(feeAt(rate.taker))}</span></span></p>

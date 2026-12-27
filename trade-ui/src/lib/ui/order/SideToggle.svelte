@@ -20,5 +20,5 @@
   button { position: relative; padding: 0; background: none; border: 0; border-radius: var(--radius); color: var(--buy-text); font: inherit; cursor: pointer; transition: color 0.1s; }
   button:last-child { color: var(--sell-text); }
   button.on { color: var(--bg); }
-  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { button { white-space: nowrap; font-size: min(1em, 4.4vw); } }
+  @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { button { white-space: nowrap; font-size: min(1em, 4.4vw); } :global(:root[data-theme='bloomberg']) button { font-size: min(1em, 3.4vw); } }
 </style>

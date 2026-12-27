@@ -153,11 +153,11 @@
   });
 </script>
 
-<!-- `label<tab>amount` lines: two columns, received green and paid red. -->
+<!-- `label<tab>amount` lines: two columns, + green and - red. A line without a tab takes the whole width. -->
 {#snippet amounts(text: string)}
   <span class="amounts">
-    {#each text.split('\n').map((line) => line.split('\t')) as [label, amount] (label)}
-      <span class="dim">{label}</span> <span class="num" class:buy={amount.startsWith('+')} class:sell={amount.startsWith('-')}>{amount}</span>
+    {#each text.split('\n').map((line) => line.split('\t')) as [label, amount], i (i)}
+      {#if amount}<span class="dim">{label}</span> <span class="num" class:buy={amount.startsWith('+')} class:sell={amount.startsWith('-')}>{amount}</span>{:else}<span class="whole">{label}</span>{/if}
     {/each}
   </span>
 {/snippet}
@@ -180,5 +180,6 @@
   @media (max-height: 500px) { .help-tip { max-width: min(560px, calc(100vw - 16px)); } }
   .amounts { display: grid; grid-template-columns: auto auto; gap: 2px 16px; }
   .amounts .num { text-align: right; }
+  .whole { grid-column: 1 / -1; }
   strong { color: var(--bright); font-weight: 700; white-space: nowrap; }
 </style>

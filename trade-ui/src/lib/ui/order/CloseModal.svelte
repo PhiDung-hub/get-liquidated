@@ -39,7 +39,10 @@
     { value: 'Ioc', label: 'IOC', testid: 'close-tif-ioc', description: 'Immediate or cancel. Cancels any quantity that cannot fill immediately.' }
   ];
   let top = $state(initialTop);
-  const sending = confirming(() => error, () => closePart(coin, sz, limit ? px : undefined, limit ? undefined : fresh(), undefined, tif).then((made) => made.some((e) => e.state === 'resting' || e.state === 'filled') && sent?.()), () => !held || long !== opened);
+  const sending = confirming(() => error, () => closePart(coin, sz, limit ? px : undefined, limit ? undefined : fresh(), undefined, tif).then((made) => {
+    if (made.some((e) => e.state === 'resting' || e.state === 'filled')) sent?.();
+    return !made.length || made.some((e) => e.state !== 'error');
+  }), () => !held || long !== opened);
 
   // A close buys back a short: the mid rounds toward the close's own side, so it never crosses.
   const mid = () => roundPx((top.bid + top.ask) / 2, t, !long);

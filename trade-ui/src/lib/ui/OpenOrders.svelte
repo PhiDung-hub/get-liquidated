@@ -198,7 +198,7 @@
       {@const margin = orderMargin(o)}
       {@const time = fmtTime(o.timestamp)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="card" class:open class:gone={!live.has(orderKey(o))} data-testid="order-row" data-oid={o.oid} data-row={orderKey(o)} onclick={(e) => !(e.target as Element).closest('button, [data-help], abbr') && folds.toggle(orderKey(o))}>
+      <div class="card" class:open class:gone={!live.has(orderKey(o))} data-testid="order-row" data-oid={o.oid} data-row={orderKey(o)} onclick={(e) => !(e.target as Element).closest('button, [data-help], [data-help-detail], abbr') && folds.toggle(orderKey(o))}>
         <div class="head">
           <span>{@render ticker(o.coin)} <b class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{dirOf(o)}</b> <span class="dim">{cardType(o)}</span></span>
           <span class="time"><span class="num" class:dim={orderSorter.key === 'time'} title="{time} UTC" data-testid="order-value">{orderSorter.key === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span><button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), folds.toggle(orderKey(o)), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>

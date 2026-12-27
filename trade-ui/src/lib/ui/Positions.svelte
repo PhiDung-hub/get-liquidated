@@ -99,10 +99,9 @@
     const a = meta.byName.get(p.coin);
     if (!a) return { text: '—', title: `${p.coin} is not in the market list` };
     const m = maintenance(a, p.positionValue);
-    const less = m.deduction ? ` − ${fmtUsd(m.deduction)} tier deduction` : '';
     return {
       text: fmtUsdShort(m.margin),
-      title: `used: this position's margin from HL (value ÷ leverage). maint: value ${fmtUsd(p.positionValue)} × ${(m.rate * 100).toFixed(3)}%${less} = ${fmtUsd(m.margin)}, where the rate is 1 / (2 × max leverage of the tier the value falls in, from ${p.coin}'s margin table). Cross positions are liquidated when account value falls below the sum of their maint.\n\nCross margin is your account balance, shared by every cross position: Hyperliquid adds or removes margin only on isolated positions, so add margin here by depositing USDC on Hyperliquid. An open position can't switch to isolated.`
+      title: `Margin used\t${fmtUsd(p.marginUsed)}\nValue\t${fmtUsd(p.positionValue)}\nRate\t${(m.rate * 100).toFixed(3)}%${m.deduction ? `\nTier deduction\t${fmtUsd(m.deduction)}` : ''}\nMaintenance\t${fmtUsd(m.margin)}\nCross positions share your balance and are liquidated when it falls below their total maintenance. Add margin by depositing USDC. An open position can't switch to isolated.`
     };
   }
   function adjust(e: MouseEvent, coin: string) {
@@ -126,9 +125,9 @@
 </script>
 
 {#snippet coinCell(p: Position)}<span class="identity"><button class="link" class:buy={p.szi > 0} class:sell={p.szi < 0} onclick={() => openMarket(p.coin)}><Coin coin={p.coin} /></button>{#if canTrade}<button class="leverage" title="Adjust leverage" aria-label="Adjust {p.coin} leverage, now {p.leverage.value}×" data-testid="position-leverage" onclick={(e) => act(e, { kind: 'leverage', coin: p.coin })}>{p.leverage.value}×</button>{:else}<span class="leverage" data-help title="Configured leverage" data-testid="position-leverage">{p.leverage.value}×</span>{/if}</span>{/snippet}
-{#snippet usd(n: number, card = false)}<span title={Math.abs(n) >= (card ? 1000 : 1e5) ? fmtUsd(n) : undefined}>{card && Math.abs(n) >= 1000 ? `${n < 0 ? '-' : ''}$${fmtCompact(Math.abs(n))}` : fmtUsdShort(n)}</span>{/snippet}
+{#snippet usd(n: number, card = false, tap = false)}<span data-help={tap && Math.abs(n) >= (card ? 1000 : 1e5) ? '' : undefined} title={Math.abs(n) >= (card ? 1000 : 1e5) ? fmtUsd(n) : undefined}>{card && Math.abs(n) >= 1000 ? `${n < 0 ? '-' : ''}$${fmtCompact(Math.abs(n))}` : fmtUsdShort(n)}</span>{/snippet}
 {#snippet positionValue(p: Position, card = false)}
-  {@render usd(p.positionValue, card)}
+  {@render usd(p.positionValue, card, true)}
   {@render effective(p)}
 {/snippet}
 {#snippet effective(p: Position)}
@@ -150,7 +149,7 @@
 {/snippet}
 {#snippet percentage(ratio: number)}{Math.abs(ratio * 100) >= 1000 ? `${ratio < 0 ? '-' : '+'}${fmtCompact(Math.abs(ratio * 100))}%` : fmtPct(ratio)}{/snippet}
 {#snippet pnl(p: Position)}
-  <span class="pnl"><span data-testid="position-pnl" data-help title="{fmtUsd(p.uPnl)} · {fmtPct(p.roe)} ROE · {fmtPct(fractionOfEquity(p.uPnl, capitalBeforePnl))} of capital before uPnL">{@render usd(p.uPnl, true)}</span>{' ('}<span data-testid="position-roe" data-help title="Without leverage: {fmtPct(p.uPnl / Math.abs(p.szi * p.entryPx))}">{@render percentage(p.roe)}</span>)</span>
+  <span class="pnl"><span data-testid="position-pnl" data-help title={`PnL\t${fundingAmount(p.uPnl)}\nROE\t${fmtPct(p.roe)}\nOf capital before uPnL\t${fmtPct(fractionOfEquity(p.uPnl, capitalBeforePnl))}`}>{@render usd(p.uPnl, true)}</span>{' ('}<span data-testid="position-roe" data-help title="Without leverage: {fmtPct(p.uPnl / Math.abs(p.szi * p.entryPx))}">{@render percentage(p.roe)}</span>)</span>
 {/snippet}
 {#snippet liq(p: Position)}
   {@const distance = liqDistance(p)}
@@ -170,7 +169,7 @@
     {@const m = maint(p)}
     <span data-help title={m.title}>{@render usd(p.marginUsed, card)}{#if !card}{' · '}{m.text} maint{/if}</span>
   {:else}
-    {@render usd(p.marginUsed, card)}{#if canTrade}<button aria-label="Adjust margin" title="Adjust margin" data-testid="margin-edit" onclick={(e) => adjust(e, p.coin)}>✎</button>{/if}
+    {@render usd(p.marginUsed, card, true)}{#if canTrade}<button aria-label="Adjust margin" title="Adjust margin" data-testid="margin-edit" onclick={(e) => adjust(e, p.coin)}>✎</button>{/if}
   {/if}
   </span>
   {#if !card}{' '}<span class="margin-mode dim" data-testid="position-margin-mode">{p.leverage.type === 'cross' ? 'Cross' : 'Isolated'}</span>{/if}
@@ -211,7 +210,7 @@
   </b>
 {/snippet}
 
-{#snippet sizeOf(p: Position)}<div class="field"><span class="label">Size</span><span class="value num" title={fmtSz(p.szi, dec(p.coin))} class:buy={p.szi > 0} class:sell={p.szi < 0}>{Math.abs(p.szi) >= 1000 ? fmtCompact(p.szi) : fmtSz(p.szi, dec(p.coin))}</span></div>{/snippet}
+{#snippet sizeOf(p: Position)}<div class="field"><span class="label">Size</span><span class="value num" class:buy={p.szi > 0} class:sell={p.szi < 0}><span data-help={Math.abs(p.szi) >= 1000 ? '' : undefined} title={fmtSz(p.szi, dec(p.coin))}>{Math.abs(p.szi) >= 1000 ? fmtCompact(p.szi) : fmtSz(p.szi, dec(p.coin))}</span></span></div>{/snippet}
 
 {#if !totalsOnly}
 {#if !rows.length}
@@ -232,7 +231,7 @@
           <div class="position-heading">{@render coinCell(p)}<span class="head-pnl"><abbr class="label" title="excl. funding & fees">PnL</abbr><span class="value num" class:buy={p.uPnl >= 0} class:sell={p.uPnl < 0}>{@render pnl(p)}</span></span></div>
           <div class="grid summary">
             {#if byValue}
-              <div class="field"><span class="label on">Value</span><span class="value num" class:buy={p.szi > 0} class:sell={p.szi < 0}>{@render usd(p.positionValue, true)}</span></div>
+              <div class="field"><span class="label on">Value</span><span class="value num" class:buy={p.szi > 0} class:sell={p.szi < 0}>{@render usd(p.positionValue, true, true)}</span></div>
             {:else}
               {@render sizeOf(p)}
             {/if}

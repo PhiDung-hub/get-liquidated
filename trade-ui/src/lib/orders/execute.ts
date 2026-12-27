@@ -115,6 +115,11 @@ function problem(coin: string, e: Entry): string | null {
   return e.stale ? `still unknown — ${part}not resent; check Open Orders and Fills` : `unconfirmed — ${part}checking, don't resend${e.error ? ` (${e.error})` : ''}`;
 }
 
+/** The exits refused while their entry went through ('SL 78000'), or '': that position has no such protection. */
+export const enteredBare = (entries: Entry[]) => entries.some((e) => !e.exit && !e.reduceOnly && (e.state === 'filled' || e.state === 'resting' || !!e.filledSz))
+  ? entries.filter((e) => e.exit && e.state === 'error').map((e) => `${e.exit?.toUpperCase()} ${e.triggerPx}`).join(' and ')
+  : '';
+
 /** One error toast per group, updated in place, and none when every order went through; a stale or 'not found' order can still settle from a feed. A batch (scale, bracket) says how many failed and why, each reason once. */
 function report(coin: string, entries: Entry[], group: string, head: string) {
   const show = () => {
@@ -129,7 +134,7 @@ function report(coin: string, entries: Entry[], group: string, head: string) {
     }
     const reasons = [...why].slice(0, 2).map(([p, n]) => (n > 1 && why.size > 1 ? `${p} (×${n})` : p)).join(' · ') + (why.size > 2 ? ` · +${why.size - 2} more` : '');
     const text = !bad.length ? null : entries.length === 1 ? `${side(bad[0][0].isBuy)} ${bad[0][0].sz} ${nameOf(coin)}: ${reasons}` : `${head} · ${bad.length} of ${entries.length}: ${reasons}`;
-    toast.order(group, text, sideOf(entries[0].isBuy), entries.some(unsettled), bad.filter(([e]) => e.state !== 'unknown').map(([, p]) => p).join());
+    toast.order(group, text, sideOf(entries[0].isBuy), entries.some(unsettled) || !!enteredBare(entries), bad.filter(([e]) => e.state !== 'unknown').map(([, p]) => p).join());
     return entries.some((e) => unsettled(e) || notFound(e));
   };
   if (!show()) return;

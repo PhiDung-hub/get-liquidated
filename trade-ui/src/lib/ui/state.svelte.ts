@@ -42,8 +42,9 @@ export function confirming(error: () => string, send: () => Promise<unknown>, go
       busy = true;
       closing.n++;
       try {
-        await send();
-        done();
+        // `false`: nothing went through and the reason is toasted, so what was typed stays.
+        if ((await send()) === false) busy = false;
+        else done();
       } catch (e) {
         toast.error((e as Error).message);
         busy = false;

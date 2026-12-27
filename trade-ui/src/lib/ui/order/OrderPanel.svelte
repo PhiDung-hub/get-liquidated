@@ -16,6 +16,8 @@
   let capFor = '';
   /** What Enter would send beyond `ticket`: the scale range and the chase distance. */
   export const ticketText = () => [scaleFrom, scaleTo, capOn, capText];
+  /** TP/SL was on when a type without its box took it off: it comes back with the box. */
+  let hidTpsl = false;
   const legs = $state({ tp: { unit: '%' as '%' | '$', text: '', from: '', basis: '', typed: '', typedIn: '', on: '', sz: 0 }, sl: { unit: '%' as '%' | '$', text: '', from: '', basis: '', typed: '', typedIn: '', on: '', sz: 0 } });
   /** Prices put in the ticket as prices stay, also one equal to what a Gain or Loss had worked out. */
   export const pinExits = () => void (legs.tp.typed = legs.sl.typed = '');
@@ -39,7 +41,7 @@
   import { ticketDrafts, withExits } from '$lib/orders/entry';
   import { arm } from '$lib/orders/waiting.svelte';
   import { ALL_INTERVALS, ivGroup, ivLabel, type Interval } from '$lib/market/candles';
-  import { assertFree, assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, readable, reduceNeeds, underMin } from '$lib/orders/execute';
+  import { assertFree, assertPositionsLoaded, minLabel, overRoom, place, precheck, quoteIn, enteredBare, readable, reduceNeeds, underMin } from '$lib/orders/execute';
   import { startChase, capFromPct } from '$lib/orders/chase.svelte';
   import type { Grouping, Tif } from '$lib/exchange/actions';
   import { MIN_NOTIONAL, cutDecimals, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
@@ -189,7 +191,13 @@
   });
   // A perp form without the TP/SL box must not leave it on: the b/s keys would attach exits nobody can see, and a Stop Limit send would refuse.
   $effect(() => {
-    if (!spot && !showTpsl) untrack(() => (ticket.tpsl = false));
+    const hide = !spot && !showTpsl, show = showTpsl;
+    untrack(() => {
+      if (hide && ticket.tpsl) [ticket.tpsl, hidTpsl] = [false, true];
+      if (!show || !hidTpsl) return;
+      hidTpsl = false;
+      if (!ticket.reduceOnly && (ticket.tp || ticket.sl)) ticket.tpsl = true;
+    });
   });
   $effect(() => {
     void [coin, viewAddress(), JSON.stringify(ticket), ...ticketText()];
@@ -419,7 +427,7 @@
     else legs[k].text = '';
   }
   /** What the price of a Gain or Loss in `unit` rests on, but for the live quote and the size; '' while some of it is unknown. */
-  const rests = (unit: string, size = sz) => (entryPx > 0 && (unit === '%' ? levX : size > 0) ? [kind, kind === 'limit' || later ? ticket.px : '', unit === '%' ? levX : '', ticket.isBuy].join() : '');
+  const rests = (unit: string, size = sz) => (entryPx > 0 && levX && (unit === '%' || size > 0) ? [kind, kind === 'limit' || later ? ticket.px : '', levX, ticket.isBuy].join() : '');
   function priceLeg(k: Leg, typed: string, typedIn: string) {
     // With the size box emptied, the last size counts: the first digit of the next one must not set the price.
     const size = sz || legs[k].sz;
@@ -485,8 +493,10 @@
     return async () => {
       const entries = await place(k, c, drafts, grouping);
       const failed = entries.find((x) => x.state === 'error');
+      if (!failed) return;
       // place() already toasted it.
-      if (failed) placing.error = readable(c, failed.error ?? 'rejected');
+      const bare = enteredBare(entries), why = readable(c, failed.error ?? 'rejected');
+      placing.error = bare ? `Order placed without its ${bare}: ${why}` : why;
     };
   }
 
@@ -555,7 +565,7 @@
       />
     {/snippet}
     <!-- The blank short label leaves the placeholder to name a box too narrow for the label. -->
-    {#if !rests(legs[k].unit)}<Field label={gainLabel} short=" " value={entryPx > 0 && legs[k].unit === '$' ? 'size first' : '…'} readonly testid="panel-{k}-gain-wait" {suffix} />
+    {#if !rests(legs[k].unit)}<Field label={gainLabel} short=" " value={entryPx > 0 && levX && legs[k].unit === '$' ? 'size first' : '…'} readonly testid="panel-{k}-gain-wait" {suffix} />
     {:else}<Field label={gainLabel} short=" " bind:value={() => gainShown(k), (v) => setGain(k, v)} cut={typeGain} grouped={legs[k].unit === '$'} ariaLabel={gainAria} placeholder={gainLabel} {suffix} />{/if}
   </div>
 {/snippet}

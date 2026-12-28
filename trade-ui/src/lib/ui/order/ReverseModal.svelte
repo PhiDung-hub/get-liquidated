@@ -4,14 +4,14 @@
   import { assetData } from '$lib/account/assetData.svelte';
   import { markOf, positionOf } from '$lib/account/inventory.svelte';
   import { openOrders } from '$lib/account/orders.svelte';
-  import { asset, meta, quoteOf, symOf } from '$lib/market/meta.svelte';
+  import { asset, meta, symOf } from '$lib/market/meta.svelte';
   import { watchBbo } from '$lib/market/book.svelte';
   import { reversePosition, underMin } from '$lib/orders/execute';
   import { settings } from '$lib/settings/settings.svelte';
   import { viewAddress } from '$lib/session/session.svelte';
   import { MIN_NOTIONAL, roundSz } from '$lib/signing/wire';
   import { net } from '$lib/transport/network';
-  import { fmtSz } from '$lib/util/format';
+  import { fmtFee, fmtSz } from '$lib/util/format';
   import { confirming, dialogKeys } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
   import Dialog from './Dialog.svelte';
@@ -43,7 +43,7 @@
   const fresh = () => (top.bid > 0 && top.ask > 0 && Date.now() - top.at < 3000 ? (long ? top.bid : top.ask) : undefined);
 
   dialogKeys(sending.confirm, sending.close);
-  const help = $derived(`Close your position and open a position with the same size in the opposite direction. Max slippage ${(settings.market.slippage * 100).toFixed(2)}%. Est. taker fee: ${sz * px > 0 ? `${(sz * px * feeFor(coin).taker).toFixed(4)} ${quoteOf(coin)}` : '—'}.`);
+  const help = $derived(`Close your position and open a position with the same size in the opposite direction. Max slippage ${(settings.market.slippage * 100).toFixed(2)}%. Est. taker fee: ${sz * px > 0 ? fmtFee(sz * px * feeFor(coin).taker) : '—'}.`);
 </script>
 
 <Dialog id="reverse" aria-label="Reverse Position" sell={long} {...sending}>

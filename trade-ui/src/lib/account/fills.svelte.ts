@@ -24,7 +24,8 @@ export const fillEvents = emitter<Fill[]>();
 export const liveFills = emitter<Fill[]>();
 /** A spot buy's fee is taken out of the coins it brought, and a maker's rebate on a sell is paid in the coin sold: priced at the fill, as Hyperliquid does. */
 export const feeInCoin = (f: Fill) => isSpot(f.coin) && f.feeToken !== quoteOf(f.coin) && (f.side === 'B' || f.feeToken === symOf(f.coin));
-export const netPnl = (f: Fill) => f.closedPnl - (feeInCoin(f) ? f.fee * f.px : f.fee);
+export const feeUsd = (f: Fill) => (feeInCoin(f) ? f.fee * f.px : f.fee);
+export const netPnl = (f: Fill) => f.closedPnl - feeUsd(f);
 /** For totals: a spot buy's fee in coins is already in the closed PnL of the sale, as Hyperliquid's entry price counts only the coins received. */
 export const bookedPnl = (f: Fill) => (feeInCoin(f) && f.side === 'B' ? f.closedPnl : netPnl(f));
 const filledByOrder = $derived.by(() => {
@@ -48,7 +49,7 @@ export const entryPxOf = (f: Fill, spot: boolean) => {
 /** As Hyperliquid: a liquidated fill shows the mark price that triggered it. */
 export const shownPx = (f: Fill) => (f.liquidation && f.liqMarkPx !== null ? f.liqMarkPx : f.px);
 /** An order's fills as one: sizes, fees and PnL summed, prices averaged by size. `entry` is what an opening order paid or a close came from, `exit` what a close got; NaN where there is none. */
-export interface FillGroup extends Fill { id: string; parts: Fill[]; pnl: number; value: number; entry: number; exit: number }
+export interface FillGroup extends Fill { id: string; parts: Fill[]; pnl: number; cost: number; value: number; entry: number; exit: number }
 
 export function asGroup(parts: Fill[]): FillGroup {
   const [f] = parts, spot = isSpot(f.coin);
@@ -63,7 +64,7 @@ export function asGroup(parts: Fill[]): FillGroup {
   return {
     ...f, id: `${f.coin}:${parts.at(-1)!.oid}`, parts, px, sz: +sum(size).toFixed(8), fee: sum((p) => p.fee), closedPnl: sum((p) => p.closedPnl),
     dir: dirs.find((d) => d.includes(' > ')) ?? dirs.join(', '), priceImproved: parts.some((p) => p.priceImproved),
-    pnl: sum(netPnl), value: sum((p) => shownPx(p) * p.sz), exit, entry: Number.isNaN(exit) ? px : avg((p) => entryPxOf(p, spot), closed)
+    pnl: sum(netPnl), cost: sum(feeUsd), value: sum((p) => shownPx(p) * p.sz), exit, entry: Number.isNaN(exit) ? px : avg((p) => entryPxOf(p, spot), closed)
   };
 }
 

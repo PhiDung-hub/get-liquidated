@@ -9,7 +9,7 @@
   import { closePart, underMin } from '$lib/orders/execute';
   import type { Tif } from '$lib/exchange/actions';
   import { MIN_NOTIONAL, cutPx, cutSz, roundPx, roundSz } from '$lib/signing/wire';
-  import { fmtNum, fmtSz, fmtUsd, fundingAmount } from '$lib/util/format';
+  import { fmtNum, fmtSz, fmtUsd, fmtFee } from '$lib/util/format';
   import { toast } from '$lib/ui/toast.svelte';
   import { confirming, dialogKeys } from '$lib/ui/state.svelte';
   import Coin from '../Coin.svelte';
@@ -89,7 +89,6 @@
   const makerOnly = $derived(limit && tif === 'Alo');
   const rate = $derived(feeFor(coin));
   const feeAt = (r: number) => (sz > 0 && px > 0 ? sz * px * r : NaN);
-  const cost = (n: number) => fundingAmount(n).replace('+', '');
   const setPct = (v: number) => ((byPct = true), (pct = v), (sizeText = String(roundSz((held * v) / 100, d))));
   const share = () => (held ? Math.min(100, Math.round((typed / held) * 100)) : 0);
   const syncPct = (e: Event) => (e.target as HTMLElement).dataset.testid === 'close-size' && ((byPct = false), (pct = share()));
@@ -143,7 +142,7 @@
     <p data-testid="close-summary">Close · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {fmtSz(sz)} {symOf(coin)}{limit ? (px > 0 ? ` at ${px}` : '') : ' at market'}</p>
     <span class="est"><abbr class="dim" data-testid="close-help" title={help}>PnL</abbr> <span data-testid="close-pnl" class:buy={pnl > 0} class:sell={pnl < 0}>{fmtUsd(pnl)}</span></span>
     <p class="fee dim" data-testid="close-fee"><abbr title="Closing fee at your current rates: maker {fmtNum(rate.maker * 100, 4)}% when the order rests first, taker {fmtNum(rate.taker * 100, 4)}% when it fills at once.">Fee</abbr>
-      <span><span class:on={limit && tif !== 'Ioc'}>Maker {cost(feeAt(rate.maker))}</span> · <span class:on={!makerOnly}>Taker {cost(feeAt(rate.taker))}</span></span></p>
+      <span><span class:on={limit && tif !== 'Ioc'}>Maker {fmtFee(feeAt(rate.maker))}</span> · <span class:on={!makerOnly}>Taker {fmtFee(feeAt(rate.taker))}</span></span></p>
   </div>
   {#if error}<p class="err" data-testid="close-error">{error}</p>{/if}
 </Dialog>
@@ -157,7 +156,7 @@
   .rows { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-variant-numeric: tabular-nums; }
   .est { white-space: nowrap; }
   .fee { display: flex; flex-basis: 100%; justify-content: space-between; gap: 12px; }
-  .fee .on { color: var(--text); }
+  .fee .on { color: var(--sell-text); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     :global(.modal[data-testid='close-modal'][role='dialog'][data-sheet]) { right: 0; bottom: var(--clear); left: 0; padding: 10px 0 8px; gap: 8px; border-width: 1px 0 0; border-radius: var(--radius) var(--radius) 0 0; }
     :global(.modal[data-testid='close-modal'] > :not(.ui-field, .x)) { padding-inline: 8px; }

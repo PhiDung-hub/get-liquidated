@@ -382,7 +382,7 @@
       {#if calendar}
         {#each [['closed', 'Closed trades', 'Profit or loss on what you closed or sold, before fees.', 1], ['fees', 'Fees', 'Trading fees, builder fees included.', -1], ['funding', 'Funding', 'Paid or received on open perps.', 1]] as const as [key, label, tip, way] (key)}
           {@const usd = way * (calendar.total?.[key] ?? 0)}
-          <div><dt><abbr title={tip}>{label}</abbr></dt><dd class={['num', key !== 'fees' && toneOf(usd)]} data-testid="summary-{key}">{#if calendar.total}{@render money(usd, plus(usd))}{:else}—{/if}</dd></div>
+          <div><dt><abbr title={tip}>{label}</abbr></dt><dd class={['num', toneOf(usd)]} data-testid="summary-{key}">{#if calendar.total}{@render money(usd, plus(usd))}{:else}—{/if}</dd></div>
         {/each}
       {:else if view === 'flow'}
         {#each [['in', 'Deposited', 'What came in, transfers from other accounts included.', 1], ['out', 'Withdrawn', 'What left, with withdrawal fees and transfers to other accounts.', -1]] as const as [id, label, tip, way] (id)}

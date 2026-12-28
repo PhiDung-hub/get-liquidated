@@ -15,6 +15,8 @@ export function fmtUsd(n: number) {
 }
 /** A funding amount: signed, with 4 decimals under a cent. */
 export const fundingAmount = (n: number | null) => n === null ? '—' : Math.abs(n) > 0 && Math.abs(n) < 0.01 ? `${n < 0 ? '-' : '+'}$${fmtNum(Math.abs(n), 4)}` : `${n > 0 ? '+' : ''}${fmtUsd(n)}`;
+/** A fee: no sign, a maker's rebate with a plus, 4 decimals under a cent. */
+export const fmtFee = (n: number) => `${n < 0 ? '+' : ''}${fundingAmount(Math.abs(n)).replace('+', '')}`;
 /** Unknown szDecimals (HIP-3 dex coins, meta not loaded) shows up to 8 places rather than truncating. */
 export const fmtSz = (n: number, szDecimals?: number) =>
   szDecimals !== undefined ? fmtNum(n, szDecimals) : Number.isFinite(n) ? SZ.format(n) : '—';

@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { ADL, asGroup, bookedPnl, entrySizeOf, fills, groupFills, REPRICED_MS, type Fill, type FillGroup } from '$lib/account/fills.svelte';
+  import { ADL, asGroup, bookedPnl, entrySizeOf, feeInCoin, fills, groupFills, REPRICED_MS, type Fill, type FillGroup } from '$lib/account/fills.svelte';
   import { cards, Folds, inFilter, Sorter, szDecimals as dec } from './tables.svelte';
   const folds = new Folds<string>();
   const known = (v: number) => (Number.isFinite(v) ? v : null);
@@ -12,7 +12,7 @@
     { key: 'size', label: 'Size', value: (f) => f.sz, fixed: true },
     { key: 'pnl', label: 'PnL (net of fee)', value: (f) => f.pnl, title: 'Net of fees; a fee paid in the coin is valued at the fill price' },
     { key: 'value', label: 'Value', value: (f) => f.value },
-    { key: 'fee', label: 'Fee', value: (f) => f.fee }
+    { key: 'fee', label: 'Fee', value: (f) => f.cost }
   ], 'time', (a, b) => b.time - a.time);
 </script>
 
@@ -20,7 +20,7 @@
   import { fillProgress, openOrders } from '$lib/account/orders.svelte';
   import { ledger } from '$lib/exchange/ledger.svelte';
   import { isSpot, quoteOf } from '$lib/market/meta.svelte';
-  import { fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd } from '$lib/util/format';
+  import { fmtFee, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd } from '$lib/util/format';
   import CardSort from './CardSort.svelte';
   import Coin from './Coin.svelte';
   import SortHead from './SortHead.svelte';
@@ -42,10 +42,6 @@
   folds.offer(() => rows.map((f) => f.id));
   const split = (f: FillGroup) => f.parts.map((p) => asGroup([p]));
   const roleOf = (f: FillGroup) => (f.parts.every((p) => p.crossed === f.crossed) ? (f.crossed ? 'taker' : 'maker') : 'mixed');
-  const feesOf = (f: FillGroup) => [...new Set(f.parts.map((p) => p.feeToken))].map((token) => {
-    const fee = f.parts.reduce((s, p) => s + (p.feeToken === token ? p.fee : 0), 0);
-    return `${token === 'USDC' ? fmtNum(fee, 4) : fmtSz(fee)} ${token}`;
-  }).join(' + ');
   /** A repriced order rests under a new oid at the size it was last sent with, so its earlier fills count on both sides. Once it is gone, only a chase's own entry still holds the full size. */
   function progressOf(f: FillGroup) {
     if (!f.parts.some((x) => entrySizeOf(x) > 0)) return null;
@@ -122,7 +118,7 @@
         {#if open}
           <div class="cols fill-details" data-testid="fill-details">
             {#if sorter.key === 'value'}<div class="field"><span class="label">Size</span><span class="value num" data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</span></div>{:else}<div class="field"><span class="label">Value</span><span class="value num">{@render value(f, f.value)}</span></div>{/if}
-            <div class="field" class:wide={!partial}><span class="label">Fee</span><span class="value num">{feesOf(f)}</span></div>
+            <div class="field" class:wide={!partial}><span class="label">Fee</span>{@render fee(f)}</div>
             <div class="field"><span class="label">Role</span><span class="value">{roleOf(f)}</span></div>
             {#if partial}<div class="field"><span class="label">{partial.working ? 'Remaining' : 'Unfilled'}</span><span class="value num" data-testid="fill-remaining">{fmtSz(partial.remaining, dec(f.coin))}</span></div>{/if}
           </div>
@@ -160,7 +156,7 @@
           <td class="num">{fmtSz(f.sz, dec(f.coin))}</td>
           <td class="num" class:buy={f.pnl >= 0} class:sell={f.pnl < 0}>{fmtUsd(f.pnl)}</td>
           <td class="num quote">{@render value(f, f.value)}</td>
-          <td class="num dim quote">{feesOf(f)}</td>
+          <td class="quote">{@render fee(f)}</td>
           <td class="dim fill-type">{placed.get(f.cloid ?? '')?.kind ?? '—'}</td>
           <td class="dim">{roleOf(f)}</td>
         </tr>
@@ -175,7 +171,7 @@
               <td class="num">{fmtSz(p.sz, dec(p.coin))}</td>
               <td class="num">{fmtUsd(p.pnl)}</td>
               <td class="num quote">{@render value(p, p.value)}</td>
-              <td class="num quote">{feesOf(p)}</td>
+              <td class="quote">{@render fee(p)}</td>
               <td></td>
               <td>{roleOf(p)}</td>
             </tr>
@@ -187,6 +183,7 @@
   {@render rest()}
 {/if}
 
+{#snippet fee(f: FillGroup)}<span class="num" class:sell={f.cost > 0} class:buy={f.cost < 0} data-testid="fill-fee" title={f.parts.every(feeInCoin) ? `${fmtSz(f.fee)} ${f.feeToken}` : undefined}>{fmtFee(f.cost)}</span>{/snippet}
 {#snippet rest()}{#if orders.length > rows.length}<p class="dim" data-testid="fills-rest">First {rows.length} of {orders.length.toLocaleString('en-US')} orders in this sort. Filter by coin or side, or reverse the sort, for the rest.</p>{/if}{/snippet}
 
 <style>

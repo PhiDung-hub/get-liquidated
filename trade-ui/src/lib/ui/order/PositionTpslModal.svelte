@@ -7,7 +7,7 @@
   import { asset, quoteOf, symOf } from '$lib/market/meta.svelte';
   import { addPositionExit, moveOrder, plainTrigger } from '$lib/orders/execute';
   import { markOf } from '$lib/orders/size';
-  import { fmtPx, fmtNum, fmtSz } from '$lib/util/format';
+  import { fmtFee, fmtPx, fmtNum, fmtSz } from '$lib/util/format';
   import { net } from '$lib/transport/network';
   import { closing } from '$lib/orders/ticket.svelte';
   import { optPx } from '$lib/orders/tpsl';
@@ -253,7 +253,7 @@
       </Field>
       {#if est || change}<div class="estimate">
         <span data-testid={`position-${kind.toLowerCase()}-change`}>{#if change}{change.order ? 'Modify' : 'New'}{change.sz ? ` ${long ? 'sell' : 'buy'} ${fmtSz(change.sz, d)}` : ''}{/if}{#if est && units[kind] !== 'price'}{' '}at {fmtPx(est.price, d)}{/if}</span>
-        {#if est}<span data-testid={`position-${kind.toLowerCase()}-estimate`} data-help title={`After the ${fmtNum(est.fee, 4)} ${quote} close fee.`}>Net PnL <span class:buy={est.net >= 0} class:sell={est.net < 0}>{fmtNum(est.net, 2)} {quote}</span></span>{/if}
+        {#if est}<span data-testid={`position-${kind.toLowerCase()}-estimate`} data-help title={`After the ${fmtFee(est.fee)} close fee.`}>Net PnL <span class:buy={est.net >= 0} class:sell={est.net < 0}>{fmtNum(est.net, 2)} {quote}</span></span>{/if}
       </div>{/if}
       {#if orders[i].length > 1}<p class="warn">{orders[i].length} {kind} orders: drag each one's label on the chart, or cancel one in Open orders.</p>{/if}
       {#if kind === 'SL' && est && p?.liqPx && (long ? est.price <= p.liqPx : est.price >= p.liqPx)}<p class="warn" data-testid="position-sl-beyond">Beyond liquidation at {fmtPx(p.liqPx, d)}, which comes first.</p>{/if}

@@ -57,12 +57,13 @@
     const amount = -p.szi * ctx.oraclePx * ctx.funding;
     return Number.isFinite(amount) ? amount : null;
   }
+  const counted = $derived(totalsOnly ? openPositions : matching);
   const totals = $derived.by(() => {
     if (inventory.broken.length) return null;
     let pnl = 0, margin = 0, since = 0;
     let today: number | null = todayFunding ? 0 : null;
     let hourly: number | null = 0;
-    for (const p of openPositions) {
+    for (const p of counted) {
       pnl += p.uPnl;
       margin += p.marginUsed;
       since -= p.fundingSinceOpen;
@@ -74,9 +75,11 @@
     }
     return { pnl, margin, since, today, hourly };
   });
-  const { equity, grossExposure, leverage: accountLeverage } = $derived(summary());
+  const { equity, uPnl: allPnl } = $derived(summary());
+  const grossExposure = $derived(totals ? counted.reduce((sum, p) => sum + Math.abs(p.positionValue), 0) : NaN);
+  const accountLeverage = $derived(fractionOfEquity(grossExposure, equity));
   const totalPnl = $derived(totals?.pnl ?? NaN);
-  const capitalBeforePnl = $derived(equity - totalPnl);
+  const capitalBeforePnl = $derived(equity - allPnl);
   const accountReturn = $derived(fractionOfEquity(totalPnl, capitalBeforePnl));
   const priceTone = (p: Position) => {
     const move = (mark(p) - p.entryPx) * Math.sign(p.szi);
@@ -274,7 +277,7 @@
         </tr>
       {/each}
     </tbody>
-    <tfoot class="totals" aria-label="All open perp positions" data-testid="positions-totals">
+    <tfoot class="totals" aria-label="Open perp positions" data-testid="positions-totals">
       <tr>
         <td colspan="2"></td>
         <td>{@render exposureTotal()}</td>
@@ -289,9 +292,9 @@
   </table>
 {/if}
 {/if}
-{#if openPositions.length && (totalsOnly || (!cards.current && !rows.length))}
-  <div class="totals summary-grid" class:account-summary={totalsOnly} aria-label="All open perp positions" role="group" data-testid="positions-totals">
-    {#if totalsOnly}<h4 data-tone="result">Open position totals</h4>{/if}
+{#if openPositions.length && totalsOnly}
+  <div class="totals summary-grid account-summary" aria-label="Open perp positions" role="group" data-testid="positions-totals">
+    <h4 data-tone="result">Open position totals</h4>
     <div><span class="total-label">Total exposure</span>{@render exposureTotal()}</div>
     <div><span class="total-label">Unrealized PnL</span>{@render pnlTotal()}</div>
     <div><span class="total-label" title="Sum of margin used by open positions">Margin used</span>{@render marginTotal()}</div>

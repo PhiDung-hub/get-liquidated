@@ -20,27 +20,29 @@
   import { ui, type BottomTab } from './state.svelte';
   import { toast } from './toast.svelte';
   import { pressedRow, swipeSteps } from './touch';
-  import { accountViews, cardFold, cards, sweepOf, type AccountSide } from './tables.svelte';
+  import { accountViews, cardFold, cards, inFilter, sweepOf, type AccountSide } from './tables.svelte';
 
   // A spot pair has no position: its first tab is the spot balances, and a perp brings Positions back.
   const spot = $derived(isSpot(market.coin));
   const shown = $derived<BottomTab>(spot && ui.bottomTab === 'positions' ? 'balances' : !spot && ui.bottomTab === 'balances' ? 'positions' : ui.bottomTab);
   const view = $derived(accountViews[shown]);
+  const held = $derived(inventory.positions.filter((p) => p.szi !== 0));
+  /** Of the rows each list's own filter leaves. */
   const counts = $derived<Record<BottomTab, number | null>>({
-    positions: inventory.positions.filter((p) => p.szi !== 0).length,
+    positions: held.filter((p) => inFilter('positions', p.coin, p.szi > 0)).length,
     balances: inventory.balances.filter((b) => b.total !== 0).length,
-    orders: openOrders.list.length + waitingRows().length,
+    orders: openOrders.list.filter((o) => inFilter('orders', o.coin, o.side === 'B')).length + waitingRows().filter((o) => inFilter('orders', o.coin, o.drafts[0].isBuy)).length,
     fills: null,
     funding: null
   });
   const TABS = $derived<[BottomTab, string][]>([spot ? ['balances', 'Balances'] : ['positions', 'Positions'], ['orders', cards.current ? 'Orders' : 'Open Orders'], ['fills', 'Fills'], ['funding', 'Funding']]);
   const canTrade = $derived(!!session.agent && session.holdsSigner);
   const chasing = $derived(chases.list.filter((c) => c.state !== 'stopped'));
-  const closeAll = $derived(cards.current && canTrade && shown === 'positions' && (!!counts.positions || liveOrders().some((o) => !noPosition(o.coin)) || chasing.some((c) => !spotName(c.coin))));
+  const closeAll = $derived(cards.current && canTrade && shown === 'positions' && (!!held.length || liveOrders().some((o) => !noPosition(o.coin)) || chasing.some((c) => !spotName(c.coin))));
   const cancelAll = $derived(cards.current && canTrade && shown === 'orders' && (!!liveOrders().length || !!chasing.length));
   const SIDES: [AccountSide, string][] = [['all', 'All'], ['long', 'Long'], ['short', 'Short']];
   const coins = $derived([...new Set(
-    shown === 'positions' ? inventory.positions.filter((p) => p.szi !== 0).map((p) => p.coin)
+    shown === 'positions' ? held.map((p) => p.coin)
     : shown === 'orders' ? [...openOrders.list.map((o) => o.coin), ...chases.list.map((c) => c.coin), ...waitingRows().map((o) => o.coin)]
     : shown === 'fills' ? fills.list.map((f) => f.coin)
     : shown === 'funding' ? funding.list.map((f) => f.coin) : []
@@ -81,7 +83,7 @@
     <nav class="ui-tabs">
       {#each TABS as [id, label]}
         <button class="ui-tab" class:on={shown === id} aria-pressed={shown === id} data-testid="account-tab-{id}" onclick={(e) => { ui.bottomTab = id; settings.display.minimized.positions = false; persist(); if (e.detail) e.currentTarget.blur(); }}>
-          {label}{counts[id] ? ` (${counts[id]})` : ''}
+          {label}{counts[id] || (counts[id] === 0 && (accountViews[id].coin || accountViews[id].side !== 'all')) ? ` (${counts[id]})` : ''}
         </button>
       {/each}
     </nav>

@@ -295,13 +295,15 @@
   const toggleTool = (t: Parameters<typeof armTool>[0]) => (drawings.tool === t ? escapeChart() : armTool(t));
   type RailItem = { id: string; d: string; label: string; title: string; on?: boolean; off?: boolean; act: () => unknown; sep?: boolean };
   const picked = $derived(pickSelected());
+  const ruler: RailItem = $derived({ id: 'draw-ruler', d: 'M2.5 12.5 12.5 2.5l3 3-10 10zM5.5 9.5 7 11M8 7l1.5 1.5M10.5 4.5 12 6', label: 'Measure', title: narrow.current ? 'Measure (drag on the chart)' : 'Measure (Shift+drag; Esc cancels)', on: drawings.tool === 'ruler', act: () => toggleTool('ruler'), sep: true });
   const railItems: RailItem[] = $derived([
+    ...(narrow.current ? [ruler] : []),
     ...(noAi() ? [] : [
       { id: 'ask-ai', d: 'M3 4h12v8H8.5L5 15v-3H3z', label: 'Ask AI about a chart point or zone', title: blocked || `Ask AI: click a candle for a point or drag a zone (${keyed('askAi', 'Esc cancels')})`, on: drawings.tool === 'ask', off: !!blocked, act: () => (blocked ? toast.error(blocked) : toggleTool('ask')), sep: !picked },
       ...(picked ? [{ id: 'ask-selected', d: 'M3 4h12v8H8.5L5 15v-3H3zM9 6v4M7 8h4', label: 'Ask AI about the selected drawing or measure', title: blocked || 'Ask AI about what is selected: the drawing or the measured range, with the candles, orders and fills inside it', off: !!blocked, act: () => (blocked ? toast.error(blocked) : Object.assign(annotationChat, { markId: null, pending: picked })), sep: true }] : []),
     ]),
     ...TOOLS.map(([tool, d, text, action]) => ({ id: `draw-${tool}`, d, label: text, title: `${text} (${keyed(action, 'Esc cancels')})`, on: drawings.tool === tool, act: () => toggleTool(tool) })),
-    { id: 'draw-ruler', d: 'M2.5 12.5 12.5 2.5l3 3-10 10zM5.5 9.5 7 11M8 7l1.5 1.5M10.5 4.5 12 6', label: 'Measure', title: 'Measure (Shift+drag; Esc cancels)', on: drawings.tool === 'ruler', act: () => toggleTool('ruler'), sep: true },
+    ...(narrow.current ? [] : [ruler]),
     { id: 'draw-eraser', d: 'm3 10.5 6.75-7.5 5.25 5.25-6.75 7.5H5.25l-2.25-3zm3.75-3.75 5.25 5.25M8.25 15.75h7.5', label: 'Erase drawing', title: 'Eraser (Ctrl+Z undoes, Esc exits)', on: drawings.tool === 'eraser', act: () => toggleTool('eraser') },
     { id: 'draw-clear', d: 'M3.5 5h11M7 5V3.5h4V5m-6 0 .7 9.5h6.6L13 5M7.8 7.5v5M10.2 7.5v5', label: drawings.sel ? 'Delete selected drawing' : 'Delete all drawings', title: drawings.sel ? 'Delete the selected drawing (Ctrl+Z undoes)' : `Delete all ${market.coin} drawings (Ctrl+Z undoes)`, off: !drawings.list.length, act: () => (drawings.sel ? deleteSelected() : clearDrawings()) }
   ]);
@@ -1416,6 +1418,7 @@
     {#if railFit > 0 && railFit < railItems.length}{@render moreTools()}{/if}
   </div>{/if}
   <div class="chart" bind:this={el} bind:clientWidth={chartWidth} bind:clientHeight={chartHeight} onwheelcapture={() => (resetShown = true)}>
+    {#if narrow.current && drawings.tool === 'ruler'}<div class="measure-hint" data-testid="measure-hint" role="status" style:top="{priceH - 64}px" style:left="{axisL + (chartWidth - axisL - axisW) / 2}px">Drag to measure</div>{/if}
     <div class="chart-refresh" class:shown={(resetShown || away) && lineLabels.strip?.at !== 'drag'} style:top="{priceH - 28}px" style:left="{axisL + (chartWidth - axisL - axisW) / 2}px"><button data-testid="chart-reset" title="Reset chart ({keys('chartReset')})" aria-label="Reset chart" onclick={(e) => (e.currentTarget.blur(), command('reset'))}>⟲</button></div>
     {#if retrying}<div class="retrying" data-testid="chart-retrying">retrying…</div>
     {:else if empty || !barCount}<div class="retrying" data-testid="chart-status">{empty ? `No candles for ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)} yet` : `Loading ${nameOf(market.coin)} ${ivLabel(settings.chart.interval)}…`}</div>{/if}
@@ -1602,6 +1605,7 @@
   .copilot-launch span { color: var(--accent); }
   .wrap > :global(.annotation-chat.top) { top: 40px; }
   .wrap:has(> :global(.copilot:not(.free))) > :global(.annotation-chat) { right: clamp(12px, 100% - min(var(--aw, 380px), 100% - 24px) - 12px, var(--axis-w, 0px) + var(--dock-w, 340px) + 16px); }
+  .measure-hint { position: absolute; z-index: 2; transform: translateX(-50%); padding: 4px 10px; white-space: nowrap; pointer-events: none; background: var(--panel); color: var(--bright); border: 1px solid var(--line); border-radius: var(--radius); }
   .chart-refresh { position: absolute; z-index: 2; transform: translateX(-50%); opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0.15s; }
   .chart-refresh.shown, .chart-refresh:focus-within { opacity: 1; visibility: visible; }
   .chart-refresh button { width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0; border-radius: 0; border: 0; background: none; color: var(--dim); font-size: 16px; line-height: 1; }

@@ -6,7 +6,7 @@
   import { ivLabel } from '$lib/market/candles';
   import { session, viewAddress } from '$lib/session/session.svelte';
   import { isSpot, nameOf, noPosition } from '$lib/market/meta.svelte';
-  import { fmtIn, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtWhen } from '$lib/util/format';
+  import { fmtIn, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd } from '$lib/util/format';
   import { market } from '$lib/market/market.svelte';
   import { cancelLine, cancelling, keptOrders, orderKey, SETTLE } from './chart/positionLines.svelte';
   import { toast } from './toast.svelte';
@@ -26,7 +26,7 @@
   const valueOf = (o: OpenOrder) => (isTrailing(o) ? null : (atMarket(o) ? o.triggerPx : o.limitPx) * o.sz);
   /** Phones start by value, high to low, as on Hyperliquid. */
   export const orderSorter = new Sorter<OpenOrder>([
-    { key: 'time', label: 'Time (UTC)', value: (o) => o.timestamp },
+    { key: 'time', label: 'Time', value: (o) => o.timestamp },
     { key: 'coin', label: 'Coin', value: (o) => nameOf(o.coin), fixed: true },
     { key: 'type', label: 'Type', value: typeOf },
     { key: 'side', label: 'Side', value: (o) => o.side === 'B' ? 'Buy' : 'Sell' },
@@ -142,7 +142,7 @@
   </table>
 {/if}
 
-{#snippet waitState(o: Waiting)}{o.state === 'waiting' ? (canTrade || session.agent ? `Next close ${fmtWhen(closeAt(o))} UTC` : 'Off until you enable trading') : o.state === 'sending' ? 'Sending' : `${o.note![0].toUpperCase()}${o.note!.slice(1)}`}{/snippet}
+{#snippet waitState(o: Waiting)}{o.state === 'waiting' ? (canTrade || session.agent ? `Next close ${fmtTime(closeAt(o))}` : 'Off until you enable trading') : o.state === 'sending' ? 'Sending' : `${o.note![0].toUpperCase()}${o.note!.slice(1)}`}{/snippet}
 {#snippet waitActions(o: Waiting)}{#if o.state !== 'sending'}<button class="cancel" data-testid="waiting-cancel" onclick={act(() => removeWaiting(o))}>{o.state === 'waiting' ? 'Cancel' : 'Dismiss'}</button>{/if}{/snippet}
 {#if waits.length && cards.current}
   <div class="cards trading-rows">
@@ -201,7 +201,7 @@
       <div class="card" class:open class:gone={!live.has(orderKey(o))} data-testid="order-row" data-oid={o.oid} data-row={orderKey(o)} onclick={(e) => !(e.target as Element).closest('button, [data-help], [data-help-detail], abbr') && folds.toggle(orderKey(o))}>
         <div class="head">
           <span>{@render ticker(o.coin)} <b class:buy={o.side === 'B'} class:sell={o.side === 'A'}>{dirOf(o)}</b> <span class="dim">{cardType(o)}</span></span>
-          <span class="time"><span class="num" class:dim={orderSorter.key === 'time'} title="{time} UTC" data-testid="order-value">{orderSorter.key === 'time' ? fmtWhen(o.timestamp) : whole(o) ? '—' : valueText(o, true)}</span><button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), folds.toggle(orderKey(o)), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
+          <span class="time"><span class="num" class:dim={orderSorter.key === 'time'} data-testid="order-value">{orderSorter.key === 'time' ? time : whole(o) ? '—' : valueText(o, true)}</span><button class="chevron" data-testid="order-expand" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} {o.coin} order details" onclick={(e) => (e.stopPropagation(), folds.toggle(orderKey(o)), e.currentTarget.blur())}>{open ? '▴' : '▾'}</button></span>
         </div>
         <div class="cols" class:part={o.sz !== o.origSz && !trigger} data-testid="order-summary">
           <div class="field"><span class="label">Size</span><span class="value num" class:buy={o.side === 'B'} class:sell={o.side === 'A'} title={sizeHint(o)}>{whole(o) ? 'All' : sizeText(o)}</span></div>
@@ -214,7 +214,7 @@
             {#if !trigger && exitsOf(o)}<div class="field"><span class="label">TP / SL</span><span class="value num trigger" data-help-detail={waiting(o)}>{triggerOf(o)}</span></div>{/if}
             {#if o.tif && !o.isTrigger}<div class="field"><span class="label">Time in force</span><span class="value">{o.tif}</span></div>{/if}
             <!-- The one the card's corner does not show. -->
-            {#if orderSorter.key === 'time'}<div class="field"><span class="label">Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>{:else}<div class="field"><span class="label">Time (UTC)</span><span class="value num">{time}</span></div>{/if}
+            {#if orderSorter.key === 'time'}<div class="field"><span class="label">Value</span><span class="value num">{whole(o) ? '—' : valueText(o)}</span></div>{:else}<div class="field"><span class="label">Time</span><span class="value num">{time}</span></div>{/if}
           </div>
         {/if}
         {#if canTrade}<span class="actions">{@render actions(o)}</span>{/if}

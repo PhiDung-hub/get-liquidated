@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { info } from '$lib/transport/info';
   import { net } from '$lib/transport/network';
-  import { fmtAddr, fmtPct, fmtTime, fmtUsd, fmtUsdShort } from '$lib/util/format';
+  import { fmtAddr, fmtPct, fmtUsd, fmtUsdShort } from '$lib/util/format';
   import { arr, num } from '$lib/util/parse';
   import { serverNow } from '$lib/transport/clock';
   import { socket } from '$lib/transport/ws.svelte';
@@ -129,7 +129,7 @@
   }
 
   const SHORT = utc({ day: 'numeric', month: 'short' }), FULL = utc({ day: 'numeric', month: 'short', year: 'numeric' }), MONTH = utc({ month: 'short', year: 'numeric' }), SHORT_MONTH = utc({ month: 'short' }), WEEKDAY = utc({ weekday: 'short', day: 'numeric', month: 'short' });
-  const clock = (t: number) => fmtTime(t).slice(6, 11);
+  const clock = (t: number) => new Date(t).toISOString().slice(11, 16);
   const minute = (t: number) => `${SHORT.format(t)} ${clock(t)}`;
   const FILLS_REACH = 'Goes back 90 days, or as far as Hyperliquid keeps your fills.', RETRYING = 'Hyperliquid did not answer. Trying again every minute.';
   /** The last of those at one time, as an account's first points can share theirs. */

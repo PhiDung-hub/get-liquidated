@@ -7,7 +7,7 @@
     return at && at.px * Math.abs(f.szi);
   };
   const sorter = new Sorter<Funding>([
-    { key: 'time', label: 'Time (UTC)', value: f => f.time },
+    { key: 'time', label: 'Time', value: f => f.time },
     { key: 'coin', label: 'Coin', value: f => f.coin, fixed: true },
     { key: 'size', label: 'Size', value: f => f.szi, fixed: true },
     { key: 'value', label: 'Value', value: valueOf, title: 'At the oracle price the payment was charged at' },
@@ -17,7 +17,7 @@
 </script>
 
 <script lang="ts">
-  import { fmtCompact, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fmtWhen, fundingAmount } from '$lib/util/format';
+  import { fmtCompact, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fundingAmount } from '$lib/util/format';
   import { viewAddress } from '$lib/session/session.svelte';
   import CardSort from './CardSort.svelte';
   import SortHead from './SortHead.svelte';
@@ -61,7 +61,7 @@
       <button aria-pressed={days === d} onclick={() => days = d}>{d === 1 ? '24h' : d ? d + 'd' : 'All'}</button>
     {/each}
   </div>
-  <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? 'Older payments, if any, are not loaded.' : undefined}>{partial && loaded.length ? `Since ${fmtWhen(loaded.at(-1)!.time)}` : 'Total shown'}: {fmtUsd(total)}</span>
+  <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? 'Older payments, if any, are not loaded.' : undefined}>{partial && loaded.length ? `Since ${fmtTime(loaded.at(-1)!.time)}` : 'Total shown'}: {fmtUsd(total)}</span>
 </div>
 
 {#snippet value(f: Funding)}{@const usd = valueOf(f) ?? NaN}{fundingPx(f)?.rough ? '≈ ' : ''}{usd >= 1000 ? `$${fmtNum(usd, 0)}` : fmtUsd(usd)}{/snippet}
@@ -88,7 +88,7 @@
               <div class="field"><span class="label">Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{open ? fmtSz(f.szi, dec(f.coin)) : size}</span></div>
             {/if}
             <div class="field"><span class="label" class:on={sorter.key === 'rate'}>Rate</span><span class="value num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</span></div>
-            <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim" title="{fmtTime(f.time)} UTC">{fmtWhen(f.time)}</span></div>
+            <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim">{fmtTime(f.time)}</span></div>
             {#if open}
               {@const at = fundingPx(f)}
               {#if sorter.key === 'value'}<div class="field"><span class="label">Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{fmtSz(f.szi, dec(f.coin))}</span></div>{:else}<div class="field"><span class="label" class:on={sorter.key === 'value'}>Value</span><span class="value num" data-testid="funding-value">{@render value(f)}</span></div>{/if}

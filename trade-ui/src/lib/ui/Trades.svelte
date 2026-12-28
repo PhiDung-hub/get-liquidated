@@ -2,7 +2,7 @@
   import { trades } from '$lib/market/trades.svelte';
   import { market } from '$lib/market/market.svelte';
   import { isSpot, meta } from '$lib/market/meta.svelte';
-  import { fmtPx, fmtSz } from '$lib/util/format';
+  import { fmtPx, fmtSz, fmtTime } from '$lib/util/format';
 
   const dec = $derived(meta.byName.get(market.coin)?.szDecimals);
 </script>
@@ -14,7 +14,7 @@
       <tr>
         <td class="num" class:buy={t.side === 'B'} class:sell={t.side === 'A'} title={t.side === 'B' ? 'Buy' : 'Sell'}>{fmtPx(t.px, dec, isSpot(market.coin))}</td>
         <td class="num">{fmtSz(t.sz, dec)}</td>
-        <td class="num dim">{new Date(t.time).toISOString().slice(11, 19)}</td>
+        <td class="num dim">{fmtTime(t.time).slice(6)}</td>
       </tr>
     {/each}
   </tbody>

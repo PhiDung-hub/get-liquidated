@@ -4,7 +4,7 @@
   const folds = new Folds<string>();
   const known = (v: number) => (Number.isFinite(v) ? v : null);
   const sorter = new Sorter<FillGroup>([
-    { key: 'time', label: 'Time (UTC)', value: (f) => f.time },
+    { key: 'time', label: 'Time', value: (f) => f.time },
     { key: 'coin', label: 'Coin', value: (f) => f.coin, fixed: true },
     { key: 'dir', label: 'Direction', value: (f) => f.dir },
     { key: 'entry', label: 'Entry', value: (f) => known(f.entry), fixed: true, title: 'What an opening order paid, or the average entry of the size a close took off' },
@@ -20,7 +20,7 @@
   import { fillProgress, openOrders } from '$lib/account/orders.svelte';
   import { ledger } from '$lib/exchange/ledger.svelte';
   import { isSpot, quoteOf } from '$lib/market/meta.svelte';
-  import { fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtWhen } from '$lib/util/format';
+  import { fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd } from '$lib/util/format';
   import CardSort from './CardSort.svelte';
   import Coin from './Coin.svelte';
   import SortHead from './SortHead.svelte';
@@ -63,12 +63,12 @@
 
 {#if cards.current}
   <div class="bar">
-    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? `Since ${fmtWhen(fills.from)}. ` : ''}TWAP slice fills are not listed. Net of fees.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
+    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? `Since ${fmtTime(fills.from)}. ` : ''}TWAP slice fills are not listed. Net of fees.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
     <span class="num" class:buy={net >= 0} class:sell={net < 0}>{fmtUsd(net)}</span>
   </div>
 {:else}
   <div class="bar">
-    <span class="dim">{fills.seeded ? `${shown.length} fills since ${fmtWhen(fills.from)}` : 'loading history…'}</span>
+    <span class="dim">{fills.seeded ? `${shown.length} fills since ${fmtTime(fills.from)}` : 'loading history…'}</span>
     <span class="num" title="A spot buy's fee in coins counts when the coins are sold." class:buy={net >= 0} class:sell={net < 0}>total: {fmtUsd(net)} net of fee</span>
     <span class="dim">TWAP slice fills are not listed.</span>
   </div>
@@ -108,25 +108,22 @@
           {/if}
           <div class="field"><span class="label">{opening && many ? 'Avg. entry' : 'Entry'}</span><span class="num" class:value={!Number.isNaN(f.entry)} class:dim={Number.isNaN(f.entry)}>{@render entry(f)}</span></div>
           <div class="field"><span class="label">{!opening && many && !f.liquidation ? 'Avg. exit' : 'Exit'}</span><span class="num" class:value={!opening} class:dim={opening}>{@render exit(f)}</span></div>
-          <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim" title="{fmtTime(f.time)} UTC">{fmtWhen(f.time)}</span></div>
+          <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim">{fmtTime(f.time)}</span></div>
           {#if open && many}
             {#each split(f) as p (p.tid)}
               <span class="part num" data-testid="fill-part">{fmtSz(p.sz, dec(f.coin))}</span>
               <span class="part num">{Number.isNaN(p.exit) ? px(p, p.entry) : ''}</span>
               <span class="part num">{#if !Number.isNaN(p.exit)}{@render paid(p, p.exit)}{/if}</span>
-              <span class="part num" title="{fmtTime(p.time)} UTC">{fmtTime(p.time).slice(0, 5) === fmtTime(f.time).slice(0, 5) ? fmtTime(p.time).slice(6) : fmtWhen(p.time)}</span>
+              <span class="part num">{fmtTime(p.time)}</span>
             {/each}
           {/if}
         </div>
         {#if partial}<div class="fill-progress" data-testid="fill-progress">{@render progress(partial, f.coin)}</div>{/if}
         {#if open}
-          {@const [date, clock] = fmtTime(f.time).split(' ')}
           <div class="cols fill-details" data-testid="fill-details">
             {#if sorter.key === 'value'}<div class="field"><span class="label">Size</span><span class="value num" data-testid="fill-size">{fmtSz(f.sz, dec(f.coin))}</span></div>{:else}<div class="field"><span class="label">Value</span><span class="value num">{@render value(f, f.value)}</span></div>{/if}
-            <div class="field"><span class="label">Fee</span><span class="value num">{feesOf(f)}</span></div>
+            <div class="field" class:wide={!partial}><span class="label">Fee</span><span class="value num">{feesOf(f)}</span></div>
             <div class="field"><span class="label">Role</span><span class="value">{roleOf(f)}</span></div>
-            <!-- What the line above leaves out: the date of a fill from today, the seconds of an older one. -->
-            <div class="field">{#if !many}{@const today = fmtWhen(f.time) === clock}<span class="label">{today ? 'Date' : 'UTC'}</span><span class="value num">{today ? date : clock}</span>{/if}</div>
             {#if partial}<div class="field"><span class="label">{partial.working ? 'Remaining' : 'Unfilled'}</span><span class="value num" data-testid="fill-remaining">{fmtSz(partial.remaining, dec(f.coin))}</span></div>{/if}
           </div>
         {/if}
@@ -204,8 +201,9 @@
   .fill .head { flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .fill-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .net { display: flex; flex: none; align-items: baseline; gap: 6px; margin-left: auto; }
-  .card.fill .cols { grid-template-columns: repeat(4, minmax(min-content, 1fr)); font-size: min(var(--fs), 4cqi); }
-  .cols > :nth-child(4n) { align-items: flex-end; text-align: right; white-space: nowrap; }
+  .card.fill .cols { grid-template-columns: repeat(3, minmax(min-content, 1fr)) minmax(8em, max-content); font-size: min(var(--fs), 4cqi); }
+  .wide { grid-column: span 2; }
+  .cols > :nth-child(4n), .wide + .field { align-items: flex-end; text-align: right; white-space: nowrap; }
   .part { color: var(--dim); }
   .cols .part { padding-top: 4px; }
   td .count { min-height: 0; padding: 0 3px; background: none; color: var(--dim); }

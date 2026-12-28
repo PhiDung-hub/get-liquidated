@@ -83,7 +83,7 @@
   {#if error}<p role="alert">{error}</p>{/if}
   {#if rows}
     {#if rows.length}
-      <div class="history"><table aria-label="Hyperdash liquidations"><thead><tr><th>Time (UTC)</th><th>Market</th><th>Liquidated side</th><th>Price</th><th>Value (USD)</th></tr></thead><tbody>
+      <div class="history"><table aria-label="Hyperdash liquidations"><thead><tr><th>Time</th><th>Market</th><th>Liquidated side</th><th>Price</th><th>Value (USD)</th></tr></thead><tbody>
         {#each rows as row}<tr><td>{fmtTime(row.time)}</td><td>{row.coin}</td><td>{row.side}</td><td>{row.px}</td><td>{row.notional}</td></tr>{/each}
       </tbody></table></div>
       {#if more}<p>Showing the first 50 events in this minute.</p>{/if}

@@ -3,7 +3,7 @@
   import { meta } from '$lib/market/meta.svelte';
   import { viewAddress } from '$lib/session/session.svelte';
   import { info } from '$lib/transport/info';
-  import { fmtNum, fmtWhen } from '$lib/util/format';
+  import { fmtNum, fmtTime } from '$lib/util/format';
 
   const REFRESH = 60_000;
   const DETAILS = 'Hyperliquid native lending. Variable simple APR, not APY. Estimates use the reported supplied balance, not total spot balances or perp withdrawable margin.';
@@ -109,7 +109,7 @@
 <section bind:this={root} data-testid="idle-yield" aria-label="Idle-asset yield">
   <header data-tone="yield">
     <h4>Idle-asset yield</h4>
-    {#if rateAt}<p class="dim note" data-testid="idle-yield-updated" title="Hyperliquid native lending supply rates">Updated <time datetime={new Date(rateAt).toISOString()}>{fmtWhen(rateAt)}</time> UTC</p>{/if}
+    {#if rateAt}<p class="dim note" data-testid="idle-yield-updated" title="Hyperliquid native lending supply rates">Updated <time datetime={new Date(rateAt).toISOString()}>{fmtTime(rateAt)}</time></p>{/if}
   </header>
   {#if loading}<p class="dim" data-testid="idle-yield-loading">Loading current supply rates…</p>{/if}
   {#if stale}<p class="warn" data-testid="idle-yield-stale">Stale · showing last available values</p>{/if}

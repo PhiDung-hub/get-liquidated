@@ -24,9 +24,9 @@ export const fmtCompact = (n: number) => (Number.isFinite(n) ? COMPACT.format(n)
 /** A table amount: cents below $100K, compact above ($248.01M), where the cents are noise. */
 export const fmtUsdShort = (n: number) => (Number.isFinite(n) && Math.abs(n) >= 1e5 ? `${n < 0 ? '-' : ''}$${COMPACT.format(Math.abs(n))}` : fmtUsd(n));
 export const fmtPct = (n: number, d = 2) => (Number.isFinite(n) ? `${n >= 0 ? '+' : ''}${(n * 100).toFixed(d)}%` : '—');
-export const fmtTime = (ms: number) => new Date(ms).toISOString().slice(5, 19).replace('T', ' ');
-/** Today (UTC) as HH:MM:SS, an older time as MM-DD HH:MM. */
-export const fmtWhen = (ms: number) => { const s = fmtTime(ms); return s.slice(0, 5) === fmtTime(Date.now()).slice(0, 5) ? s.slice(-8) : s.slice(0, 11); };
+const two = (n: number) => String(n).padStart(2, '0');
+/** MM-DD HH:MM:SS on the device's own clock. */
+export const fmtTime = (ms: number) => { const d = new Date(ms); return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
 export const fmtAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 /** Display decimals for a price: 5 significant figures, capped at 6 - szDecimals (8 - szDecimals on spot). */

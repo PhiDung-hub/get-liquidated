@@ -232,7 +232,7 @@ export function pressedRow(e: MouseEvent, row: HTMLElement) {
   return !press || press.path.some((t) => t === row || (t instanceof HTMLElement && !!t.dataset.row && t.dataset.row === row.dataset.row));
 }
 
-/** Folding something near the end of the page shortens it, and the browser would drop the rest by as much. That space stays until it is scrolled away. */
+/** Folding something near the end of the page, or a shorter list from its tabs and filters, shortens it, and the browser would drop the rest by as much. That space stays until it is scrolled away. */
 export function holdEnd(page: HTMLElement) {
   let hold = 0;
   // A folded Market tab fits the screen: the space would only squeeze its chart.
@@ -241,7 +241,7 @@ export function holdEnd(page: HTMLElement) {
   const spend = () => hold && set(hold - (page.scrollHeight - page.clientHeight - page.scrollTop));
   const click = (e: MouseEvent) => {
     const on = e.target as Element, button = on.closest('button'), top = page.scrollTop;
-    if (button ? !button.hasAttribute('aria-expanded') : !on.closest('.card')) return;
+    if (button ? !button.matches('[aria-expanded], [data-testid^=account-tab-], [data-testid^=account-filter-]') : !on.closest('.card')) return;
     // Before the next paint, once the fold is done.
     requestAnimationFrame(() => {
       if (fits()) return set(0);

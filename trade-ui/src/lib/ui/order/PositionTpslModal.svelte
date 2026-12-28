@@ -46,7 +46,7 @@
   type Unit = 'price' | 'percent' | 'amount';
   let units = $state<{ TP: Unit; SL: Unit }>({ TP: 'price', SL: 'price' });
   const inputModes = [{ value: 'price', label: 'Price' }, { value: 'percent', label: 'ROE %' }, { value: 'amount', label: 'PnL' }];
-  const leverage = initial?.leverage.value ?? 0;
+  const leverage = $derived(held?.leverage.value ?? 0);
   const quantity = $derived(Math.abs(size));
   const quote = quoteOf(coin);
   let amount = $state('');
@@ -95,9 +95,10 @@
   // A 2-place ROE % or PnL cannot hold every tick, so a converted value remembers its exact price until it is retyped.
   const kept: Record<'TP' | 'SL', { text: string; unit: Unit; quantity: number; held: number; sized: number | null; price: number } | null> = { TP: null, SL: null };
   /** The position each ROE % or PnL figure was typed or converted at: it means another price once that changes. */
-  let basis = $state.raw<{ TP?: { size: number; entry?: number }; SL?: { size: number; entry?: number } }>({});
-  const outdated = (kind: 'TP' | 'SL') => basis[kind]?.size !== size || basis[kind]?.entry !== entry;
-  const rebase = (kind: 'TP' | 'SL') => (basis = { ...basis, [kind]: { size, entry } });
+  type Basis = { size: number; entry?: number; leverage: number };
+  let basis = $state.raw<{ TP?: Basis; SL?: Basis }>({});
+  const outdated = (kind: 'TP' | 'SL') => basis[kind]?.size !== size || basis[kind]?.entry !== entry || (units[kind] === 'percent' && basis[kind]?.leverage !== leverage);
+  const rebase = (kind: 'TP' | 'SL') => (basis = { ...basis, [kind]: { size, entry, leverage } });
   const stale = (kind: 'TP' | 'SL', i = kinds.indexOf(kind)) => units[kind] !== 'price' && !!(i ? sl : tp).trim() && !untouched(i) && outdated(kind);
   function type(kind: 'TP' | 'SL', text: string) {
     if (busy) return;

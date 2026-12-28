@@ -3,6 +3,7 @@
   import { fmtStep } from '$lib/market/bins';
   import { market } from '$lib/market/market.svelte';
   import { isSpot, meta, quoteOf, symOf } from '$lib/market/meta.svelte';
+  import { openOrders } from '$lib/account/orders.svelte';
   import { persist, settings } from '$lib/settings/settings.svelte';
   import { fmtCompact, fmtNum, fmtPx, fmtSz } from '$lib/util/format';
   import { autoPx, ticket } from '$lib/orders/ticket.svelte';
@@ -50,6 +51,21 @@
   const bid = $derived(!book.bin ? book.bid : inBucket(book.bid, book.bids[0]?.px ?? 0, true) ? book.bid : book.bids[0]?.px ?? 0);
   const ask = $derived(!book.bin ? book.ask : inBucket(book.ask, book.asks[0]?.px ?? 0, false) ? book.ask : book.asks[0]?.px ?? 0);
   const rowPx = (px: number, isBid: boolean) => (book.bin && px === (isBid ? book.bids : book.asks)[0]?.px ? (isBid ? bid : ask) : px);
+  // Your resting size at each row: a grouped row holds the bids floored to it, or the asks ceiled to it.
+  const rowKey = (px: number, isBid: boolean) => {
+    const n = book.bin ? px / book.bin.step : px, near = Math.round(n);
+    return `${isBid} ${!book.bin ? n : Math.abs(n - near) < 1e-6 ? near : isBid ? Math.floor(n) : Math.ceil(n)}`;
+  };
+  const own = $derived.by(() => {
+    const sizes = new Map<string, number>();
+    for (const o of openOrders.list) {
+      if (o.coin !== market.coin || o.isTrigger) continue;
+      const key = rowKey(o.limitPx, o.side === 'B');
+      sizes.set(key, (sizes.get(key) ?? 0) + o.sz);
+    }
+    return sizes;
+  });
+  const ownAt = (px: number, isBid: boolean) => own.get(rowKey(px, isBid)) ?? 0;
   const spread = $derived(bid > 0 && ask > 0 ? ask - bid : NaN);
   const spreadPct = $derived(Math.max(0.001, (spread / ((ask + bid) / 2)) * 100));
   // Hovering a level sums every level from the mid out to it, as Hyperliquid's book does.
@@ -113,7 +129,7 @@
   </div>
   <div class="ladder" role="group" aria-label="Order book levels" style:--rows={w} bind:this={ladder} onpointerleave={() => (hovered = null)}>
     {#each asks as l (l.rank)}
-      <button class="row" class:reach={inReach('ask', l.rank)} class:edge={hovered?.side === 'ask' && hovered.rank === l.rank} data-testid="book-ask" style:grid-row={w - l.rank} onpointerleave={() => (hovered = null)} style:background-size="{((amount(l, true) / max) * 100).toFixed(1)}% 100%" onpointerenter={(e) => hover(e, 'ask', l.rank)} onclick={(e) => (e.currentTarget.blur(), pick(rowPx(l.px, false)))}>
+      <button class="row" class:own={ownAt(l.px, false) > 0} class:reach={inReach('ask', l.rank)} class:edge={hovered?.side === 'ask' && hovered.rank === l.rank} data-testid="book-ask" style:grid-row={w - l.rank} onpointerleave={() => (hovered = null)} style:background-size="{((amount(l, true) / max) * 100).toFixed(1)}% 100%" onpointerenter={(e) => hover(e, 'ask', l.rank)} onclick={(e) => (e.currentTarget.blur(), pick(rowPx(l.px, false)))}>
         <span class="num sell">{fmtRow(rowPx(l.px, false))}</span><span class="num" data-testid="book-size">{formatAmount(amount(l))}</span>{#if full}<span class="num dim" data-testid="book-total">{formatAmount(amount(l, true))}</span>{/if}
       </button>
     {/each}
@@ -122,17 +138,19 @@
       <span>Spread</span><span>{Number.isFinite(spread) ? fmtNum(spread, options[0]?.decimals ?? 0) : '—'}</span><span>{Number.isFinite(spread) ? `${spreadPct.toFixed(3)}%` : ''}</span>
     </div>
     {#each bids as l (l.rank)}
-      <button class="row bid" class:reach={inReach('bid', l.rank)} class:edge={hovered?.side === 'bid' && hovered.rank === l.rank} data-testid="book-bid" style:grid-row={w + 2 + l.rank} onpointerleave={() => (hovered = null)} style:background-size="{((amount(l, true) / max) * 100).toFixed(1)}% 100%" onpointerenter={(e) => hover(e, 'bid', l.rank)} onclick={(e) => (e.currentTarget.blur(), pick(rowPx(l.px, true)))}>
+      <button class="row bid" class:own={ownAt(l.px, true) > 0} class:reach={inReach('bid', l.rank)} class:edge={hovered?.side === 'bid' && hovered.rank === l.rank} data-testid="book-bid" style:grid-row={w + 2 + l.rank} onpointerleave={() => (hovered = null)} style:background-size="{((amount(l, true) / max) * 100).toFixed(1)}% 100%" onpointerenter={(e) => hover(e, 'bid', l.rank)} onclick={(e) => (e.currentTarget.blur(), pick(rowPx(l.px, true)))}>
         <span class="num buy">{fmtRow(rowPx(l.px, true))}</span><span class="num" data-testid="book-size">{formatAmount(amount(l))}</span>{#if full}<span class="num dim" data-testid="book-total">{formatAmount(amount(l, true))}</span>{/if}
       </button>
     {/each}
   </div>
   {#if hovered && reach}
+    {@const mine = ownAt(reach.px, hovered.side === 'bid')}
     <div class="reach-tip" role="tooltip" data-testid="book-reach" style:right="{innerWidth - hovered.x + 8}px" style:top="{hovered.y}px">
       <span>Distance from Mid</span><b data-testid="book-reach-dist">{bid > 0 && ask > 0 ? `${((Math.abs(reach.px - (bid + ask) / 2) / ((bid + ask) / 2)) * 100).toFixed(4)}%` : '—'}</b>
       <span>Average Price</span><b data-testid="book-reach-avg">{fmtPx(reach.notional / reach.total, dec, isSpot(market.coin))}</b>
       <span>Total ({symOf(market.coin)})</span><b data-testid="book-reach-size">{fmtSz(reach.total, dec)}</b>
       <span>Total ({quoteOf(market.coin)})</span><b data-testid="book-reach-usd">{fmtNum(reach.notional, 0)}</b>
+      {#if mine}<span>Your orders here ({symOf(market.coin)})</span><b data-testid="book-reach-own">{fmtSz(mine, dec)}</b>{/if}
     </div>
   {/if}
 </div>
@@ -151,6 +169,9 @@
     --bar: color-mix(in srgb, var(--sell) 7%, transparent); background: linear-gradient(var(--bar), var(--bar)) right / 0 100% no-repeat;
   }
   .row.bid { --bar: color-mix(in srgb, var(--buy) 7%, transparent); }
+  .row.own { background-color: color-mix(in srgb, var(--sell) 22%, transparent); }
+  .row.bid.own { background-color: color-mix(in srgb, var(--buy) 22%, transparent); }
+  .row.own > :nth-child(2) { color: var(--bright); }
   .depth-state { align-self: center; color: var(--dim); padding: 8px; text-align: center; }
   .row span:first-child { text-align: left; }
   button.row:hover { outline: 1px solid var(--line); }

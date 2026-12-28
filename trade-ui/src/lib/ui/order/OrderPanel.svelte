@@ -18,7 +18,7 @@
   export const ticketText = () => [scaleFrom, scaleTo, capOn, capText];
   /** TP/SL was on when a type without its box took it off: it comes back with the box. */
   let hidTpsl = false;
-  const legs = $state({ tp: { unit: '%' as '%' | '$', text: '', from: '', basis: '', typed: '', typedIn: '', on: '', sz: 0 }, sl: { unit: '%' as '%' | '$', text: '', from: '', basis: '', typed: '', typedIn: '', on: '', sz: 0 } });
+  const legs = $state({ tp: { unit: '%' as '%' | '$', text: '', from: '', basis: '', typed: '', typedIn: '', on: '', sz: 0, edit: '' }, sl: { unit: '%' as '%' | '$', text: '', from: '', basis: '', typed: '', typedIn: '', on: '', sz: 0, edit: '' } });
   /** Prices put in the ticket as prices stay, also one equal to what a Gain or Loss had worked out. */
   export const pinExits = () => void (legs.tp.typed = legs.sl.typed = '');
 </script>
@@ -428,6 +428,7 @@
   }
   /** What the price of a Gain or Loss in `unit` rests on, but for the live quote and the size; '' while some of it is unknown. */
   const rests = (unit: string, size = sz) => (entryPx > 0 && levX && (unit === '%' || size > 0) ? [kind, kind === 'limit' || later ? ticket.px : '', levX, ticket.isBuy].join() : '');
+  const sizeEdit = () => [ticket.size, ticket.unit, ticket.basis].join();
   function priceLeg(k: Leg, typed: string, typedIn: string) {
     // With the size box emptied, the last size counts: the first digit of the next one must not set the price.
     const size = sz || legs[k].sz;
@@ -435,15 +436,17 @@
     const p = entryPx + (ticket.isBuy ? 1 : -1) * (k === 'tp' ? 1 : -1) * move;
     // A price at or below zero stays in the box so optPx refuses it; a blank would quietly drop the leg.
     ticket[k] = legs[k].from = p > 0 ? String(roundPx(p, meta.byName.get(coin) ?? { szDecimals: 0, spot: false }, !ticket.isBuy)) : String(p);
-    Object.assign(legs[k], { typed, typedIn, on: rests(typedIn, size), sz: size });
+    Object.assign(legs[k], { typed, typedIn, on: rests(typedIn, size), sz: size, edit: sizeEdit() });
   }
-  // A typed Gain or Loss holds when the side, the order type, the order's own price or the leverage changes: its price is worked out again. Live quotes and the size move no price.
+  // A typed Gain or Loss holds when the side, the order type, the order's own price or the leverage changes: its price is worked out again. Live quotes and the size move no price: after a size edit the $ figure held is the one then shown, at the same price. While TP/SL is off nothing is worked out, as Reduce Only takes a % of the position; it catches up once on.
   $effect(() => {
+    if (!ticket.tpsl) return;
     for (const k of ['tp', 'sl'] as const) {
-      const { typed, typedIn, from, on, sz: last } = legs[k];
-      if (!typed || from !== ticket[k]) continue;
-      const now = rests(typedIn, sz || last);
-      if (now && now !== on) untrack(() => priceLeg(k, typed, typedIn));
+      const leg = legs[k], edit = sizeEdit();
+      if (!leg.typed || leg.from !== ticket[k]) continue;
+      if (leg.typedIn === '$' && sz > 0 && leg.edit !== edit) Object.assign(leg, { typed: String((Number(leg.typed) * sz) / leg.sz), sz, edit });
+      const now = rests(leg.typedIn, sz || leg.sz);
+      if (now && now !== leg.on) untrack(() => priceLeg(k, leg.typed, leg.typedIn));
     }
   });
   const gainShown = (k: Leg) => (legs[k].text && legs[k].from === ticket[k] && legs[k].basis === basisOf(k) ? legs[k].text : gainOf(k));

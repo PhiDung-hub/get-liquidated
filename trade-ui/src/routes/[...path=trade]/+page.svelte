@@ -59,6 +59,7 @@
   import { startArmWatch } from '$lib/hotkeys/armed.svelte';
   import Divider from '$lib/ui/Divider.svelte';
   import ZenStrip from '$lib/ui/ZenStrip.svelte';
+  import Sweep from '$lib/ui/Sweep.svelte';
   import { inZen, setZen } from '$lib/ui/zen';
   import { holdEnd, isTouch, isTyping, listJump, noFocus, notePress, phone, pullSheet, tabStops, watchBack } from '$lib/ui/touch';
   import { accountList } from '$lib/ui/AccountSwitch.svelte';
@@ -83,7 +84,6 @@
     link: later(() => import('$lib/ui/LinkModal.svelte')),
     linkScan: later(() => import('$lib/ui/LinkScan.svelte')),
     linkImport: later(() => import('$lib/ui/LinkImport.svelte')),
-    sweep: later(() => import('$lib/ui/Sweep.svelte')),
     aiConnect: later(() => import('$lib/ui/ai/AiConnectModal.svelte')),
     summary: later(() => import('$lib/ui/Summary.svelte'))
   };
@@ -659,7 +659,7 @@
   {#if editing}<EditOrderModal order={editing} />{/if}
   {#if ui.overlay === 'link'}{#await lazy.link() then LinkModal}<LinkModal />{:catch}{/await}{/if}
   {#if ui.overlay === 'linkScan'}{#await lazy.linkScan() then LinkScan}<LinkScan onlink={showLink} />{:catch}{/await}{/if}
-  {#if ui.overlay === 'sweep'}{#await lazy.sweep() then Sweep}<Sweep />{:catch}{/await}{/if}
+  {#if ui.overlay === 'sweep'}<Sweep />{/if}
   {#if ui.overlay === 'aiConnect'}{#await lazy.aiConnect() then AiConnectModal}<AiConnectModal />{:catch}{/await}{/if}
   {#if ui.overlay === 'linkImport'}{#await lazy.linkImport() then LinkImport}{#key linkBlob}<LinkImport blob={linkBlob} />{/key}{:catch}{/await}{/if}
 </div>

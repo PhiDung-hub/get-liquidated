@@ -8,6 +8,8 @@
   import { fresh, keep } from '$lib/util/storage';
   import { DAY_MS, dayOf, daysOf, type Day } from '$lib/account/days.svelte';
   import { flowsSince, type Flow } from '$lib/account/flows';
+  import { bookedPnl, groupFills, type Fill } from '$lib/account/fills.svelte';
+  import { isSpot, nameOf } from '$lib/market/meta.svelte';
   import Calendar, { AXIS, HALF_CENT, made, MONTH_NAME, monthOf, nextMonth, plus, toneOf, utc } from './Calendar.svelte';
 
   type Point = { t: number; pnl: number; value: number };
@@ -109,6 +111,33 @@
     const last = rows.at(-1)!, end = points.at(-1)!.t;
     return last.t < end ? [...rows, row(end, last.value, undefined)] : rows;
   }
+
+  type Stat = { id: string; label: string; tip?: string; usd?: number; text?: string };
+  /** One trade is one order that closed something, with its own fees, as the Fills tab shows it. */
+  function statsOf(list: Fill[]): Stat[] {
+    const trades = groupFills(list).filter((g) => !Number.isNaN(g.exit));
+    const sum = (of: typeof trades) => of.reduce((s, g) => s + g.pnl, 0);
+    const [won, lost] = [trades.filter((g) => g.pnl >= HALF_CENT), trades.filter((g) => g.pnl <= -HALF_CENT)];
+    const sorted = trades.toSorted((a, b) => a.pnl - b.pnl), markets = new Map<string, number>();
+    for (const g of trades) markets.set(g.coin, (markets.get(g.coin) ?? 0) + g.pnl);
+    const [coin, most] = [...markets].reduce((best, m) => (m[1] > best[1] ? m : best), ['', 0]), [worst, least] = [...markets].reduce((low, m) => (m[1] < low[1] ? m : low), ['', 0]);
+    const signed = (n: number) => plus(n) + fmtUsd(n);
+    return [
+      { id: 'count', label: 'Closed', tip: 'Orders that closed or sold something. Hyperliquid TWAPs left out.', text: trades.length.toLocaleString('en-US') },
+      { id: 'rate', label: 'Win rate', tip: `Won\t${won.length}\nLost\t${lost.length}`, text: trades.length ? `${((won.length / trades.length) * 100).toFixed(1)}%` : '—' },
+      { id: 'factor', label: 'Profit factor', tip: 'Total won ÷ total lost', text: lost.length ? (sum(won) / -sum(lost)).toFixed(2) : won.length ? '∞' : '—' },
+      { id: 'paid', label: 'Fees', tip: 'On opening and closing orders', usd: list.reduce((s, f) => s + bookedPnl(f) - f.closedPnl, 0) },
+      { id: 'win', label: 'Avg win', usd: won.length ? sum(won) / won.length : NaN },
+      { id: 'loss', label: 'Avg loss', usd: lost.length ? sum(lost) / lost.length : NaN },
+      { id: 'best', label: 'Best trade', tip: sorted.length ? nameOf(sorted.at(-1)!.coin) : undefined, usd: sorted.at(-1)?.pnl ?? NaN },
+      { id: 'worst', label: 'Worst trade', tip: sorted.length ? nameOf(sorted[0].coin) : undefined, usd: sorted[0]?.pnl ?? NaN },
+      { id: 'top', label: 'Best market', tip: coin && signed(most), text: coin ? nameOf(coin) : '—' },
+      { id: 'bottom', label: 'Worst market', tip: worst && signed(least), text: worst ? nameOf(worst) : '—' },
+      { id: 'longs', label: 'Longs', tip: 'PnL of longs closed, and of spot sold', usd: sum(trades.filter((g) => g.side === 'A')) },
+      { id: 'shorts', label: 'Shorts', tip: 'PnL of shorts closed', usd: sum(trades.filter((g) => g.side === 'B')) }
+    ];
+  }
+  const NO_STATS = statsOf([]).map(({ id, label }): Stat => ({ id, label, text: '—' }));
 
   /** Inline, as WebKit may look for a stylesheet's #id in the stylesheet. */
   const TONE = 'url(#summary-tone)';
@@ -228,6 +257,12 @@
   const total = (way: 1 | -1) => (flowed ?? []).reduce((s, f) => s + Math.max(0, f.usd * way), 0);
   const rows = $derived(view === 'flow' ? (flowed && period ? running(flowed, period) : undefined) : now?.rows);
   const graph = $derived(rows && plot(rows, key, view === 'flow'));
+
+  const traded = $derived(view === 'pnl' || view === 'perps');
+  const known = $derived(traded && fills.whole === user && since !== undefined);
+  const stats = $derived(known ? statsOf(fills.list.filter((f) => f.time >= since! && (view === 'pnl' || !isSpot(f.coin)))) : NO_STATS);
+  /** Hyperliquid keeps, and the app reads, only so many fills. */
+  const statsFrom = $derived(known && period && fills.from > period.points[0].t ? `Since ${SHORT.format(fills.from)}` : '');
 
   let pointed = $state<number>();
   let slider = $state<HTMLDivElement>();
@@ -393,11 +428,21 @@
       <div><dt><abbr title={view === 'perps' ? 'Perp buys and sells' : 'All buys and sells. Your fee tier counts differently.'}>{view === 'perps' ? 'Perps volume' : 'Volume'}</abbr></dt><dd class="num" data-testid="summary-volume">{#if period}{@render money(period.vlm)}{:else}—{/if}</dd></div>
       {/if}
     </dl>
+    {#if traded}
+      <section class="trades" data-testid="summary-trades">
+        <h4 data-tone="result">Trades{#if statsFrom} <abbr title={FILLS_REACH}>{statsFrom}</abbr>{/if}</h4>
+        <dl>
+          {#each stats as { id, label, tip, usd, text } (id)}
+            <div><dt>{#if tip}<abbr title={tip}>{label}</abbr>{:else}{label}{/if}</dt><dd class={['num', usd === undefined ? '' : toneOf(usd)]} data-testid="stat-{id}">{#if text !== undefined}{text}{:else if Number.isFinite(usd)}{@render money(usd!, plus(usd!))}{:else}—{/if}</dd></div>
+          {/each}
+        </dl>
+      </section>
+    {/if}
   </div>
 {/if}
 
 <style>
-  .summary { --side: 12px; container-type: inline-size; display: grid; grid-template: 'nav' auto 'now' auto 'chart' 1fr 'figures' auto / minmax(0, 1fr); }
+  .summary { --side: 12px; container-type: inline-size; display: grid; grid-template: 'nav' auto 'now' auto 'chart' 1fr 'figures' auto 'trades' auto / minmax(0, 1fr); }
   p { margin: 0; padding: 16px 12px; }
   p button { padding-inline: 4px; background: none; color: var(--accent); font-weight: 600; }
   nav { grid-area: nav; display: flex; border-bottom: 1px solid var(--line); }
@@ -435,6 +480,15 @@
   .dates { grid-column: 1; display: flex; justify-content: space-between; padding: 6px 0 10px var(--side); white-space: nowrap; }
   dl { grid-area: figures; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: var(--side); border-top: 1px solid var(--line); }
   dl > div { display: grid; align-content: start; gap: 2px; }
+  .trades { grid-area: trades; border-top: 1px solid var(--line); }
+  h4 { margin: 0; padding: 10px var(--side) 0; color: var(--bright); font-size: inherit; font-weight: 600; }
+  h4 abbr { margin-left: 6px; color: var(--dim); font-weight: 400; }
+  .trades dl { grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 0; }
+  .trades dt { color: var(--dim); }
+  dd.buy { color: var(--buy-text); }
+  dd.sell { color: var(--sell-text); }
+  [data-testid='stat-paid'], [data-testid='summary-fees'] { font-weight: 400; }
+  @container (max-width: 56em) { .trades dl { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   dt { white-space: nowrap; }
   dd { margin: 0; color: var(--bright); font-weight: 500; }
   @container (max-width: 24em) { .dates span:nth-child(2) { display: none; } }
@@ -445,10 +499,12 @@
     dl { display: block; padding: 0; border-top-width: .5px; }
     dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px var(--side); border-bottom: .5px solid var(--line); }
     dl > div:last-child { border-bottom: 0; }
+    .trades { border-top-width: .5px; }
+    .trades dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 0 16px; }
     dd { text-align: right; }
   }
   @media (pointer: coarse) and (min-width: 600px) and (max-height: 500px) {
-    .summary { grid-template: 'nav nav' 'now chart' 'figures chart' 1fr / minmax(0, 5fr) minmax(0, 7fr); }
+    .summary { grid-template: 'nav nav' 'now chart' 'figures chart' 1fr 'trades trades' / minmax(0, 5fr) minmax(0, 7fr); }
     .now { padding-block: 0 4px; }
     figure { grid-template-rows: minmax(130px, 1fr) auto; padding-top: 10px; }
     dl > div { padding-block: 3px; }

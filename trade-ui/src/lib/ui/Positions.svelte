@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { fractionOfEquity, inventory, liqDist, liqDistance, markOf as mark, summary, type Position } from '$lib/account/inventory.svelte';
   import { cards, Folds, inFilter, openMarket, Sorter, sweepOf, szDecimals as dec } from './tables.svelte';
-  const folds = new Folds<string>();
+  const folds = new Folds<string>(true);
   const sorter = new Sorter<Position>([
     { key: 'coin', label: 'Coin', value: (p) => p.coin, fixed: true },
     { key: 'size', label: 'Size', value: (p) => p.szi, fixed: true },
@@ -221,7 +221,7 @@
   <div class="cards trading-rows">
     {#each rows as p (keyOf(p))}
       {@const k = keyOf(p)}
-      {@const open = folds.has(k)}
+      {@const open = folds.isOpen(k)}
       {@const tone = priceTone(p)}
       {@const byValue = sorter.key === 'value' && rows.length > 1}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

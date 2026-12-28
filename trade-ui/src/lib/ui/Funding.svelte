@@ -73,7 +73,7 @@
     <div class="cards trading-rows funding">
       {#each rows.slice(0, steps * step) as f (keyOf(f))}
         {@const k = keyOf(f)}
-        {@const open = folds.has(k)}
+        {@const open = folds.isOpen(k)}
         {@const size = Math.abs(f.szi) >= 1000 ? fmtCompact(f.szi) : fmtSz(f.szi, dec(f.coin))}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="card" class:open data-testid="funding-row" onclick={(e) => !(e.target as Element).closest('button, abbr') && folds.toggle(k)}>

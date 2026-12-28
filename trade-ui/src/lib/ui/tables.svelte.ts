@@ -19,18 +19,22 @@ export function openMarket(coin: string) {
 export type AccountSide = 'all' | 'long' | 'short';
 /** The open tab's Expand All, while it has cards to open. */
 export const cardFold = $state({ open: false, run: null as (() => void) | null });
-/** Phone cards opened by a tap; a module-level set keeps them across tab switches. */
+/** Phone cards a tap opened, or folded in a list that starts open; a module-level set keeps them across tab switches. */
 export class Folds<K> extends SvelteSet<K> {
+  constructor(private startsOpen = false) {
+    super();
+  }
+  isOpen = (key: K) => this.has(key) !== this.startsOpen;
   toggle(key: K) {
     if (!this.delete(key)) this.add(key);
   }
   /** Offers Expand All for `keys` while the calling component is mounted. */
   offer(keys: () => K[]) {
-    const allOpen = $derived(cards.current && keys().length > 1 ? keys().every((k) => this.has(k)) : null);
+    const allOpen = $derived(cards.current && keys().length > 1 ? keys().every(this.isOpen) : null);
     $effect(() => {
       if (allOpen === null) return;
       cardFold.open = allOpen;
-      cardFold.run = () => (allOpen ? this.clear() : keys().forEach((k) => this.add(k)));
+      cardFold.run = () => (allOpen !== this.startsOpen ? this.clear() : keys().forEach((k) => this.add(k)));
       return () => void (cardFold.run = null);
     });
   }

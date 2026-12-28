@@ -83,7 +83,7 @@
   <CardSort {sorter} name="fills" keys={['value', 'pnl', 'time']} />
   <div class="cards trading-rows">
     {#each rows.slice(0, cardsShown) as f (f.id)}
-      {@const open = folds.has(f.id)}
+      {@const open = folds.isOpen(f.id)}
       {@const partial = progressOf(f)}
       {@const opening = Number.isNaN(f.exit)}
       {@const many = f.parts.length > 1}
@@ -146,7 +146,7 @@
     <tbody>
       {#each rows as f (f.id)}
         {@const partial = progressOf(f)}
-        {@const open = f.parts.length > 1 && folds.has(f.id)}
+        {@const open = f.parts.length > 1 && folds.isOpen(f.id)}
         <tr data-testid="fill-row">
           <td class="num dim">{fmtTime(f.time)}</td>
           <td class="fill-coin"><Coin coin={f.coin} /></td>

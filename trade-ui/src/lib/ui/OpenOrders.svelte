@@ -193,7 +193,7 @@
   <CardSort sorter={orderSorter} name="orders" keys={['value', 'time']} />
   <div class="cards trading-rows">
     {#each drawn as o (o.oid)}
-      {@const open = folds.has(orderKey(o))}
+      {@const open = folds.isOpen(orderKey(o))}
       {@const trigger = o.isTrigger || isTrailing(o)}
       {@const margin = orderMargin(o)}
       {@const time = fmtTime(o.timestamp)}

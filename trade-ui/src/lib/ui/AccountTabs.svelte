@@ -94,7 +94,7 @@
           {/each}
         </div>
         <span class="acts">
-          {#if cardFold.run}<button class="fold" data-testid="cards-toggle-all" aria-expanded={cardFold.open} aria-label={cardFold.open ? 'Collapse All' : 'Expand All'} title={cardFold.open ? 'Collapse All' : 'Expand All'} onclick={(e) => (cardFold.run?.(), e.currentTarget.blur())}>{cardFold.open ? '▴' : '▾'}</button>{/if}
+          {#if cardFold.run}<button class="fold" data-testid="cards-toggle-all" aria-expanded={cardFold.open} onclick={(e) => (cardFold.run?.(), e.currentTarget.blur())}>{cardFold.open ? 'Collapse All' : 'Expand All'}</button>{/if}
           {#if closeAll}<button class="sweep" data-testid="flatten-open" onclick={(e) => sweepOf(e, 'flatten')}>Close All</button>{/if}
           {#if cancelAll}<button class="sweep" data-testid="cancel-all-open" onclick={(e) => sweepOf(e, 'cancel', true)}>Cancel All</button>{/if}
         </span>
@@ -152,7 +152,7 @@
     .coin-filter :global(button) { min-height: 32px; }
   }
   .tools .sweep { min-height: 32px; }
-  .tools .fold { min-width: 36px; min-height: 36px; padding: 0; background: none; color: var(--dim); font-size: 18px; line-height: 1; }
+  .tools .fold { min-width: 5.5em; min-height: 32px; padding: 0; background: none; color: var(--dim); white-space: nowrap; text-align: end; }
   :is(.tools, .body) :global(.sweep) { background: none; color: var(--sell-text); padding: 0 4px; white-space: nowrap; font-weight: 600; }
   :is(.tools, .body) :global(.sweep:hover) { text-decoration: underline; }
   .body :global(.pin-last :is(th, td):last-child) { position: sticky; right: 0; background: var(--panel); }

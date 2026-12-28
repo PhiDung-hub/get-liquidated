@@ -317,7 +317,7 @@
   .margin-mode { margin-left: 4px; font-size: max(8px, 0.9em); }
   .margin [data-testid='margin-edit'] { background: none; color: var(--accent); }
   .sweeps { display: flex; justify-content: flex-end; padding: 6px 8px 0; }
-  .card { position: relative; container-type: inline-size; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .card { position: relative; container-type: inline-size; cursor: pointer; }
   .cards.trading-rows > div.card { padding-block: 2px; }
   /* The figures keep the first three columns and the actions the last two, open or folded. Open, the details use all five, and their last line has Funding at its left and the actions at its right. */
   .position-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(max-content, 1.3fr) repeat(2, minmax(6.5em, auto)); column-gap: 12px; }

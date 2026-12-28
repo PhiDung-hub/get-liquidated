@@ -10,7 +10,7 @@
   import { settings, persist, DEFAULTS } from '$lib/settings/settings.svelte';
   import ThemePicker from './ThemePicker.svelte';
   import { resumeWallet, session, walletReady } from '$lib/session/session.svelte';
-  import { fmtCompact, fmtIn, fmtUsd, fmtUsdShort, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
+  import { fmtIn, fmtUsd, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
   import { openSettings, ui } from './state.svelte';
   import { load, save } from '$lib/util/storage';
   import Coin from './Coin.svelte';
@@ -161,11 +161,11 @@
   </div>
 {/snippet}
 {#snippet more()}
-<div class="stat"><span class="dim">24h Volume</span><span class="num" data-testid="day-volume" data-help-detail={roomy.current && ctx ? fmtIn(ctx.dayNtlVlm, quote) : undefined}>{!ctx ? '—' : !roomy.current ? fmtIn(ctx.dayNtlVlm, quote) : quote === 'USDC' ? fmtUsdShort(ctx.dayNtlVlm) : `${fmtCompact(ctx.dayNtlVlm)} ${quote}`}</span></div>
+<div class="stat"><span class="dim">24h Volume</span><span class="num" data-testid="day-volume">{ctx ? fmtIn(ctx.dayNtlVlm, quote) : '—'}</span></div>
 {#if !spot}
 <div class="stat">
   <abbr class="dim help-label" title={oiHelp}>Open Interest</abbr>
-  <span class="num" data-testid="open-interest" data-help-detail={ctx?.openInterest != null ? `${fmtSz(ctx.openInterest, szDec)} ${symOf(market.coin)}` : undefined}>{ctx?.openInterest != null ? (roomy.current ? fmtUsdShort : fmtUsd)(ctx.openInterest * ctx.markPx) : '—'}</span>
+  <span class="num" data-testid="open-interest" data-help-detail={ctx?.openInterest != null ? `${fmtSz(ctx.openInterest, szDec)} ${symOf(market.coin)}` : undefined}>{ctx?.openInterest != null ? fmtUsd(ctx.openInterest * ctx.markPx) : '—'}</span>
 </div>
 {/if}
 {/snippet}
@@ -333,8 +333,8 @@
   .more { min-width: 40px; min-height: 36px; background: none; border: 1px solid var(--line); border-radius: var(--radius); color: var(--dim); }
   .more[aria-expanded='true'] { color: var(--accent); }
   /* Over the page, which stays where it is. */
-  .stats { cursor: auto; position: absolute; z-index: 30; top: 100%; inset-inline: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; padding: 8px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .stats .stat { line-height: 1.3; }
+  .stats { cursor: auto; position: absolute; z-index: 30; top: 100%; inset-inline: 0; display: grid; grid-template-columns: repeat(2, minmax(min-content, 1fr)); gap: 6px 14px; padding: 8px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .stats .stat { line-height: 1.3; font-size: max(8px, min(calc(var(--fs) * 0.917), 4.4vw)); }
   .sock { display: flex; align-items: center; padding: 0 2px; }
   .sock i { display: inline-block; width: 8px; height: 8px; border-radius: var(--radius); background: var(--sell); }
   .sock i.ok { background: var(--buy); }
@@ -342,7 +342,7 @@
   @media (min-width: 600px) and (max-width: 900px) and (min-height: 501px) {
     .ticker { grid-template-columns: auto auto 1fr auto; gap: 4px 12px; padding-top: calc(6px + env(safe-area-inset-top)); overflow: visible; }
     .ends { grid-column: 4; }
-    .stats { position: static; z-index: auto; grid-area: 2 / 1 / auto / -1; display: flex; justify-content: space-between; gap: 12px; padding: 0; background: none; border: 0; }
+    .stats { position: static; z-index: auto; grid-area: 2 / 1 / auto / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 0; background: none; border: 0; }
     .bar { padding-block: 4px; border-bottom: 1px solid var(--line); }
     .bar .quick-strip { margin-left: -4px; }
     .bar .chip-track { gap: 10px; }

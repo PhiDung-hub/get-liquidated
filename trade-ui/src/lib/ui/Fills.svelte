@@ -200,7 +200,7 @@
   p { padding: 12px; }
   .bar:has(abbr) { justify-content: space-between; gap: 2px 6px; padding-block: 2px; }
   .more { align-self: center; padding: 4px 10px; background: none; color: var(--dim); }
-  .fill { gap: 2px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .fill { gap: 2px; cursor: pointer; }
   .fill .head { flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .fill-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .net { display: flex; flex: none; align-items: baseline; gap: 6px; margin-left: auto; }

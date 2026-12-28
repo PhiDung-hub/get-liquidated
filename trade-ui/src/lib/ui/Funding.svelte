@@ -126,7 +126,7 @@
   .ranges button { min-width: 28px; min-height: 28px; padding: 0 2px; background: none; color: var(--dim); }
   .ranges button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
   .total { margin-left: auto; white-space: nowrap; }
-  .cards.funding > div.card { gap: 2px; padding-block: 2px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .cards.funding > div.card { gap: 2px; padding-block: 2px; cursor: pointer; }
   .head { align-items: center; min-height: 24px; }
   .net { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
   .chevron { min-width: 24px; min-height: 24px; padding: 0; background: none; color: var(--dim); }

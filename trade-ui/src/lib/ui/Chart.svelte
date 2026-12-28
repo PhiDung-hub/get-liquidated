@@ -1715,7 +1715,7 @@
   .tag.fill > .clip { align-self: center; }
   .tag.drag { cursor: ns-resize; }
   .tag.hold { touch-action: none; }
-  .tag { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  .tag { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .moving .tag:not([data-kind='exit']) { opacity: 0.4; pointer-events: none; }
   .moving .tag[data-kind='exit'] { z-index: 6; }
   /* A finger's height to drag it by again. */

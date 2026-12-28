@@ -268,7 +268,7 @@
   .chevron { min-width: 24px; min-height: 24px; padding: 0; background: none; color: var(--dim); }
   .head { min-height: 24px; }
   .head > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-  .cards.trading-rows > div.card { gap: 2px; padding-block: 2px; -webkit-tap-highlight-color: transparent; }
+  .cards.trading-rows > div.card { gap: 2px; padding-block: 2px; }
   .card[data-oid] { cursor: pointer; }
   /* The actions close the card: beside the figures, or under the details, where their column keeps its width so no figure moves. */
   .card[data-oid] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }

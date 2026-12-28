@@ -10,14 +10,14 @@
     { key: 'time', label: 'Time', value: f => f.time },
     { key: 'coin', label: 'Coin', value: f => f.coin, fixed: true },
     { key: 'size', label: 'Size', value: f => f.szi, fixed: true },
-    { key: 'value', label: 'Value', value: valueOf, title: 'At the oracle price the payment was charged at' },
-    { key: 'rate', label: 'Rate', value: f => f.rate, title: 'Positive rates mean longs pay shorts. Negative rates mean shorts pay longs.' },
+    { key: 'value', label: 'Value', value: valueOf, title: 'At the oracle price then' },
+    { key: 'rate', label: 'Rate', value: f => f.rate, title: 'Positive: longs pay shorts' },
     { key: 'payment', label: 'Payment', value: f => f.usdc }
   ], 'time', (a, b) => b.time - a.time);
 </script>
 
 <script lang="ts">
-  import { fmtCompact, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fundingAmount } from '$lib/util/format';
+  import { fmtCompact, fmtNum, fmtPx, fmtSz, fmtTime, fmtUsd, fmtUsdShort, fundingAmount, fundingNote } from '$lib/util/format';
   import { viewAddress } from '$lib/session/session.svelte';
   import CardSort from './CardSort.svelte';
   import SortHead from './SortHead.svelte';
@@ -61,7 +61,7 @@
       <button aria-pressed={days === d} onclick={() => days = d}>{d === 1 ? '24h' : d ? d + 'd' : 'All'}</button>
     {/each}
   </div>
-  <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? 'Older payments, if any, are not loaded.' : undefined}>{partial && loaded.length ? `Since ${fmtTime(loaded.at(-1)!.time)}` : 'Total shown'}: {fmtUsd(total)}</span>
+  <span class="num total" class:buy={total >= 0} class:sell={total < 0} data-help={partial ? '' : undefined} title={partial ? 'Older payments are not loaded' : undefined}>{partial && loaded.length ? `Since ${fmtTime(loaded.at(-1)!.time)}` : 'Total shown'}: {fmtUsd(total)}</span>
 </div>
 
 {#snippet value(f: Funding)}{@const usd = valueOf(f) ?? NaN}{fundingPx(f)?.rough ? '≈ ' : ''}{usd >= 1000 ? `$${fmtNum(usd, 0)}` : fmtUsd(usd)}{/snippet}
@@ -87,12 +87,12 @@
             {:else}
               <div class="field"><span class="label">Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{open ? fmtSz(f.szi, dec(f.coin)) : size}</span></div>
             {/if}
-            <div class="field"><span class="label" class:on={sorter.key === 'rate'}>Rate</span><span class="value num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</span></div>
+            <div class="field">{#if open && fundingPx(f)}<abbr class="label" class:on={sorter.key === 'rate'} title={fundingNote(f.rate)}>Rate</abbr>{:else}<span class="label" class:on={sorter.key === 'rate'}>Rate</span>{/if}<span class="value num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</span></div>
             <div class="field"><span class="label" class:on={sorter.key === 'time'}>Time</span><span class="num dim">{fmtTime(f.time)}</span></div>
             {#if open}
               {@const at = fundingPx(f)}
               {#if sorter.key === 'value'}<div class="field"><span class="label">Size</span><span class="value num" class:buy={f.szi > 0} class:sell={f.szi < 0} title={fmtSz(f.szi, dec(f.coin))}>{fmtSz(f.szi, dec(f.coin))}</span></div>{:else}<div class="field"><span class="label" class:on={sorter.key === 'value'}>Value</span><span class="value num" data-testid="funding-value">{@render value(f)}</span></div>{/if}
-              <div class="field"><abbr class="label" title="The oracle price this payment was charged at">Price</abbr><span class="value num" data-testid="funding-price">{at?.rough ? '≈ ' : ''}{at ? fmtPx(at.px, dec(f.coin)) : '—'}</span></div>
+              <div class="field"><abbr class="label" title="Oracle price then">Price</abbr><span class="value num" data-testid="funding-price">{at?.rough ? '≈ ' : ''}{at ? fmtPx(at.px, dec(f.coin)) : '—'}</span></div>
             {/if}
           </div>
         </div>
@@ -109,7 +109,7 @@
             <td><Coin coin={f.coin} /></td>
             <td class="num" class:buy={f.szi > 0} class:sell={f.szi < 0}>{fmtSz(f.szi, dec(f.coin))}</td>
             <td class="num">{@render value(f)}</td>
-            <td class="num" class:buy={f.rate > 0} class:sell={f.rate < 0}>{fmtNum(f.rate * 100, 4)}%</td>
+            <td class="num" class:buy={f.rate > 0} class:sell={f.rate < 0} title={fundingPx(f) ? fundingNote(f.rate) : undefined}>{fmtNum(f.rate * 100, 4)}%</td>
             <td class="num" class:buy={f.usdc >= 0} class:sell={f.usdc < 0}>{fundingAmount(f.usdc)}</td>
           </tr>
         {/each}

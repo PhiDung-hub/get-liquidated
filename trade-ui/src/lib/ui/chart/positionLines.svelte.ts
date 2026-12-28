@@ -19,7 +19,7 @@ import { net } from '$lib/transport/network';
 import { socket } from '$lib/transport/ws.svelte';
 import { toast } from '$lib/ui/toast.svelte';
 import { phone, watchBack } from '$lib/ui/touch';
-import { fmtIn, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, pxDecimals } from '$lib/util/format';
+import { fmtIn, fmtPct, fmtPx, fmtSz, fmtUsdShort, fundingAmount, pxDecimals } from '$lib/util/format';
 import { load, save } from '$lib/util/storage';
 import { aiView } from './aiMarks.svelte';
 import { extremes, type Pt } from './extremes.svelte';
@@ -121,7 +121,7 @@ function orderLine(o: OpenOrder, p: Position | undefined, dec: number | undefine
   const px = fmtPx(price, dec, meta.byName.get(o.coin)?.spot);
   // The label's colour tells the side and the price scale the price.
   const parts = [words(kind, lineLabels.priced && px), est, fmtSz(sz, dec)].filter(Boolean);
-  const hint = words(o.side === 'B' ? 'Buy' : 'Sell', kind, px) + (move && p ? `. Estimated close PnL before fees ${estimate}. Price move from entry (${fmtPx(p.entryPx, dec)}) ${move}.` : '');
+  const hint = words(o.side === 'B' ? 'Buy' : 'Sell', kind, px) + (move && p ? `\nPnL before fees\t${estimate}\nFrom entry ${fmtPx(p.entryPx, dec)}\t${move}` : '');
   return { key: `o${o.oid}`, kind: 'order', price, parts, buy: o.side === 'B', name: kind || (o.side === 'B' ? 'Buy' : 'Sell'), o, sz, tag: !o.isTrigger, est, pnl, hint, px };
 }
 
@@ -171,7 +171,7 @@ function linesFor(coin: string, held?: Held | null): Line[] {
   const drawn = moved ? [orderLine({ ...moved, sz: openSize(moved) || moved.sz }, p, dec, held!.px)] : p && held?.key === 'position' ? [refused(exitLine(p, held.px, dec, held.exit?.order, held.finger?.tp))] : [];
   const exit = mouse ? drawn : drawn.map((l): Line => ({ ...l, key: 'exit', kind: 'exit', o: undefined, tag: false, parts: [`${l.name} ${l.px}`] }));
   if (!p) return [...tags, ...orders, ...exit];
-  const pos: Line = { key: 'position', kind: 'position', price: round(p.entryPx, dec), parts: [`PnL ${fmtUsdShort(p.uPnl)}`, fmtSz(p.szi, dec)], hint: `Funding since open: ${fmtUsd(-p.fundingSinceOpen)} (positive received, negative paid)`, buy: p.szi > 0, pnl: p.uPnl, gain };
+  const pos: Line = { key: 'position', kind: 'position', price: round(p.entryPx, dec), parts: [`PnL ${fmtUsdShort(p.uPnl)}`, fmtSz(p.szi, dec)], hint: `Funding since open\t${fundingAmount(-p.fundingSinceOpen)}`, buy: p.szi > 0, pnl: p.uPnl, gain };
   const liq: Line[] = [];
   if (p.liqPx && p.liqPx > 0) {
     const price = `Liq ${fmtPx(p.liqPx, dec)}`;
@@ -179,7 +179,7 @@ function linesFor(coin: string, held?: Held | null): Line[] {
     const pnl = p.entryPx > 0 ? (p.liqPx - p.entryPx) * p.szi : NaN;
     const quote = quoteOf(p.coin);
     const amount = Number.isFinite(pnl) ? quote === 'USDC' ? fmtUsdShort(pnl) : fmtIn(pnl, quote) : '';
-    const hint = amount ? `Estimated PnL from entry if the full position fills at the liquidation price: ${fmtIn(pnl, quote)}.\n\nHyperliquid charges no separate liquidation fee. The mark triggers liquidation. Orders execute against available liquidity, so fill prices can differ from the mark and the displayed book quotes. A backstop liquidation forfeits the maintenance margin.` : undefined;
+    const hint = amount ? `PnL if filled here\t${fmtIn(pnl, quote)}\nThe mark triggers it, and the fill can be worse. No liquidation fee, but a backstop liquidation takes the maintenance margin.` : undefined;
     liq.push({ key: 'liq', kind: 'liq', price: round(p.liqPx, dec), parts: amount ? [price, amount, `· ${distance}`] : [`${price} · ${distance}`], buy: false, est: amount, pnl, hint });
   }
   return [...tags, pos, ...liq, ...orders, ...exit, ...extremeLines(p, dec)];

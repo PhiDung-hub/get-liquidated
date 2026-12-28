@@ -217,7 +217,7 @@
       {#if mark.reason}
         {@const levels = own(mark.reason)}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <p class:hit={refers(levels)} data-testid="annotation-reason" tabindex="0" title="A short summary the AI chose to publish, not its private reasoning" {@attach detail(() => levels)}>{mark.reason}</p>
+        <p class:hit={refers(levels)} data-testid="annotation-reason" tabindex="0" title="The AI's published summary, not its private reasoning" {@attach detail(() => levels)}>{mark.reason}</p>
       {/if}
       {#if mark.notes}
         {@const levels = own(mark.notes)}
@@ -241,18 +241,18 @@
       {#key pending.at(-1)?.id}{#if pending.length}<Working {mark} at={pending.at(-1)!.created} testid="annotation-waiting" />{/if}{/key}
     </div>
     {#if blocked}<p class="dim" data-testid="annotation-blocked">{blocked}</p>{/if}
-    {#if !active}<p class="dim" title="Annotation expired or removed. Request a fresh annotation before asking more.">Expired or removed.</p>{/if}
+    {#if !active}<p class="dim" title="Expired or removed. Ask for a new one">Expired or removed.</p>{/if}
     <form onsubmit={(e) => { e.preventDefault(); void send(); }}>
       {#if active && !blocked && !thread?.messages.length}
         <div class="quick" data-testid="annotation-quick">{#each PROMPTS as q (q)}<button type="button" disabled={sending || !!draft.trim()} onclick={() => send(q)}>{q}</button>{/each}</div>
       {/if}
-      <textarea bind:this={input} bind:value={draft} maxlength={10_000} aria-label="Question about this annotation" placeholder="What would confirm this setup?" title="Enter sends, Shift+Enter adds a line. Threads expire after 24 hours idle; don’t send secrets." rows="2" readonly={!active || sending || listening}
+      <textarea bind:this={input} bind:value={draft} maxlength={10_000} aria-label="Question about this annotation" placeholder="What would confirm this setup?" title="Enter sends, Shift+Enter new line. Expires after 24 idle hours; don’t send secrets." rows="2" readonly={!active || sending || listening}
         onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isTouch()) { e.preventDefault(); void send(); } }}></textarea>
       {#if draft.length > CAP}<small class="error">{draft.length} / {CAP} characters. Shorten it.</small>{/if}
       <div class="actions">
         {#if sel}<button type="button" data-testid="annotation-cancel" onclick={() => close()}>Cancel</button>
         {:else if active || thread}<button type="button" class="delete" data-testid="annotation-delete" disabled={deleting} onclick={remove}>{deleting ? 'Deleting…' : 'Delete'}</button>{/if}
-        <button type="button" data-testid="annotation-voice" aria-label={listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={listening} aria-describedby={voiceSupported ? undefined : 'annotation-voice-help'} title={voiceSupported ? 'Starts only when you press it. Your browser may send audio to its speech service.' : undefined} disabled={!voiceSupported || !active || sending || (!listening && draft.length >= 1000)} onclick={voice}>{listening ? 'Stop' : 'Voice'}</button>
+        <button type="button" data-testid="annotation-voice" aria-label={listening ? 'Stop voice input' : 'Start voice input'} aria-pressed={listening} aria-describedby={voiceSupported ? undefined : 'annotation-voice-help'} title={voiceSupported ? 'Your browser may send audio to its speech service' : undefined} disabled={!voiceSupported || !active || sending || (!listening && draft.length >= 1000)} onclick={voice}>{listening ? 'Stop' : 'Voice'}</button>
         <button data-testid="annotation-send" disabled={!active || sending || listening || !!blocked || !draft.trim() || draft.length > CAP}>{sending ? 'Sending…' : 'Send'}</button>
       </div>
       {#if listening}<small role="status">Listening… Stop to review.</small>{/if}

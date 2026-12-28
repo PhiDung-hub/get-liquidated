@@ -23,7 +23,7 @@
   import { listed, notListed, maintenance, meta } from '$lib/market/meta.svelte';
   import { market } from '$lib/market/market.svelte';
   import { socket } from '$lib/transport/ws.svelte';
-  import { fmtCompact, fmtNum, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, fundingAmount } from '$lib/util/format';
+  import { apy, fmtCompact, fmtNum, fmtPct, fmtPx, fmtSz, fmtUsd, fmtUsdShort, fundingAmount } from '$lib/util/format';
   import { toast } from './toast.svelte';
   import CardSort from './CardSort.svelte';
   import Coin from './Coin.svelte';
@@ -50,8 +50,9 @@
     if (user && dayStart !== null) void loadFundings(user, dayStart);
   });
   const todayFunding = $derived(dayStart !== null && socket.state === 'open' ? dailyFunding(dayStart) : null);
+  const ctxOf = (p: Position) => (p.coin === market.coin ? market.ctx : null) ?? meta.ctxs.get(p.coin);
   function hourlyFunding(p: Position): number | null {
-    const ctx = (p.coin === market.coin ? market.ctx : null) ?? meta.ctxs.get(p.coin);
+    const ctx = ctxOf(p);
     if (socket.state !== 'open' || !ctx || ctx.oraclePx === null || !(ctx.oraclePx > 0) || ctx.funding === null) return null;
     const amount = -p.szi * ctx.oraclePx * ctx.funding;
     return Number.isFinite(amount) ? amount : null;
@@ -101,7 +102,7 @@
     const m = maintenance(a, p.positionValue);
     return {
       text: fmtUsdShort(m.margin),
-      title: `Margin used\t${fmtUsd(p.marginUsed)}\nValue\t${fmtUsd(p.positionValue)}\nRate\t${(m.rate * 100).toFixed(3)}%${m.deduction ? `\nTier deduction\t${fmtUsd(m.deduction)}` : ''}\nMaintenance\t${fmtUsd(m.margin)}\nCross positions share your balance and are liquidated when it falls below their total maintenance. Add margin by depositing USDC. An open position can't switch to isolated.`
+      title: `Margin used\t${fmtUsd(p.marginUsed)}\nValue\t${fmtUsd(p.positionValue)}\nRate\t${(m.rate * 100).toFixed(3)}%${m.deduction ? `\nTier deduction\t${fmtUsd(m.deduction)}` : ''}\nMaintenance\t${fmtUsd(m.margin)}\nLiquidated when your balance falls below the maintenance of all cross positions. Deposit USDC to add margin.`
     };
   }
   function adjust(e: MouseEvent, coin: string) {
@@ -133,11 +134,11 @@
 {#snippet effective(p: Position)}
   {@const leverage = p.leverage.type === 'isolated' && p.marginUsed > 0 ? Math.abs(p.positionValue) / p.marginUsed : NaN}
   {#if Number.isFinite(leverage)}
-    {' '}<span class="dim" data-help title="Effective position leverage: position value ({fmtUsd(Math.abs(p.positionValue))}) ÷ margin used ({fmtUsd(p.marginUsed)})" data-testid="position-effective-leverage">({fmtNum(leverage, 2)}×)</span>
+    {' '}<span class="dim" data-help title={`Value ÷ margin used\nValue\t${fmtUsd(Math.abs(p.positionValue))}\nMargin used\t${fmtUsd(p.marginUsed)}`} data-testid="position-effective-leverage">({fmtNum(leverage, 2)}×)</span>
   {/if}
 {/snippet}
-{#snippet fundingValue(since: number | null, today: number | null, hourly: number | null, total = false)}
-  {@const details = `Since open\t${fundingAmount(since)}\nToday UTC\t${fundingAmount(today)}\nEst. / hr\t${fundingAmount(hourly)}\nEst. / day\t${fundingAmount(hourly === null ? null : hourly * 24)}`}
+{#snippet fundingValue(since: number | null, today: number | null, hourly: number | null, rate: number | null, total = false)}
+  {@const details = `Since open\t${fundingAmount(since)}\nToday UTC\t${fundingAmount(today)}\nEst. / hr\t${fundingAmount(hourly)}\nEst. / day\t${fundingAmount(hourly === null ? null : hourly * 24)}\nAPY\t${rate === null ? '—' : apy(rate)}`}
   <button type="button" class="funding-value num" class:buy={(since ?? 0) > 0} class:sell={(since ?? 0) < 0}
     data-testid={total ? 'positions-total-funding' : 'position-funding'} data-help-detail={details}
     aria-label={`${total ? 'Total funding for open positions' : 'Position funding'}. ${details.replaceAll('\n', '. ').replaceAll('\t', ' ')}`}>
@@ -145,7 +146,7 @@
   </button>
 {/snippet}
 {#snippet positionFunding(p: Position)}
-  {@render fundingValue(-p.fundingSinceOpen, todayFunding ? todayFunding.get(p.coin) ?? 0 : null, hourlyFunding(p))}
+  {@render fundingValue(-p.fundingSinceOpen, todayFunding ? todayFunding.get(p.coin) ?? 0 : null, hourlyFunding(p), hourlyFunding(p) === null ? null : -Math.sign(p.szi) * ctxOf(p)!.funding!)}
 {/snippet}
 {#snippet percentage(ratio: number)}{Math.abs(ratio * 100) >= 1000 ? `${ratio < 0 ? '-' : '+'}${fmtCompact(Math.abs(ratio * 100))}%` : fmtPct(ratio)}{/snippet}
 {#snippet pnl(p: Position)}
@@ -160,7 +161,7 @@
 {#snippet marginShare(amount: number)}
   {@const pct = fractionOfEquity(amount, equity) * 100}
   {#if Number.isFinite(pct)}
-    <span class="margin-share dim num" data-help title="Margin used ({fmtUsd(amount)}) as a share of account equity ({fmtUsd(equity)}): {fmtNum(pct, 2)}%" data-testid="margin-equity-share">({Math.abs(pct) >= 1000 ? fmtCompact(pct) : fmtNum(pct, 2)}%)</span>
+    <span class="margin-share dim num" data-help title={`Margin used\t${fmtUsd(amount)}\nAccount equity\t${fmtUsd(equity)}\nShare\t${fmtNum(pct, 2)}%`} data-testid="margin-equity-share">({Math.abs(pct) >= 1000 ? fmtCompact(pct) : fmtNum(pct, 2)}%)</span>
   {/if}
 {/snippet}
 {#snippet margin(p: Position, card = false)}
@@ -182,14 +183,14 @@
     <button class="link" data-testid="position-limit" onclick={(e) => act(e, { kind: 'close', coin: p.coin, limit: true })}>Limit</button>
     <button class="link" data-testid="position-market" onclick={(e) => act(e, { kind: 'close', coin: p.coin, limit: false })}>Market</button>
     {#if !cards.current}<button class="link" data-testid="position-trailing" title="Follows price; triggers on a set retracement." onclick={(e) => act(e, { kind: 'trailing', coin: p.coin })}>Trailing</button>{/if}
-    {#if !meta.byName.get(p.coin)?.isDelisted}<button class="link" data-testid="position-reverse" title="Close your position and open a position with the same size in the opposite direction." onclick={(e) => act(e, { kind: 'reverse', coin: p.coin })}>Reverse</button>{/if}
+    {#if !meta.byName.get(p.coin)?.isDelisted}<button class="link" data-testid="position-reverse" title="Close, then open the same size the other way" onclick={(e) => act(e, { kind: 'reverse', coin: p.coin })}>Reverse</button>{/if}
   </span>
 {/snippet}
 {#snippet closeAll()}<button class="sweep" data-testid="flatten-open" onclick={(e) => sweepOf(e, 'flatten')}>Close All</button>{/snippet}
 
 {#snippet pnlTotal()}
   <b class="sum num" class:buy={(totals?.pnl ?? 0) > 0} class:sell={(totals?.pnl ?? 0) < 0} data-testid="positions-total-pnl">
-    {@render usd(totalPnl)} <span class="account-return" data-help title="Unrealized PnL as a share of capital before uPnL ({fmtUsd(capitalBeforePnl)}): {fmtPct(accountReturn)}">({@render percentage(accountReturn)})</span>
+    {@render usd(totalPnl)} <span class="account-return" data-help title={`uPnL\t${fmtPct(accountReturn)}\nOf capital before uPnL\t${fmtUsd(capitalBeforePnl)}`}>({@render percentage(accountReturn)})</span>
   </b>
 {/snippet}
 {#snippet marginTotal()}
@@ -198,13 +199,13 @@
   </b>
 {/snippet}
 {#snippet fundingTotal()}
-  <span class="sum">{@render fundingValue(totals?.since ?? null, totals?.today ?? null, totals?.hourly ?? null, true)}</span>
+  <span class="sum">{@render fundingValue(totals?.since ?? null, totals?.today ?? null, totals?.hourly ?? null, totals?.hourly != null && grossExposure > 0 ? totals.hourly / grossExposure : null, true)}</span>
 {/snippet}
 
 {#snippet exposureTotal()}
   <b class="sum num inline-total">
     <span data-help title="Total perp exposure {fmtUsd(grossExposure)}" data-testid="positions-total-exposure">{fmtUsdShort(grossExposure)}</span>{' '}
-    <span class="dim" data-help title="Account leverage: total perp exposure ({fmtUsd(grossExposure)}) divided by current portfolio value ({fmtUsd(equity)})" data-testid="positions-account-leverage">
+    <span class="dim" data-help title={`Account leverage\nPerp exposure\t${fmtUsd(grossExposure)}\nPortfolio value\t${fmtUsd(equity)}`} data-testid="positions-account-leverage">
       {Number.isFinite(accountLeverage) ? `(${fmtNum(accountLeverage, 2)}×)` : '—'}
     </span>
   </b>

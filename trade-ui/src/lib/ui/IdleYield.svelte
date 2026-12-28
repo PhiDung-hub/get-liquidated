@@ -6,7 +6,7 @@
   import { fmtNum, fmtTime } from '$lib/util/format';
 
   const REFRESH = 60_000;
-  const DETAILS = 'Hyperliquid native lending. Variable simple APR, not APY. Estimates use the reported supplied balance, not total spot balances or perp withdrawable margin.';
+  const DETAILS = 'Hyperliquid lending. The rate varies and is not compounded; estimates count supplied funds only.';
   let root = $state<HTMLElement>();
   let rates = $state<Map<number, number> | null>(null);
   let supplied = $state<Map<number, number> | null>(null);

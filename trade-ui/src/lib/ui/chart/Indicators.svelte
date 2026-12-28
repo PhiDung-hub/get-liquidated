@@ -6,7 +6,7 @@
 
   /** Adds a study with Hyperliquid's defaults at the end of the list; past the study or pane limit, returns why it refused. */
   export function addStudy(type: string): string | undefined {
-    if (DEFS[type].data && isSpot(market.coin)) return 'Perpetual markets only: spot pairs have no funding or oracle premium.';
+    if (DEFS[type].data && isSpot(market.coin)) return 'Perpetual markets only';
     const list = settings.chart.studies;
     const hidden = isSpot(market.coin) ? list.filter((s) => DEFS[s.type].data).map((s) => s.type) : [];
     const why = hidden.length ? `, counting ${hidden.join(' and ')} (hidden on spot)` : '';
@@ -101,7 +101,7 @@
       {@const [a, m, b] = parts(t)}
       <div class="row" class:at={i === at} id="ind-opt-{i}" role="option" aria-selected={i === at} data-i={i} data-testid="ind-row" data-type={t}>
         <button class="star" class:on={fav(t)} data-testid="ind-fav" aria-label="{fav(t) ? 'Remove from' : 'Add to'} favourites" aria-pressed={fav(t)} title="{fav(t) ? 'Remove from' : 'Add to'} favourites" onclick={() => toggleFav(t)}>{fav(t) ? '★' : '☆'}</button>
-        <button class="name" disabled={!!DEFS[t].data && isSpot(market.coin)} title={DEFS[t].data && isSpot(market.coin) ? 'Perpetual markets only: spot pairs have no funding or oracle premium.' : undefined} tabindex="-1" data-testid="ind-add" onclick={() => ((at = i), add(t))} onmouseenter={() => (at = i)}>{a}{#if m}<mark>{m}</mark>{/if}{b}{#if DEFS[t].flow}<span class="tag">getliq</span>{/if}</button>
+        <button class="name" disabled={!!DEFS[t].data && isSpot(market.coin)} title={DEFS[t].data && isSpot(market.coin) ? 'Perpetual markets only' : undefined} tabindex="-1" data-testid="ind-add" onclick={() => ((at = i), add(t))} onmouseenter={() => (at = i)}>{a}{#if m}<mark>{m}</mark>{/if}{b}{#if DEFS[t].flow}<span class="tag">getliq</span>{/if}</button>
       </div>
     {:else}
       <p class="none">No indicator matches “{q}”</p>

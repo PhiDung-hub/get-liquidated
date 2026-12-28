@@ -62,7 +62,7 @@
     if (!isTouch()) document.querySelector<HTMLInputElement>('[data-testid="trailing-retracement"]')?.focus();
   });
   dialogKeys(sending.confirm, sending.close);
-  const help = $derived(`${activation !== null ? `When the mark price reaches ${activation}, the Trailing Stop order will be activated, and once it retraces by ${distance} from the best price recorded since activation, a Stop Market Order will be placed.` : `When the mark price retraces by ${distance} from the best price recorded since activation, a Stop Market Order will be placed.`} Reduce-only. Size added later is not covered. Liq. price: ${p?.liqPx ? fmtPx(p.liqPx, d) : '—'}.`);
+  const help = $derived(`${activation !== null ? `Starts when the mark reaches ${activation}. ` : ''}Closes at market once the mark retraces by ${distance} from its best price. Size added later is not covered.\nLiq. price\t${p?.liqPx ? fmtPx(p.liqPx, d) : '—'}`);
 </script>
 
 <Dialog id="trailing" aria-label="Trailing Stop" sell={long} {...sending}>
@@ -88,7 +88,7 @@
   </div>
   <div class="rows">
     <div><abbr class="dim" data-testid="trailing-help" title={help}>Covers</abbr><span data-testid="trailing-covers">{fmtSz(sz, d)} of {fmtSz(held, d)} {symOf(coin)}</span></div>
-    {#if activation !== null}<p class="warn" data-testid="trailing-pending"><abbr title="Price can move away and never reach it, and this order will not protect you.">No stop until activation</abbr></p>{/if}
+    {#if activation !== null}<p class="warn" data-testid="trailing-pending"><abbr title="Until the price reaches it, this order does not protect you.">No stop until activation</abbr></p>{/if}
   </div>
   {#if error}<p class="err" data-testid="trailing-error">{error}</p>{/if}
   <p data-testid="trailing-summary">Trailing Stop · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {fmtSz(sz)} {symOf(coin)} reduce-only</p>

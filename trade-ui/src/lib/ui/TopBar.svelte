@@ -10,7 +10,7 @@
   import { settings, persist, DEFAULTS } from '$lib/settings/settings.svelte';
   import ThemePicker from './ThemePicker.svelte';
   import { resumeWallet, session, walletReady } from '$lib/session/session.svelte';
-  import { fmtIn, fmtUsd, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
+  import { fundingNote, fmtIn, fmtUsd, fmtNum, fmtPct, fmtPx, fmtSz, pxDecimals } from '$lib/util/format';
   import { openSettings, ui } from './state.svelte';
   import { load, save } from '$lib/util/storage';
   import Coin from './Coin.svelte';
@@ -51,12 +51,12 @@
     const abs = fmtNum(Math.abs(diff), Math.max(2, pxDecimals(ctx.markPx, szDec, spot)));
     return `${diff >= 0 ? '+' : '-'}${quote === 'USDC' ? `$${abs}` : `${abs} ${quote}`}`;
   });
-  const oiHelp = 'Two-sided open interest is the total size of open long and short positions in this contract.';
-  const fundingHelp = 'Positive hourly funding is paid by longs to shorts. When the rate is negative, shorts pay longs. Funding is a peer-to-peer transfer with no fees that keeps the perpetual price closer to spot. The countdown shows time until the next settlement.';
+  const oiHelp = 'Total size of open longs and shorts.';
+  const fundingHelp = $derived(fundingNote(ctx?.funding ?? null));
   const oracleHelp = $derived(instrument?.dex
-    ? 'The reference price for funding payments. See the HIP-3 deployer’s documentation for details.'
-    : 'The median of external prices reported by validators. Hyperliquid uses it to calculate funding rates.');
-  const markHelp = 'Used for margin, unrealized PnL, liquidations, and triggering take-profit and stop-loss orders.';
+    ? 'Reference price for funding, set by the market’s deployer.'
+    : 'Median of external prices, used for funding.');
+  const markHelp = 'Used for margin, PnL, liquidation and TP/SL triggers.';
   let statsOpen = $state(false);
   function toAccountTab() {
     settings.display.phoneTab = 'account';
@@ -130,7 +130,7 @@
         {#each favs as coin (coin)}
           {@const c = chip(coin)}
           <span class="slot">
-            <button class="chip" data-testid="fav-chip" data-coin={coin} aria-current={coin === market.coin} title={phone.current ? undefined : 'Right-click, middle-click or Delete removes it'} onclick={(e) => (e.currentTarget.blur(), selectCoin(coin))}
+            <button class="chip" data-testid="fav-chip" data-coin={coin} aria-current={coin === market.coin} title={phone.current ? undefined : 'Right-click removes it'} onclick={(e) => (e.currentTarget.blur(), selectCoin(coin))}
               onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => e.button === 1 && removeQuick(coin)}
               oncontextmenu={(e) => !phone.current && (e.preventDefault(), removeQuick(coin))} onkeydown={(e) => (e.key === 'Delete' || e.key === 'Backspace') && (e.stopPropagation(), unchip(coin, true))}>
               <span class="coin"><Coin {coin} /></span>

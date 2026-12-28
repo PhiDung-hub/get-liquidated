@@ -55,7 +55,7 @@
   </p>
     {#if long || open}<button class="more" data-testid="ai-more" onclick={tap(() => (open = !open))}>{open ? 'less' : 'more'}</button>{/if}
   </div>
-  <p class="reason" class:open bind:this={reason} data-testid="ai-reason" title="A short summary the AI chose to publish, not its private reasoning">{s.reason}</p>
+  <p class="reason" class:open bind:this={reason} data-testid="ai-reason" title="The AI's published summary, not its private reasoning">{s.reason}</p>
   <p class="meta dim"><span data-testid="ai-confidence">{Math.round(s.confidence * 100)}%</span> · <span data-testid="ai-age">{age}</span></p>
   <div class="actions">
     <button class="use" data-testid="ai-use" disabled={!!blocked} title={blocked || 'Fill the order form with this; nothing is sent'} onclick={(e) => pressedOn(e) && tap(() => useSuggestion(s))(e)}>Use</button>

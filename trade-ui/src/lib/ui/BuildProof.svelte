@@ -5,8 +5,8 @@
   const REPO = 'https://github.com/PhiDung-hub/get-liquidated';
   const [release, commit = ''] = version.split(' · ');
   const tag = /^[0-9a-f]{7,40}$/.test(commit) ? `v${release}` : '';
-  const HOW = `Compare it with the digest of the manifest.json asset on the ${tag || 'matching'} release, or run the verify command from the README.`;
-  const SELF = 'A page checking itself is only a convenience: a tampered page could report anything. The independent check is the verify command in the README.';
+  const HOW = `Compare it with manifest.json on the ${tag || 'matching'} release, or run the README’s verify command.`;
+  const SELF = 'A tampered page could report anything, so for proof run the README’s verify command.';
   const urlPath = (p: string) => (p === 'index.html' ? '/' : p.endsWith('.html') ? `/${p.slice(0, -5)}` : `/${p}`);
   const sha256 = async (data: ArrayBuffer) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -57,8 +57,8 @@
 <span class="proof">
   {#if tag}<a href="{REPO}/releases/tag/{tag}" target="_blank" rel="noopener noreferrer" data-testid="build-version" title="{version}. Opens the public source of this release.">{tag}</a>{:else}<span data-testid="build-version" title={version}>v{release}</span>{/if}
   {#if hash}
-    <button class="hash" data-testid="build-hash" title="SHA-256 of /manifest.json, which lists the hash of every file this site serves: {hash}. {HOW} Click to copy." onclick={copy}>{copied ? 'copied to clipboard' : `sha256 ${hash.slice(0, 12)}`}</button>
-    <button data-testid="build-verify" disabled={busy} title="Downloads every file in /manifest.json from this site again and compares its SHA-256. {SELF}" onclick={verify}>{busy ? 'Verifying…' : result || 'Verify'}</button>
+    <button class="hash" data-testid="build-hash" title="SHA-256 of /manifest.json, the list of every file’s hash: {hash}. {HOW} Click to copy." onclick={copy}>{copied ? 'copied to clipboard' : `sha256 ${hash.slice(0, 12)}`}</button>
+    <button data-testid="build-verify" disabled={busy} title="Downloads every file again and compares its hash. {SELF}" onclick={verify}>{busy ? 'Verifying…' : result || 'Verify'}</button>
     {#if failures.length}<span class="bad" data-testid="build-failures" title={failures.join('\n')}>{failures.slice(0, 2).join(' · ')}{failures.length > 2 ? ` · ${failures.length - 2} more` : ''}</span>{/if}
   {/if}
 </span>

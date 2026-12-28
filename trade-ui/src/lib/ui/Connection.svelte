@@ -46,7 +46,7 @@
     <AccountSwitch />
   {/if}
   {#if session.linked}
-    <button class:danger={sure === session.master} data-testid="disconnect" title="Deletes this device's trading key; only a new link from the desktop brings it back" onclick={unlink}>{sure === session.master ? 'Delete key?' : 'Disconnect'}</button>
+    <button class:danger={sure === session.master} data-testid="disconnect" title="Deletes this device's trading key; only a new desktop link restores it" onclick={unlink}>{sure === session.master ? 'Delete key?' : 'Disconnect'}</button>
   {:else if session.master || (session.watch && !phone.current)}
     <button data-testid="devices" title="Trading keys approved for this account; link a phone (QR + PIN)" onclick={(e) => (e.currentTarget.blur(), (ui.overlay = 'link'))}>Devices</button>
   {/if}

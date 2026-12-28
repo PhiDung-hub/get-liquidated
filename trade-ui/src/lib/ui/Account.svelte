@@ -86,7 +86,7 @@
     <span class="v" class:warn={keyDays !== null && keyDays < 7}>{keyDays === null ? '—' : `${keyDays}d left`}</span>
     <span class="dim">Mode</span><span class="v">{inventory.abstraction || '—'}</span>
     <span class="dim">Orders</span><span class="v" class:warn={openOrders.list.length >= 900}>{openOrders.list.length} / 1000</span>
-    <abbr class="dim" title={feeTitle}>Fees</abbr><span class="v" data-testid="inv-fees" data-help title="Perps taker / maker after staking and referral discounts. Staked HYPE is the fee-attributed amount, including confirmed staking links.">{feeTier}</span>
+    <abbr class="dim" title={feeTitle}>Fees</abbr><span class="v" data-testid="inv-fees" data-help title="Perps taker / maker, after staking and referral discounts">{feeTier}</span>
   </section>
 {/snippet}
 
@@ -113,7 +113,7 @@
         <section aria-label="Balances">
           <h4 data-tone="funds">Balances</h4>
           <table class="balances">
-            <thead><tr><th>Coin</th><th>Total</th><th><abbr title="Amount Hyperliquid reports as held, such as funds reserved for orders or margin.">Reserved</abbr></th><th><abbr title="Total balance minus the reserved amount.">Available</abbr></th><th>USD Value</th></tr></thead>
+            <thead><tr><th>Coin</th><th>Total</th><th><abbr title="Held for orders or margin">Reserved</abbr></th><th><abbr title="Total minus reserved">Available</abbr></th><th>USD Value</th></tr></thead>
             <tbody>
               {#each balances as b (b.coin)}
                 <tr data-testid="balance-row">

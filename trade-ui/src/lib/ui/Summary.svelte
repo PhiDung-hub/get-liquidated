@@ -243,7 +243,7 @@
   const [dated, zone] = $derived(choice.period === 3 ? [FULL.format, ''] : [minute, ' UTC']);
   const time = $derived(!point ? '' : at < end ? `${dated(point.t)}${zone}${point.usd ? ` · ${plus(point.usd)}${fmtUsdShort(point.usd)}` : ''}` : `${minute(point.t)} UTC`);
   const fall = $derived(now?.fall ?? { usd: 0, pct: 0, from: 0, to: 0 });
-  const fallTip = $derived(`The largest fall in PnL from a high${fall.pct ? ', as a share of the money in the account then' : ''}.${!fall.pct && fall.usd < HALF_CENT ? '' : `\n\n${dated(fall.from)} to ${dated(fall.to)}${zone}`}`);
+  const fallTip = $derived(`Largest fall in PnL from a high${fall.pct ? ', as a share of the account then' : ''}.${!fall.pct && fall.usd < HALF_CENT ? '' : `\n\n${dated(fall.from)} to ${dated(fall.to)}${zone}`}`);
 
   // The calendar's months and days are day numbers.
   const days = user ? daysOf(user) : undefined;
@@ -345,7 +345,7 @@
       <div class="headline num" data-testid="summary-headline">
         {#if calendar}<span class={toneOf(calendar.usd ?? 0)}>{#if calendar.usd !== undefined}{@render money(calendar.usd, plus(calendar.usd))}{:else}—{/if}</span>
         {:else}<span class={tone}>{#if point}{@render money(amount, sign)}{:else}—{/if}</span>{/if}
-        {#if share}<abbr class={tone} title="PnL as a share of the most money you had in during this period.">{share}</abbr>{/if}
+        {#if share}<abbr class={tone} title="PnL ÷ the most money you had in">{share}</abbr>{/if}
       </div>
       <div class="when" class:failed={calendar ? calendar.old : old} class:days={calendar}>
         {#if calendar}<span class:past={calendar.at !== undefined} class:old={calendar.old}>{#if calendar.tip}<abbr title={calendar.tip}>{calendar.time}</abbr>{:else}{calendar.time}{/if}</span>
@@ -380,17 +380,17 @@
     </figure>
     <dl>
       {#if calendar}
-        {#each [['closed', 'Closed trades', 'Profit or loss on what you closed or sold, before fees.', 1], ['fees', 'Fees', 'Trading fees, builder fees included.', -1], ['funding', 'Funding', 'Paid or received on open perps.', 1]] as const as [key, label, tip, way] (key)}
+        {#each [['closed', 'Closed trades', 'PnL of what you closed or sold, before fees', 1], ['fees', 'Fees', 'Builder fees included', -1], ['funding', 'Funding', 'Paid or received on open perps', 1]] as const as [key, label, tip, way] (key)}
           {@const usd = way * (calendar.total?.[key] ?? 0)}
           <div><dt><abbr title={tip}>{label}</abbr></dt><dd class={['num', toneOf(usd)]} data-testid="summary-{key}">{#if calendar.total}{@render money(usd, plus(usd))}{:else}—{/if}</dd></div>
         {/each}
       {:else if view === 'flow'}
-        {#each [['in', 'Deposited', 'What came in, transfers from other accounts included.', 1], ['out', 'Withdrawn', 'What left, with withdrawal fees and transfers to other accounts.', -1]] as const as [id, label, tip, way] (id)}
+        {#each [['in', 'Deposited', 'Includes transfers in from other accounts', 1], ['out', 'Withdrawn', 'Includes withdrawal fees and transfers out', -1]] as const as [id, label, tip, way] (id)}
           <div><dt><abbr title={tip}>{label}</abbr></dt><dd class="num" data-testid="summary-{id}">{#if rows}{@render money(total(way))}{:else}—{/if}</dd></div>
         {/each}
       {:else}
       <div><dt><abbr title={fallTip}>Max drawdown</abbr></dt><dd class="num" data-testid="summary-drawdown">{#if !now}—{:else if fall.pct}{(fall.pct * 100).toFixed(2)}%{#if fall.usd >= HALF_CENT}{' ('}{@render money(fall.usd)}){/if}{:else}{@render money(fall.usd)}{/if}</dd></div>
-      <div><dt><abbr title={view === 'perps' ? 'Perps you traded in this period, buys and sells.' : 'Everything you traded in this period, buys and sells. Your fee tier uses a different count.'}>{view === 'perps' ? 'Perps volume' : 'Volume'}</abbr></dt><dd class="num" data-testid="summary-volume">{#if period}{@render money(period.vlm)}{:else}—{/if}</dd></div>
+      <div><dt><abbr title={view === 'perps' ? 'Perp buys and sells' : 'All buys and sells. Your fee tier counts differently.'}>{view === 'perps' ? 'Perps volume' : 'Volume'}</abbr></dt><dd class="num" data-testid="summary-volume">{#if period}{@render money(period.vlm)}{:else}—{/if}</dd></div>
       {/if}
     </dl>
   </div>

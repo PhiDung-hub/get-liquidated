@@ -43,7 +43,7 @@
   const fresh = () => (top.bid > 0 && top.ask > 0 && Date.now() - top.at < 3000 ? (long ? top.bid : top.ask) : undefined);
 
   dialogKeys(sending.confirm, sending.close);
-  const help = $derived(`Close your position and open a position with the same size in the opposite direction. Max slippage ${(settings.market.slippage * 100).toFixed(2)}%. Est. taker fee: ${sz * px > 0 ? fmtFee(sz * px * feeFor(coin).taker) : '—'}.`);
+  const help = $derived(`Closes it, then opens the same size the other way.\nMax slippage\t${(settings.market.slippage * 100).toFixed(2)}%\nEst. taker fee\t${sz * px > 0 ? fmtFee(sz * px * feeFor(coin).taker) : '—'}`);
 </script>
 
 <Dialog id="reverse" aria-label="Reverse Position" sell={long} {...sending}>

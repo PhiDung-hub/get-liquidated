@@ -60,16 +60,16 @@
   {#if armed.on}
     <span class="armed" data-testid="status-armed" {@attach fitLine}>{armedText}{#if side}{' '}(<span class={side}>{side}</span>){/if}</span>
   {:else}
-    <span class="seg" title="Order hotkeys are disarmed. The arm/disarm shortcut is configurable in Settings."><span class="label">Keys</span>{' '}<b data-testid="status-disarmed">disarmed</b></span>
+    <span class="seg" title="Order hotkeys are off. Set the arm shortcut in Settings."><span class="label">Keys</span>{' '}<b data-testid="status-disarmed">disarmed</b></span>
   {/if}
   <span class="seg" title="Hyperliquid WebSocket connection"><span class="label">WS</span>{' '}<span data-testid="status-socket"><i class:ok={socket.state === 'open'}></i><b>{socket.state}</b></span></span>
   {#if socket.state === 'open'}<span class="seg" title="WebSocket ping round-trip time; not order execution latency"><span class="label">Ping</span>{' '}<b>{socket.rtt}</b>{' '}<span class="unit">ms</span></span>{/if}
   <span class="seg"><span class="label">Network</span>{' '}<b>{net.current}</b></span>
-  {#if socket.limited}<span class="seg warn" data-testid="status-limited" title="Hyperliquid is rate limiting this IP (429): data loads slower and fills in by itself">HL rate limit · loading slower</span>{/if}
+  {#if socket.limited}<span class="seg warn" data-testid="status-limited" title="Hyperliquid is rate limiting this IP (429); data loads slower">HL rate limit · loading slower</span>{/if}
   {#if session.readOnlyReason}<span class="seg warn" data-testid="status-readonly">{session.readOnlyReason}</span>{/if}
   {#if ticket.reduceOnly}<span class="seg warn" data-testid="status-reduce">reduce-only</span>{/if}
-  {#if budget !== null}<span class="seg" class:warn={budget < 500} data-testid="status-budget" title="{budget.toLocaleString()} address-based action requests remaining. This allowance grows with traded volume; it is separate from IP rate limits."><span class="label">Requests</span>{' '}<b>{fmtCompact(budget)}</b>{' '}<span class="unit">left</span></span>{/if}
-  <span class="seg" class:warn={openOrders.list.length >= 900} data-testid="status-orders" title="Open orders / base limit. Hyperliquid can allow more orders as traded volume grows."><span class="label">Orders</span>{' '}<b>{openOrders.list.length}</b>{' '}<span class="unit">/ 1,000</span></span>
+  {#if budget !== null}<span class="seg" class:warn={budget < 500} data-testid="status-budget" title="{budget.toLocaleString()} order requests left. Grows with traded volume."><span class="label">Requests</span>{' '}<b>{fmtCompact(budget)}</b>{' '}<span class="unit">left</span></span>{/if}
+  <span class="seg" class:warn={openOrders.list.length >= 900} data-testid="status-orders" title="Open orders / base limit, which grows with traded volume"><span class="label">Orders</span>{' '}<b>{openOrders.list.length}</b>{' '}<span class="unit">/ 1,000</span></span>
   {#if keyDays !== null}<span class="seg" data-testid="status-agent" class:warn={keyDays < 7} title="Trading agent authorization expires in {keyDays} days"><span class="label">agent</span>{' '}<span><b>{keyDays}</b><span class="unit">d</span></span></span>{/if}
   <span class="seg dim version" data-testid="status-version"><BuildProof /></span>
 </footer>

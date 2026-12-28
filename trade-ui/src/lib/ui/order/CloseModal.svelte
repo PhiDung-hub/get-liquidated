@@ -34,9 +34,9 @@
   let pxText = $state(limit && given.px ? cutPx(String(given.px), t) : limit && initialTop.bid > 0 && initialTop.ask > 0 ? String(roundPx((initialTop.bid + initialTop.ask) / 2, t, (positionOf(coin)?.szi ?? 0) < 0)) : '');
   let tif = $state<Tif>('Gtc');
   const tifs = [
-    { value: 'Gtc', label: 'GTC', testid: 'close-tif-gtc', description: 'Good till cancelled. Unfilled quantity stays open until filled or cancelled.' },
-    { value: 'Alo', label: 'ALO', testid: 'close-tif-alo', description: 'Add liquidity only. Post-only: cancelled if it would execute immediately.' },
-    { value: 'Ioc', label: 'IOC', testid: 'close-tif-ioc', description: 'Immediate or cancel. Cancels any quantity that cannot fill immediately.' }
+    { value: 'Gtc', label: 'GTC', testid: 'close-tif-gtc', description: 'Good till cancelled: the rest stays open.' },
+    { value: 'Alo', label: 'ALO', testid: 'close-tif-alo', description: 'Post-only: cancelled if it would fill at once.' },
+    { value: 'Ioc', label: 'IOC', testid: 'close-tif-ioc', description: 'Immediate or cancel: what does not fill at once is cancelled.' }
   ];
   let top = $state(initialTop);
   const sending = confirming(() => error, () => closePart(coin, sz, limit ? px : undefined, limit ? undefined : fresh(), undefined, tif).then((made) => {
@@ -113,7 +113,7 @@
     el?.select();
   });
   dialogKeys(sending.confirm, sending.close, (e) => e.repeat || menus.open > 0);
-  const help = $derived(`Closed size × (${limit ? 'price' : 'mark'} − entry), before fees, funding and slippage. After the ${makerOnly ? 'maker' : 'taker'} fee: ${fmtUsd(pnl - feeAt(makerOnly ? rate.maker : rate.taker))}.${makerOnly ? ' Maker only (ALO), reduce-only: HL refuses a price that would fill at once.' : limit ? ` ${tif.toUpperCase()}, reduce-only. ${tif === 'Gtc' ? 'Unfilled quantity stays open; an immediate fill pays taker fees.' : 'Unfilled quantity is cancelled.'}` : ''}`);
+  const help = $derived(`PnL before fees, funding and slippage.\nAfter ${makerOnly ? 'maker' : 'taker'} fee\t${fmtUsd(pnl - feeAt(makerOnly ? rate.maker : rate.taker))}${limit ? `\n${tif.toUpperCase()}, reduce-only: ${makerOnly ? 'refused if it would fill at once' : tif === 'Gtc' ? 'the rest stays open' : 'the rest is cancelled'}.` : ''}`);
 </script>
 
 <svelte:document onvisibilitychange={onVisibility} />
@@ -141,7 +141,7 @@
   <div class="rows">
     <p data-testid="close-summary">Close · <span class:buy={!long} class:sell={long}>{long ? 'Sell' : 'Buy'}</span> {fmtSz(sz)} {symOf(coin)}{limit ? (px > 0 ? ` at ${px}` : '') : ' at market'}</p>
     <span class="est"><abbr class="dim" data-testid="close-help" title={help}>PnL</abbr> <span data-testid="close-pnl" class:buy={pnl > 0} class:sell={pnl < 0}>{fmtUsd(pnl)}</span></span>
-    <p class="fee dim" data-testid="close-fee"><abbr title="Closing fee at your current rates: maker {fmtNum(rate.maker * 100, 4)}% when the order rests first, taker {fmtNum(rate.taker * 100, 4)}% when it fills at once.">Fee</abbr>
+    <p class="fee dim" data-testid="close-fee"><abbr title="Maker {fmtNum(rate.maker * 100, 4)}% if it rests first, taker {fmtNum(rate.taker * 100, 4)}% if it fills at once">Fee</abbr>
       <span><span class:on={limit && tif !== 'Ioc'}>Maker {fmtFee(feeAt(rate.maker))}</span> · <span class:on={!makerOnly}>Taker {fmtFee(feeAt(rate.taker))}</span></span></p>
   </div>
   {#if error}<p class="err" data-testid="close-error">{error}</p>{/if}

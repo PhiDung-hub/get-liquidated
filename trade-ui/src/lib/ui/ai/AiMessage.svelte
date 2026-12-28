@@ -166,7 +166,7 @@
     {#if why || run?.steps.length}
       <details class="why" data-testid="ai-why" bind:open>
         <summary data-help-detail={open ? undefined : `${(run && cost(run, reads(run))) || 'Why the AI says so'}\n${when}`}>Why</summary>
-        {#if why}<p class="text" data-testid="ai-reasoning" title="A short summary the AI chose to publish, not its private reasoning">{why}</p>{/if}
+        {#if why}<p class="text" data-testid="ai-reasoning" title="The AI's published summary, not its private reasoning">{why}</p>{/if}
         {#if run}{@render steps(run.steps)}<p class="cost">{cost(run)}</p>{/if}
       </details>
     {/if}

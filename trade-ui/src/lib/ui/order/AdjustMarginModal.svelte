@@ -15,7 +15,7 @@
 
   const opened = performance.now();
   const hold = (e: MouseEvent) => heldFocus(e, opened);
-  const STRICT = 'Strict isolated: margin cannot be removed, it is released as the position closes.';
+  const STRICT = 'Strict isolated: margin cannot be removed until the position closes.';
   const props: { coin: string } = $props();
   const coin = untrack(() => props.coin);
   const a = asset(coin);
@@ -103,7 +103,7 @@
 <div class="scrim" role="presentation" onmousedown={hold} onclick={(e) => pressedOn(e, opened) && close()}></div>
 <div class="modal" role="dialog" tabindex="-1" onmousedown={hold} data-sheet aria-label="Adjust Margin" data-testid="margin-adjust-modal" {@attach (el: HTMLElement) => (isTouch() ? el : (el.querySelector('input') ?? el)).focus()}>
   <button class="x" aria-label="Close" onclick={close}>✕</button>
-  <h3 title="Decrease the chance of liquidation by adding margin, or remove excess margin to use elsewhere.">Adjust Margin <span class="dim"><Coin {coin} quote={dexOf(coin) ? quoteOf(coin) : 'USD'} /></span></h3>
+  <h3 title="More margin moves liquidation further away">Adjust Margin <span class="dim"><Coin {coin} quote={dexOf(coin) ? quoteOf(coin) : 'USD'} /></span></h3>
   <div class="tabs">
     <button aria-pressed={tab === 'add'} data-testid="margin-tab-add" onclick={(e) => pick(e, 'add')}>Add</button>
     <button aria-pressed={tab === 'remove'} data-testid="margin-tab-remove" disabled={strict} title={strict ? STRICT : undefined} onclick={(e) => pick(e, 'remove')}>Remove</button>
@@ -119,7 +119,7 @@
     <div><span>Liq. price</span><span data-testid="margin-liq">{px(p?.liqPx ?? null)} → {px(liq)}</span></div>
     <div><span title="How far the mark price is from the liquidation price">Liq. distance</span><span data-testid="margin-liq-dist">{dist(p?.liqPx ?? null)} → {dist(liq)}</span></div>
     <div>
-      <span title={tab === 'add' ? 'What is free to move into this position' : 'Margin less max(value ÷ leverage, 10% of value), which HL keeps in the position'}>
+      <span title={tab === 'add' ? 'Free to move in' : 'Hyperliquid keeps value ÷ leverage, or 10% of value if that is more'}>
         Max {tab === 'add' ? 'to add' : 'to remove'}
       </span>
       <span data-testid="margin-max-value">{max === null ? '—' : fmtUsd(max)}</span>

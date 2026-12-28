@@ -61,9 +61,9 @@
 
   type Leg = 'tp' | 'sl';
   const TIFS = [
-    { value: 'Gtc', label: 'GTC', testid: 'panel-tif-gtc', description: 'Good till cancelled. Unfilled quantity stays open until filled or cancelled.' },
-    { value: 'Ioc', label: 'IOC', testid: 'panel-tif-ioc', description: 'Immediate or cancel. Fills now at your limit price or better; cancels any unfilled quantity.' },
-    { value: 'Alo', label: 'ALO', testid: 'panel-tif-alo', description: 'Add liquidity only. Post-only: cancelled if it would execute immediately.' }
+    { value: 'Gtc', label: 'GTC', testid: 'panel-tif-gtc', description: 'Good till cancelled: the rest stays open.' },
+    { value: 'Ioc', label: 'IOC', testid: 'panel-tif-ioc', description: 'Immediate or cancel: what does not fill at once is cancelled.' },
+    { value: 'Alo', label: 'ALO', testid: 'panel-tif-alo', description: 'Post-only: cancelled if it would fill at once.' }
   ];
   const tifHelpId = $props.id();
   let tifHelpOpen = $state(false);

@@ -722,7 +722,7 @@
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) { .app { height: 100dvh; padding-bottom: 0; } .topbar { position: relative; } }
   @media (max-height: 500px) { :global(html[data-keyboard]) .topbar:not(:has(:global([data-testid='account-list']))) { height: 0; overflow: hidden; visibility: hidden; } }
   @media (min-width: 600px) and (max-width: 900px) and (max-height: 500px), (pointer: coarse) and (max-height: 500px) { .topbar { display: flex; flex-wrap: wrap; align-items: stretch; padding-top: env(safe-area-inset-top); background: var(--panel); } }
-  .phone::after { content: ''; flex: none; height: var(--hold, 0px); margin-top: -1px; }
+  .phone::after { content: ''; flex: none; height: var(--hold, 0px); margin-top: -1px; background: var(--panel); }
   .phone { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; background: var(--gutter); }
   @media (max-width: 900px), (pointer: coarse) and (max-height: 500px) {
     :global(html) { touch-action: pan-x pan-y; }

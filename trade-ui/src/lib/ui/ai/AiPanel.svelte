@@ -106,7 +106,7 @@
 <div class="ai" class:paired data-testid="ai-panel" data-status={agent.status}>
   {#if agent.address}
     <div class="head">
-      <span title="Your own AI (Claude Code, Codex or another MCP client) is paired with this browser. Drag to move the panel, double-click to put it back.">Co-pilot</span>
+      <span title="Your AI is paired with this browser. Drag to move, double-click to reset">Co-pilot</span>
       <span class="state" class:live={agent.status === 'live'} role="status" aria-label={status} title={status} data-testid="ai-status"></span>
       {#if update || companion.waiting}
         <span class="note" data-testid="ai-notices" tabindex="0" role="button" aria-label="Notices">{update ? 'Update' : '!'}
@@ -129,9 +129,9 @@
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <div class="ui-menu settings" data-testid="ai-settings" role="group" aria-label="Co-pilot settings" tabindex="-1" onkeydown={popupKey} onfocusout={left} {@attach popup}>
         <h5>Chart</h5>
-        <div class="opts" title="Your AI can draw on the chart, publish guidance and suggest a ticket you send yourself. Nothing else; conversations stay in your AI client.">
-          <label title="Shares this market, timeframe, public account address, visible indicators and hotkeys while this page is visible"><input type="checkbox" data-testid="ai-share-chart" checked={mentoring.shareChart} onchange={(e) => void setChartSharing(e.currentTarget.checked)} /> Share chart context</label>
-          <label title="Levels, zones and bias labels your AI draws. Click one to ask about it."><input type="checkbox" data-testid="ai-show-marks" bind:checked={settings.chart.indicators.ai.on} onchange={() => persist()} /> Draw on it</label>
+        <div class="opts" title="Your AI can draw, advise and suggest tickets. Only you can send them">
+          <label title="Shares market, timeframe, public address, visible indicators and hotkeys while this page is visible"><input type="checkbox" data-testid="ai-share-chart" checked={mentoring.shareChart} onchange={(e) => void setChartSharing(e.currentTarget.checked)} /> Share chart context</label>
+          <label title="What your AI draws. Click one to ask about it"><input type="checkbox" data-testid="ai-show-marks" bind:checked={settings.chart.indicators.ai.on} onchange={() => persist()} /> Draw on it</label>
           <label title="A short message on this page when your AI publishes advice"><input type="checkbox" data-testid="ai-advice-notifications" checked={mentoring.notifications} onchange={(e) => setAdviceNotifications(e.currentTarget.checked)} /> Notify me</label>
         </div>
         {#if agent.answerer}
@@ -139,7 +139,7 @@
           <span class="k">Answers</span>
           <p data-testid="ai-answerer" title="Claude Code answers what you type here and on the chart"><span class="ok">Claude Code</span>{agent.answerer.answering.length ? ' · answering…' : ''} · <button data-testid="ai-answerer-off" onclick={pick(stop)}>Turn off</button></p>
           <span class="k">Size</span>
-          <p data-testid="ai-session" title={conversation ? 'Turns and tokens of the one Claude Code conversation that every question here and on the chart continues, kept on this computer. /clear starts a new one.' : SESSION_NEEDS}>{conversation ? `${conversation.turns} turn${conversation.turns === 1 ? '' : 's'} · ${thousands(conversation.tokens)}` : 'Each question is a separate run'}</p>
+          <p data-testid="ai-session" title={conversation ? 'One conversation, kept on this computer. /clear starts a new one.' : SESSION_NEEDS}>{conversation ? `${conversation.turns} turn${conversation.turns === 1 ? '' : 's'} · ${thousands(conversation.tokens)}` : 'Each question is a separate run'}</p>
           <span class="k">Auto-compact</span>
           <p class="auto" title={autoTitle}>
             <input type="checkbox" data-testid="ai-autocompact-on" aria-label="Auto-compact" bind:this={autoOn} disabled={!conversation} checked={autoTokens !== null} onchange={() => void autoCompact()} />
@@ -155,7 +155,7 @@
         <span class="k">getliq</span>
         <p>{companion.version ? `${companion.version} · ` : ''}<button data-testid="ai-open-connection" title="Which AI clients are connected and what they did" onclick={pick(openConnect)}>Details</button></p>
         <span class="k">Terminal</span>
-        <p>{#if terminalSessions().length}{terminalSessions().length} session{terminalSessions().length === 1 ? '' : 's'}{:else}<span data-testid="ai-terminal-unavailable" title="Needs getliq 0.6.0 or later. Start your AI in Agent OS and ask it to report client_session with its session ID and terminal: true.">No session yet</span>{/if}</p>
+        <p>{#if terminalSessions().length}{terminalSessions().length} session{terminalSessions().length === 1 ? '' : 's'}{:else}<span data-testid="ai-terminal-unavailable" title="Needs getliq 0.6.0+. Start your AI in Agent OS and ask it to report client_session with its session ID and terminal: true">No session yet</span>{/if}</p>
         <p class="foot dim"><button data-testid="ai-open-coach" title="Setups and live ideas beside price" onclick={pick(openCoach)}>Chart coach</button> · <button data-testid="ai-signout" onclick={pick(signOut)}>Sign out</button></p>
       </div>
     {/if}
@@ -169,7 +169,7 @@
       <h4>Co-pilot</h4>
       <p class="dim" title="Works with Claude Code, Codex or any MCP client.">Your own AI on this chart. It never places orders.</p>
       <div class="setup">
-        <button class="signin" data-testid="ai-copy-prompt" title="Paste it into Claude Code or Codex; it runs the setup and pairs this page" onclick={tap(copyPrompt)}>{copied === 'prompt' ? 'Copied · paste it to your AI' : 'Copy setup for my AI'}</button>
+        <button class="signin" data-testid="ai-copy-prompt" title="Paste it into Claude Code or Codex to set up and pair" onclick={tap(copyPrompt)}>{copied === 'prompt' ? 'Copied · paste it to your AI' : 'Copy setup for my AI'}</button>
         <button class="signin alt" data-testid="ai-copy-command" title={SETUP_COMMAND} onclick={tap(copySetup)}>{copied === 'ok' ? 'Copied · paste it in a terminal' : 'Copy terminal command'}</button>
       </div>
       <div class="dim">Paste it; this page pairs itself.
@@ -184,7 +184,7 @@
       {#if copied === 'failed'}<p class="err" role="status">Copy failed. Select the command above.</p>{/if}
     </section>
     <form class="pair" onsubmit={(e) => (e.preventDefault(), void pair(code).then(() => !agent.error && (code = '')))}>
-      <label title="Your AI prints a pairing code or link (pair_browser) when this page did not pair itself">Have a pair code?
+      <label title="Your AI prints a code or link if this page did not pair itself">Have a pair code?
         <input data-testid="ai-pair-code" bind:value={code} placeholder="Pairing code or link" spellcheck="false" autocomplete="off" />
       </label>
       <button class="signin" data-testid="ai-signin" disabled={agent.status === 'signing' || !code.trim()}>

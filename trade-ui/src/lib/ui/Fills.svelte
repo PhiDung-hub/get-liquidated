@@ -7,10 +7,10 @@
     { key: 'time', label: 'Time', value: (f) => f.time },
     { key: 'coin', label: 'Coin', value: (f) => f.coin, fixed: true },
     { key: 'dir', label: 'Direction', value: (f) => f.dir },
-    { key: 'entry', label: 'Entry', value: (f) => known(f.entry), fixed: true, title: 'What an opening order paid, or the average entry of the size a close took off' },
-    { key: 'exit', label: 'Exit', value: (f) => known(f.exit), fixed: true, title: 'What a close got' },
+    { key: 'entry', label: 'Entry', value: (f) => known(f.entry), fixed: true, title: 'Average entry of what was opened or closed' },
+    { key: 'exit', label: 'Exit', value: (f) => known(f.exit), fixed: true, title: 'Average price of the close' },
     { key: 'size', label: 'Size', value: (f) => f.sz, fixed: true },
-    { key: 'pnl', label: 'PnL (net of fee)', value: (f) => f.pnl, title: 'Net of fees; a fee paid in the coin is valued at the fill price' },
+    { key: 'pnl', label: 'PnL (net of fee)', value: (f) => f.pnl, title: 'After fees' },
     { key: 'value', label: 'Value', value: (f) => f.value },
     { key: 'fee', label: 'Fee', value: (f) => f.cost }
   ], 'time', (a, b) => b.time - a.time);
@@ -27,10 +27,10 @@
 
   const px = (f: Fill, p: number) => fmtPx(p, dec(f.coin), isSpot(f.coin));
   const liqNote = (f: Fill) => f.backstop
-    ? `This was a backstop liquidation that triggered when the mark price hit ${px(f, f.liqMarkPx!)} and was unable to be liquidated against the book. This position was taken over by the protocol at a clearance price of ${px(f, f.px)}.`
-    : `The liquidation was sent to the book when the mark price reached ${px(f, f.liqMarkPx!)}. The order executed at ${px(f, f.px)}.`;
-  const IMPROVED = "This fill price was more favorable to you than the price chart at that time, because your order provided liquidity to another user's liquidation.";
-  const DELEVERAGED = 'Hyperliquid closed this position against a liquidated trader when the book could not take the liquidation. None of your orders were involved.';
+    ? `Backstop liquidation at mark ${px(f, f.liqMarkPx!)}: the book could not take it, so the protocol did at ${px(f, f.px)}.`
+    : `Liquidated at mark ${px(f, f.liqMarkPx!)}, filled at ${px(f, f.px)}.`;
+  const IMPROVED = 'Better than the chart price then: your order filled another trader’s liquidation.';
+  const DELEVERAGED = 'Closed by Hyperliquid against a liquidated trader. None of your orders were involved.';
   const liqLabel = (f: Fill) => f.dir.startsWith('Liquidated ') ? ['Backstop Liquidation', f.dir.slice(11)] : f.liquidation ? ['Market Order Liquidation', f.dir] : null;
   const shown = $derived(fills.list.filter((f) => inFilter('fills', f.coin, f.side === 'B')));
   const orders = $derived(groupFills(shown));
@@ -59,7 +59,7 @@
 
 {#if cards.current}
   <div class="bar">
-    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? `Since ${fmtTime(fills.from)}. ` : ''}TWAP slice fills are not listed. Net of fees.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
+    <abbr class="dim" data-testid="fills-help" title="{fills.seeded ? `Since ${fmtTime(fills.from)}. ` : ''}After fees. TWAP fills are not listed.">{fills.seeded ? `${shown.length} fills` : 'loading history…'}</abbr>
     <span class="num" class:buy={net >= 0} class:sell={net < 0}>{fmtUsd(net)}</span>
   </div>
 {:else}

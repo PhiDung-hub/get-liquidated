@@ -26,6 +26,13 @@ export const fmtCompact = (n: number) => (Number.isFinite(n) ? COMPACT.format(n)
 /** A table amount: cents below $100K, compact above ($248.01M), where the cents are noise. */
 export const fmtUsdShort = (n: number) => (Number.isFinite(n) && Math.abs(n) >= 1e5 ? `${n < 0 ? '-' : ''}$${COMPACT.format(Math.abs(n))}` : fmtUsd(n));
 export const fmtPct = (n: number, d = 2) => (Number.isFinite(n) ? `${n >= 0 ? '+' : ''}${(n * 100).toFixed(d)}%` : '—');
+/** An hourly funding rate over a year, for a tooltip: compounded, plain and who pays. The sign is the rate's. */
+export const apy = (rate: number) => {
+  const year = (1 + Math.abs(rate)) ** 8760 - 1;
+  return year > 100 ? `${rate < 0 ? '-' : '+'}10,000% or more` : fmtPct(Math.sign(rate) * year);
+};
+export const fundingNote = (rate: number | null) => rate === null ? 'Paid every hour between longs and shorts.'
+  : `APY\t${apy(rate)}\nAPR\t${fmtPct(rate * 8760)}${rate ? `\n${rate > 0 ? 'Longs pay shorts' : 'Shorts pay longs'}.` : ''}`;
 const two = (n: number) => String(n).padStart(2, '0');
 /** MM-DD HH:MM:SS on the device's own clock. */
 export const fmtTime = (ms: number) => { const d = new Date(ms); return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };

@@ -33,7 +33,7 @@
     { key: 'price', label: 'Price', value: (o) => atMarket(o) ? null : o.limitPx, fixed: true },
     { key: 'size', label: 'Size', value: (o) => whole(o) ? 0 : o.origSz, fixed: true },
     { key: 'value', label: 'Value', value: valueOf },
-    { key: 'margin', label: 'Margin', value: (o) => orderMargin(o).value, title: 'Estimated initial margin, not an exact per-order collateral allocation.' },
+    { key: 'margin', label: 'Margin', value: (o) => orderMargin(o).value, title: 'Estimated initial margin' },
     { key: 'trigger', label: 'Trigger', value: (o) => o.isTrigger && !isTrailing(o) ? o.triggerPx : null, fixed: true },
     { key: 'reduce', label: 'Reduce', value: (o) => Number(o.reduceOnly) }
   ], cards.current ? 'value' : 'time', (a, b) => b.timestamp - a.timestamp || a.oid - b.oid);
@@ -56,7 +56,7 @@
     return at && `${name} ${px(o.coin, at)}${part}`;
   }
   const exitsOf = (o: OpenOrder) => [exitOf(o, 'TP', o.tp, o.tpSz), exitOf(o, 'SL', o.sl, o.slSz)].filter(Boolean).join(' / ');
-  const waiting = (o: OpenOrder) => (!o.isTrigger && o.sz < o.origSz && exitsOf(o) ? 'Hyperliquid places these once the order has filled whole. Until then they do not cover the filled part.' : undefined);
+  const waiting = (o: OpenOrder) => (!o.isTrigger && o.sz < o.origSz && exitsOf(o) ? 'Placed once the order fills whole. Until then they do not cover the filled part.' : undefined);
   const triggerOf = (o: OpenOrder) => (isTrailing(o) ? o.triggerCondition || '—' : o.isTrigger ? px(o.coin, o.triggerPx) : exitsOf(o) || '—');
   const marginText = (margin: OrderMargin) => margin.value !== null ? fmtIn(margin.value, margin.quote) : margin.kind === 'spot' ? 'N/A' : margin.kind === 'conditional' ? 'Not reserved' : '—';
   const matches = (o: { coin: string; isBuy?: boolean; side?: string }) => inFilter('orders', o.coin, o.isBuy ?? (o.side === undefined ? undefined : o.side === 'B'));

@@ -238,7 +238,7 @@
 
 <div class="scrim" role="presentation" onmousedown={hold} onclick={(e) => pressedOn(e, opened) && close()}></div>
 <div class="modal" role="dialog" tabindex="-1" onmousedown={hold} data-sheet aria-modal="true" aria-label="Position TP/SL" data-testid="position-tpsl-modal">
-  <header><h3>TP / SL · <Coin {coin} /> <span class="held" class:buy={long} class:sell={!long}>{long ? 'long' : 'short'} {fmtSz(quantity)}</span></h3><span class="how" data-help data-testid="position-tpsl-how" title={`Exits are reduce-only trigger market orders. With Size blank a new exit covers the whole position and follows it as it changes; a size places it for that much only, or resizes exits that have their own size. Changing one price with a size leaves the other exit as it is. Existing exits keep their order type. A blank price leaves an exit unchanged; remove exits in Open orders.\n\nPositive values mean profit for TP and loss for SL; negative values reverse that direction. ROE uses entry margin at ${leverage}× leverage. PnL targets are before fees; the preview subtracts closing fees. Funding and slippage are excluded.`}>Help</span><button class="x" aria-label="Close TP/SL" disabled={busy} onclick={close}>✕</button></header>
+  <header><h3>TP / SL · <Coin {coin} /> <span class="held" class:buy={long} class:sell={!long}>{long ? 'long' : 'short'} {fmtSz(quantity)}</span></h3><span class="how" data-help data-testid="position-tpsl-how" title={`Reduce-only market exits. A blank Size covers the whole position as it changes; a size covers that much only. A blank price changes nothing; remove exits in Open Orders.\n\nROE is at ${leverage}×. Targets are before fees, funding and slippage; Net PnL is after the close fee.`}>Help</span><button class="x" aria-label="Close TP/SL" disabled={busy} onclick={close}>✕</button></header>
   {#if plain}<p class="warn" data-testid="position-tpsl-plain">{plain}</p>{/if}
   <div class="prices">
     <span><span class="dim">Entry</span> {entry ? fmtPx(entry, d) : '—'}</span>
@@ -253,7 +253,7 @@
       </Field>
       {#if est || change}<div class="estimate">
         <span data-testid={`position-${kind.toLowerCase()}-change`}>{#if change}{change.order ? 'Modify' : 'New'}{change.sz ? ` ${long ? 'sell' : 'buy'} ${fmtSz(change.sz, d)}` : ''}{/if}{#if est && units[kind] !== 'price'}{' '}at {fmtPx(est.price, d)}{/if}</span>
-        {#if est}<span data-testid={`position-${kind.toLowerCase()}-estimate`} data-help title={`After the ${fmtFee(est.fee)} close fee.`}>Net PnL <span class:buy={est.net >= 0} class:sell={est.net < 0}>{fmtNum(est.net, 2)} {quote}</span></span>{/if}
+        {#if est}<span data-testid={`position-${kind.toLowerCase()}-estimate`} data-help title={`After the ${fmtFee(est.fee)} close fee`}>Net PnL <span class:buy={est.net >= 0} class:sell={est.net < 0}>{fmtNum(est.net, 2)} {quote}</span></span>{/if}
       </div>{/if}
       {#if orders[i].length > 1}<p class="warn">{orders[i].length} {kind} orders: drag each one's label on the chart, or cancel one in Open orders.</p>{/if}
       {#if kind === 'SL' && est && p?.liqPx && (long ? est.price <= p.liqPx : est.price >= p.liqPx)}<p class="warn" data-testid="position-sl-beyond">Beyond liquidation at {fmtPx(p.liqPx, d)}, which comes first.</p>{/if}

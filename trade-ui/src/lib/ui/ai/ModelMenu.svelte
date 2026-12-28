@@ -62,7 +62,7 @@
         {/each}
         {#if copied}<p role="status">{copied}</p>
         {:else}
-          {#if tokens > 100_000}<p class="warn" title="Another model or effort first rereads this conversation, which may reach the cost limit. /compact makes it short.">Rereads {Math.round(tokens / 1000)}k tokens</p>{/if}
+          {#if tokens > 100_000}<p class="warn" title="Switching rereads this conversation, which may reach the cost limit. /compact shortens it">Rereads {Math.round(tokens / 1000)}k tokens</p>{/if}
           {#if effort === 'xhigh'}<p class="warn" title="An answer is stopped after six minutes at this effort.">Up to 6 min</p>{/if}
         {/if}
       </div>

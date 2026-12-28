@@ -315,8 +315,8 @@
       <section class="display-options" aria-labelledby="display-chart">
         <h4 id="display-chart">Chart & markets</h4>
         <label>Show buy/sell markers <input type="checkbox" bind:checked={settings.chart.indicators.fills.on} /></label>
-        <label title="Your open position's best and worst PnL so far, as dotted lines on the chart, with Positions & orders on">Show MFE & MAE lines{settings.chart.indicators.positions.on ? '' : ' (needs Positions & orders)'} <input type="checkbox" disabled={!settings.chart.indicators.positions.on} bind:checked={extremesOn, (on) => (settings.chart.indicators.extremes.on = on)} /></label>
-        <label title="Previous and next favourite shortcuts cycle only through the markets in the pinned section">Cycle pinned markets only <input type="checkbox" data-testid="settings-superstar" bind:checked={settings.display.superstar} /></label>
+        <label title="Your position's best and worst PnL. Needs Positions & orders on">Show MFE & MAE lines{settings.chart.indicators.positions.on ? '' : ' (needs Positions & orders)'} <input type="checkbox" disabled={!settings.chart.indicators.positions.on} bind:checked={extremesOn, (on) => (settings.chart.indicators.extremes.on = on)} /></label>
+        <label title="Favourite shortcuts cycle the pinned markets only">Cycle pinned markets only <input type="checkbox" data-testid="settings-superstar" bind:checked={settings.display.superstar} /></label>
       </section>
     </div>
     <footer class="display-footer">

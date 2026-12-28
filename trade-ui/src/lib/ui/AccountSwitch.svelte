@@ -199,7 +199,7 @@
               <button class="enable" data-testid="account-enable" title="Needs your wallet on this address" onclick={enable(a.address)}>Enable trading</button>
             {/if}
           </span>
-          {#if on}<span class="rm"></span>{:else}<button class="rm" class:sure={confirming === a.address} data-testid="account-remove" aria-label={confirming === a.address ? 'Confirm remove from list' : 'Remove from list'} title={session.linked ? 'Remove from list (forgets its trading key and sizes)' : 'Remove from list (forgets its sizes; its trading key stays in this browser)'} onkeydown={once} onclick={(e) => remove(e, a.address)}>{confirming === a.address ? 'Remove?' : '✕'}</button>{/if}
+          {#if on}<span class="rm"></span>{:else}<button class="rm" class:sure={confirming === a.address} data-testid="account-remove" aria-label={confirming === a.address ? 'Confirm remove from list' : 'Remove from list'} title={session.linked ? 'Remove, with its trading key and sizes' : 'Remove, with its sizes. Its trading key stays in this browser'} onkeydown={once} onclick={(e) => remove(e, a.address)}>{confirming === a.address ? 'Remove?' : '✕'}</button>{/if}
         </div>
       {/each}
       {#if session.linked}
@@ -209,7 +209,7 @@
       {/if}
       {#if nextKeys && accounts.list.length > 1}<p class="dim hint" data-testid="account-hotkey"><kbd>{nextKeys}</kbd> switches to the next account</p>{/if}
       {#if !session.linked}
-        <button class="add" class:sure={confirming === 'all'} data-testid="account-disconnect" title="Trading here again needs a new approval in your wallet. Your keys stay approved on Hyperliquid until they expire or you revoke them in Devices" onkeydown={once} onclick={(e) => sure(e, 'all') && leave(e)}>{confirming === 'all' ? 'Delete all keys?' : 'Disconnect'} <span class="dim">Deletes every trading key saved in this browser and empties this list</span></button>
+        <button class="add" class:sure={confirming === 'all'} data-testid="account-disconnect" title="Trading here again needs a new wallet approval. Keys stay approved on Hyperliquid until they expire or you revoke them in Devices" onkeydown={once} onclick={(e) => sure(e, 'all') && leave(e)}>{confirming === 'all' ? 'Delete all keys?' : 'Disconnect'} <span class="dim">Deletes every trading key saved in this browser and empties this list</span></button>
       {/if}
     </div>
   {/if}

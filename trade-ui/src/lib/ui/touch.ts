@@ -232,30 +232,51 @@ export function pressedRow(e: MouseEvent, row: HTMLElement) {
   return !press || press.path.some((t) => t === row || (t instanceof HTMLElement && !!t.dataset.row && t.dataset.row === row.dataset.row));
 }
 
-/** Folding something near the end of the page, or a shorter list from its tabs and filters, shortens it, and the browser would drop the rest by as much. That space stays until it is scrolled away. */
+const GLIDE_MS = 180, AIM_MS = 250;
+/** Folding something near the end of the page, or a shorter list from its tabs and filters, shortens it, and the browser would drop the rest by as much at once. After a fold that space closes over GLIDE_MS; under a shorter list it stays until it is scrolled away, so its tabs stay under the finger. What slides under a finger ignores a press until it has been still for AIM_MS. */
 export function holdEnd(page: HTMLElement) {
-  let hold = 0;
+  let hold = 0, glide = 0, settled = 0;
   // A folded Market tab fits the screen: the space would only squeeze its chart.
   const fits = () => !!page.querySelector('.market.full:not([hidden])');
   const set = (px: number) => page.style.setProperty('--hold', `${(hold = Math.max(0, Math.round(px)))}px`);
   const spend = () => hold && set(hold - (page.scrollHeight - page.clientHeight - page.scrollTop));
+  const close = () => {
+    const from = hold, start = performance.now();
+    settled = start + GLIDE_MS + AIM_MS;
+    const step = (now: number) => {
+      const left = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Math.max(0, 1 - (now - start) / GLIDE_MS);
+      set(Math.min(hold, from * left ** 2));
+      glide = hold ? requestAnimationFrame(step) : 0;
+    };
+    glide = requestAnimationFrame(step);
+  };
   const click = (e: MouseEvent) => {
     const on = e.target as Element, button = on.closest('button'), top = page.scrollTop;
-    if (button ? !button.matches('[aria-expanded], [data-testid^=account-tab-], [data-testid^=account-filter-]') : !on.closest('.card')) return;
+    if (button && !button.matches('[aria-expanded], [data-testid^=account-tab-], [data-testid^=account-filter-]')) {
+      if ((pressOf(e)?.at ?? settled) < settled) e.stopPropagation();
+      return;
+    }
+    if (!button && !on.closest('.card')) return;
+    const closing = glide, folds = !button || button.matches('[aria-expanded]');
+    cancelAnimationFrame(glide);
+    glide = settled = 0;
     // Before the next paint, once the fold is done.
     requestAnimationFrame(() => {
       if (fits()) return set(0);
-      if (page.scrollTop < top) {
+      const shorter = page.scrollTop < top;
+      if (shorter) {
         set(hold + top + page.clientHeight);
         page.scrollTop = top;
       }
       spend();
+      if (folds && (shorter || closing) && hold) close();
     });
   };
   set(0);
   page.addEventListener('click', click, true);
   page.addEventListener('scroll', spend, { passive: true });
   return () => {
+    cancelAnimationFrame(glide);
     page.removeEventListener('click', click, true);
     page.removeEventListener('scroll', spend);
   };

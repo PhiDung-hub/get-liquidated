@@ -348,18 +348,18 @@
     </div>
   <div class="bar">
   <input type="file" multiple hidden accept="image/*,text/*,.md,.csv,.json,.log" data-testid="ai-attach-file" bind:this={picker} onchange={picked} />
-  <button type="button" class="icon" data-testid="ai-attach" aria-label="Attach" disabled={!companion.attach || !!blocked || composer.files.length >= MAX_FILES} title={companion.attach ? `Attach up to ${MAX_FILES} images or text files (text at most 32 KiB), or paste or drop them here. Images are resized to ${EDGE}px and stripped of metadata; files stay on this computer.` : ATTACH_NEEDS} onclick={() => picker?.click()}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13 7.5 8 12.5a3 3 0 0 1-4.2-4.2l5.4-5.4a2 2 0 0 1 2.8 2.8L6.7 11a1 1 0 0 1-1.4-1.4L10 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+  <button type="button" class="icon" data-testid="ai-attach" aria-label="Attach" disabled={!companion.attach || !!blocked || composer.files.length >= MAX_FILES} title={companion.attach ? `Attach up to ${MAX_FILES} images or text files (text up to 32 KiB). Images are resized and lose their metadata; files stay on this computer.` : ATTACH_NEEDS} onclick={() => picker?.click()}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13 7.5 8 12.5a3 3 0 0 1-4.2-4.2l5.4-5.4a2 2 0 0 1 2.8 2.8L6.7 11a1 1 0 0 1-1.4-1.4L10 5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
   {#if composer.draft.length > cap}<span class="warn over" data-testid="ai-ask-over">{composer.draft.length} / {cap} characters. Shorten it.</span>
   {:else if !composer.target}<ModelMenu />{/if}
   {#if sessions.length || composer.target}
-    <select data-testid="ai-terminal-session" aria-label="Send to" bind:value={composer.target} disabled={sending} title="A session takes the prompt through getliq and Agent OS with that session’s permissions; check the local terminal for approvals. Prompts and replies are kept on this computer for 24 hours. Never include secrets.">
+    <select data-testid="ai-terminal-session" aria-label="Send to" bind:value={composer.target} disabled={sending} title="Runs with that session’s permissions; approve in its terminal. Kept on this computer for 24 hours. Never include secrets.">
       <option value="">Chart · {nameOf(market.coin)}</option>
       {#each sessions as s (s.client + ':' + s.sessionId)}
         <option value={`${s.client}:${s.sessionId}`}>{s.client === 'codex' ? 'Codex' : 'Claude Code'} · {s.sessionId} · reported {s.status}</option>
       {/each}
     </select>
   {/if}
-    <button class="send" data-testid="ai-ask-send" aria-label={sending ? 'Sending' : 'Send'} aria-busy={sending} {disabled} title={commandBlocked || 'Enter sends · Shift+Enter adds a line · ↑ recalls your last message · /help lists session commands. Your AI can also start: run /mcp__getliq__mentor in Claude Code.'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 13V3.5M3.5 8 8 3.5 12.5 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
+    <button class="send" data-testid="ai-ask-send" aria-label={sending ? 'Sending' : 'Send'} aria-busy={sending} {disabled} title={commandBlocked || 'Enter sends · Shift+Enter new line · ↑ last message · /help commands'}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 13V3.5M3.5 8 8 3.5 12.5 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
   </div>
   </div>
   <div class="foot">

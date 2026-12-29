@@ -1717,6 +1717,9 @@
   .tag b.pnl { font-weight: inherit; }
   .tag.fill { color: var(--text); background: var(--panel); border-radius: var(--radius); }
   .tag.fill > .clip { align-self: center; }
+  /* TP, SL and stop labels paint a thinner bar; the box keeps its height for taps and drags. */
+  .tag:is([data-kind=order], [data-kind=exit]):not(.fill) { --bar: color-mix(in srgb, var(--panel) 92%, transparent); background: linear-gradient(var(--bar), var(--bar)) 0 2px / 100% calc(100% - 4px) no-repeat; }
+  .tag:is([data-kind=order], [data-kind=exit]):not(.fill) > .x { border-block: 2px solid transparent; background-clip: padding-box; }
   .tag.drag { cursor: ns-resize; }
   .tag.hold { touch-action: none; }
   .tag { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

@@ -19,7 +19,7 @@
   import MarketPicker from './MarketPicker.svelte';
   import { Paged } from './tables.svelte';
   import { market } from '$lib/market/market.svelte';
-  import { meta, nameOf, isSpot, quoteOf } from '$lib/market/meta.svelte';
+  import { listed, meta, nameOf, notListed, isSpot, quoteOf } from '$lib/market/meta.svelte';
   import { ALL_INTERVALS, MS, barOffset, barStart, candleFeed, candleSnapshot, ivGroup, ivLabel, ivName, snapshotFrom, withGap, type Bar, type Interval } from '$lib/market/candles';
   import { withHistory } from '$lib/market/flow';
   import { CHUNK, oldestChunk, fundingHistory, fundingValues, publishedHour, type FundingHistory } from '$lib/market/fundingHistory';
@@ -32,7 +32,7 @@
   import { modal, openSettings, ui } from './state.svelte';
   import { chartFont } from './display.svelte';
   import Menu, { menuOpen } from './order/Menu.svelte';
-  import { cancelLine, closeLine, lineLabels, measured, positionLines, SETTLE, signed, toggleGroup } from './chart/positionLines.svelte';
+  import { cancelLine, lineLabels, measured, positionLines, SETTLE, signed, toggleGroup } from './chart/positionLines.svelte';
   import { bindingsFor, keyLabel, type ActionId } from '$lib/hotkeys/keymap';
   import { armed, setArmed } from '$lib/hotkeys/armed.svelte';
   import { session } from '$lib/session/session.svelte';
@@ -326,7 +326,7 @@
     clearTimeout(revealTimer);
     revealTimer = setTimeout(() => (revealed = 0), 4000);
   }
-  // A tap makes the browser hover the label, which shows the ✕, and then lands on it, so only a press that began on the ✕ (or a key) closes.
+  // A tap makes the browser hover the label, which shows the ✕, and then lands on it, so only a press that began on the ✕ (or a key) opens the Close dialog.
   let closePressed = false;
   // The second click of a double click beside a dialog, or on a market in the list, lands on the chart once those have closed.
   const strayClose = (e: MouseEvent) => strayTap(e, '.tag .x, .row .x');
@@ -345,7 +345,9 @@
   const closeShown = (e: MouseEvent & { currentTarget: HTMLElement }) => {
     e.currentTarget.blur();
     if (strayClose(e)) return;
-    if (closePressed || !e.detail) void closeLine(market.coin);
+    if (!closePressed && e.detail) return;
+    if (!listed(market.coin)) return void toast.error(notListed(market.coin));
+    ui.overlay = { kind: 'close', coin: market.coin, limit: false, pick: true };
   };
   type GroupRow = (typeof lineLabels.groups)[number]['rows'][number];
   /** A view order only: # keeps each order's place in fill order, which the effects and totals are computed in. */
@@ -1518,7 +1520,7 @@
           {@const o = t.o}
           <button class="x" data-testid="line-cancel" data-oid={o.oid} disabled={t.busy} style:width="{lineLabels.size}px" title="Cancel this order" aria-label="Cancel {o.coin} order {o.oid}" onclick={(e) => cancelShown(e, o)}>✕</button>
         {:else if t.x && t.kind === 'position'}
-          <button class="x close" data-testid="line-close" disabled={t.busy} style:width="{lineLabels.size}px" title="Close this position at market" aria-label="Close {market.coin} position at market" onclick={closeShown}>✕</button>
+          <button class="x close" data-testid="line-close" disabled={t.busy} style:width="{lineLabels.size}px" title="Close this position…" aria-label="Close {market.coin} position" onclick={closeShown}>✕</button>
         {/if}
       </div>
     {/each}

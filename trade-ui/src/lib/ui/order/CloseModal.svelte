@@ -18,8 +18,10 @@
   import SizeSlider from './SizeSlider.svelte';
   import Menu, { menus } from './Menu.svelte';
 
-  const props: { coin: string; limit: boolean; pct?: number; px?: number; sent?: () => void } = $props();
-  const { coin, limit, sent, ...given } = untrack(() => ({ ...props }));
+  /** `pick` offers Market or Limit in the dialog; `limit` is then only where it starts. */
+  const props: { coin: string; limit: boolean; pick?: boolean; pct?: number; px?: number; sent?: () => void } = $props();
+  const { coin, pick, sent, ...given } = untrack(() => ({ ...props }));
+  let limit = $state(given.limit);
   const t = asset(coin);
   const d = t.szDecimals;
   const p = $derived(positionOf(coin));
@@ -31,7 +33,7 @@
   let byPct = true;
   const opened = untrack(() => long);
   const initialTop = untrack(() => coin === market.coin ? { bid: bbo.bid, ask: bbo.ask, at: bbo.seen } : { bid: 0, ask: 0, at: 0 });
-  let pxText = $state(limit && given.px ? cutPx(String(given.px), t) : limit && initialTop.bid > 0 && initialTop.ask > 0 ? String(roundPx((initialTop.bid + initialTop.ask) / 2, t, (positionOf(coin)?.szi ?? 0) < 0)) : '');
+  let pxText = $state(given.limit && given.px ? cutPx(String(given.px), t) : given.limit && initialTop.bid > 0 && initialTop.ask > 0 ? String(roundPx((initialTop.bid + initialTop.ask) / 2, t, (positionOf(coin)?.szi ?? 0) < 0)) : '');
   let tif = $state<Tif>('Gtc');
   const tifs = [
     { value: 'Gtc', label: 'GTC', testid: 'close-tif-gtc', description: 'Good till cancelled: the rest stays open.' },
@@ -53,10 +55,19 @@
   function onVisibility() {
     if (document.hidden) return void (left = { at: Date.now(), quoted });
     const away = Date.now() - left.at;
-    if (away < 60_000 || !auto || pxText !== auto || sending.busy) return;
+    if (away < 60_000 || sending.busy) return;
+    due = left.quoted + away / 2;
+    if (!auto || pxText !== auto) return;
     pxText = auto = '';
     waits = true;
-    due = left.quoted + away / 2;
+  }
+  function setLimit(e: MouseEvent, v: boolean) {
+    if (e.detail) (e.currentTarget as HTMLElement).blur();
+    if (v === limit) return;
+    limit = v;
+    if (!v || pxText !== auto) return;
+    waits = !(top.bid > 0 && top.ask > 0 && quoted >= due);
+    pxText = auto = waits ? '' : String(mid());
   }
   $effect(() =>
     untrack(() =>
@@ -120,6 +131,13 @@
 
 <Dialog id="close" aria-label="{limit ? 'Limit' : 'Market'} Close" data-kind={limit ? 'limit' : 'market'} oninput={syncPct} sell={long} {...sending}>
   <h3 data-testid="close-title">{limit ? 'Limit' : 'Market'} Close · <Coin {coin} /> <span class:buy={long} class:sell={!long}>{long ? 'long' : 'short'}</span> {fmtSz(held, d)}</h3>
+  {#if pick}
+    <nav class="types ui-tabs">
+      <button type="button" class="ui-tab" aria-pressed={!limit} data-testid="close-type-market" onclick={(e) => setLimit(e, false)}>Market</button>
+      <button type="button" class="ui-tab" aria-pressed={limit} data-testid="close-type-limit" onclick={(e) => setLimit(e, true)}>Limit</button>
+    </nav>
+    {#if !limit}<Field label="Price" value="Market" readonly />{/if}
+  {/if}
   {#if limit}
     <Field label="Price" bind:value={pxText} cut={(v) => cutPx(v, t)} grouped near={p ? markOf(p) : 0} testid="close-price" placeholder="0">
       {#snippet suffix()}
@@ -150,6 +168,8 @@
 <style>
   .pick { background: none; color: var(--accent); padding: 0 2px; }
   .tif { display: inline-flex; align-self: stretch; margin-left: 10px; color: var(--text); }
+  .types { display: grid; grid-template-columns: 1fr 1fr; }
+  .types button { height: 32px; padding: 0; font: inherit; }
   .chips { display: grid; grid-template-columns: repeat(4, 1fr); }
   .chips button { min-height: 28px; padding: 0; background: none; color: var(--dim); }
   .chips button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }

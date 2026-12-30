@@ -7,7 +7,7 @@ import { bbo } from '$lib/market/book.svelte';
 import { market } from '$lib/market/market.svelte';
 import { meta, quoteOf } from '$lib/market/meta.svelte';
 import { cancelOpenOrder, chaseOwning } from '$lib/orders/chase.svelte';
-import { addPositionExit, closePosition, exitsOf, moveOrder, moveRefusal, openSize, plainTrigger, positionExitForDrag } from '$lib/orders/execute';
+import { addPositionExit, exitsOf, moveOrder, moveRefusal, openSize, plainTrigger, positionExitForDrag } from '$lib/orders/execute';
 import { sweep } from '$lib/orders/sweep.svelte';
 import { closing } from '$lib/orders/ticket.svelte';
 import { editable, editOrder } from '$lib/ui/order/EditOrderModal.svelte';
@@ -73,14 +73,6 @@ export function measured(g: { w: number; label: string }, w: number) {
 export const toggleGroup = (key: string) => (lineLabels.open = lineLabels.open === key ? '' : key);
 // Oids in flight or confirmed cancelled; an oid is never reused, so a confirmed one stays disabled until its order leaves the feed.
 export const cancelling = new SvelteSet<number>();
-
-/** The position label's ✕: the whole chart position at market, as `c` sends it. */
-export async function closeLine(coin: string) {
-  closing.n++;
-  try { await closePosition(coin, 'market'); }
-  catch (e) { toast.error((e as Error).message); }
-  finally { closing.n--; }
-}
 
 /** A modify rests the order under a new oid and keeps its cloid. */
 export const orderKey = (o: OpenOrder) => o.cloid ?? o.oid;

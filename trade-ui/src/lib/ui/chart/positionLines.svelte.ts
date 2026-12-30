@@ -61,7 +61,7 @@ export const signed = (v: number) => ((r) => `${r >= 0 ? '+' : ''}${fmtUsdShort(
 const round = (px: number, dec = 0) => Number(px.toFixed(pxDecimals(px, dec)));
 
 /** Each line's label, centred on its line in the price pane (see follow): y and left in chart pixels, y -1 off the price pane; x when it has a ✕, busy while that ✕'s cancel is in flight or confirmed, under while a later label, the legend or the open group list overlaps it; cap the width an MFE or MAE label clips at off home (0: max), over while one is drawn over the legend's text; named while an order's label also shows its price, because the scale rounds it or a like order's line is under a label's height away. priced on the % scale, which shows no prices, so the orders' labels do. moving from a finger's lift until SETTLE after its change ends, when only its own label takes touches; strip what the chart's strip says of it, or a hint. */
-export const lineLabels = $state({ shown: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false, moving: false, strip: null as Strip | null, at: null as null | { y: number; left: number; pnl: number; text: string } });
+export const lineLabels = $state({ shown: [] as Label[], groups: [] as Group[], open: '', size: 0, max: 0, priced: false, moving: false, strip: null as Strip | null, at: null as null | { y: number; right: number; pnl: number; text: string } });
 // Measured widths of group labels by text, so a group can be placed by its longest label while it shows the short one.
 const labelW = new Map<string, number>();
 const widthKey = (label: string) => `${lineLabels.size}|${label}`;
@@ -416,7 +416,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
   let banded = false;
   let solid: Box[] = [];
   let cross: number | null = null;
-  /** The position's PnL at the crosshair's price, on its line at the left past the labels there; gone while a change is held, and where it has no room. */
+  /** The position's PnL at the crosshair's price, on its line beside the price scale, left of any label there; gone while a change is held, and where it has no room. */
   const hover = () => {
     const p = cross === null || held || !settings.chart.indicators.positions.on ? undefined : positionOf(market.coin);
     const px = p?.szi ? snap(cross!) : null;
@@ -425,8 +425,10 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     // Measured by its letters: 0.6 of the font, itself 0.92 of h / 1.4.
     const w = at.text.length * h * 0.4 + 8;
     const ai = aiView.labels.filter((l) => l.y >= 0).map((l) => ({ top: l.y - aiView.height / 2, bot: l.y + aiView.height / 2, left: l.left, w: l.w }));
-    const left = slot(cross!, w, h, PAD + inset(), [...solid, ...ai, ...(cross! - h / 2 < legendBottom() ? legendBoxes(el) : [])]);
-    lineLabels.at = left + w > tableW - series.priceScale().width() - GAP ? null : { ...at, y: Math.round(cross!), left };
+    const boxes = [...solid, ...ai, ...(cross! - h / 2 < legendBottom() ? legendBoxes(el) : [])];
+    const a: Box = { top: cross! - h / 2, bot: cross! + h / 2, left: tableW - series.priceScale().width() - GAP - w, w };
+    for (let hit = boxes.find(meets(a, GAP)); hit; hit = boxes.find(meets(a, GAP))) a.left = hit.left - GAP - w;
+    lineLabels.at = a.left < PAD + inset() ? null : { ...at, y: Math.round(cross!), right: a.left + w };
   };
   const follow = () => {
     seen = inputs();

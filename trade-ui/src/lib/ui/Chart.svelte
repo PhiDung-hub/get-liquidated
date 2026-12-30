@@ -1500,8 +1500,8 @@
       </div>
     {/each}
     {#if lineLabels.at}
-      {@const { y, left, pnl, text } = lineLabels.at}
-      <div class="tag quiet" data-testid="hover-pnl" aria-hidden="true" style:left="{left}px" style:transform="translate3d(0,{y}px,0) translateY(-50%)" style:height="{lineLabels.size}px"><span class="pnl" class:buy={pnl > 0} class:sell={pnl < 0}>{text}</span></div>
+      {@const { y, right, pnl, text } = lineLabels.at}
+      <div class="tag quiet" data-testid="hover-pnl" aria-hidden="true" style:left="{right}px" style:transform="translate3d(0,{y}px,0) translate(-100%,-50%)" style:height="{lineLabels.size}px"><span class="pnl" class:buy={pnl > 0} class:sell={pnl < 0}>{text}</span></div>
     {/if}
     {#each lineLabels.shown as t (t.key)}
       {@const quiet = t.kind === 'mfe' || t.kind === 'mae'}

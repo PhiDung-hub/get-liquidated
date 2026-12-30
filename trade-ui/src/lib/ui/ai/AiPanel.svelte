@@ -174,7 +174,7 @@
         <span class="k">Terminal</span>
         <p>{#if terminalSessions().length}{terminalSessions().length} session{terminalSessions().length === 1 ? '' : 's'}{:else}<span data-testid="ai-terminal-unavailable" title="Needs getliq 0.6.0+. Start your AI in Agent OS and ask it to report client_session with its session ID and terminal: true">No session yet</span>{/if}</p>
         {/if}
-        <p class="foot dim">{#if !handheld.current}<button data-testid="ai-open-coach" title="Setups and live ideas beside price" onclick={pick(openCoach)}>Chart coach</button> · {/if}<button data-testid="ai-signout" onclick={pick(signOut)}>{handheld.current ? 'Disconnect this phone' : 'Sign out'}</button></p>
+        <p class="foot dim">{#if !handheld.current}<button data-testid="ai-open-coach" title="Setups and live ideas beside price" onclick={pick(openCoach)}>Chart coach</button> ·{' '}{/if}<button data-testid="ai-signout" onclick={pick(signOut)}>{handheld.current ? 'Disconnect this phone' : 'Sign out'}</button></p>
       </div>
     {/if}
     <AiThread />

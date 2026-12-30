@@ -892,6 +892,8 @@ export const openSize = (o: OpenOrder) => (o.origSzKnown && !o.isTrigger ? Math.
 /** One batchModify of a resting order to px (and sz); the outcome toasts, an answer after 5 s too. True when HL accepted it within those. */
 export async function moveOrder(o: OpenOrder, px: number, sz = o.sz, book?: { bid: number; ask: number }): Promise<boolean> {
   const d = movedDraft(o, px, sz, book);
+  const held = wholeTp(o, sz) ? await replaceTp(o, px) : undefined;
+  if (typeof held === 'boolean') return held;
   const what = `${side(d.isBuy)} ${d.sz || 'position'} ${nameOf(o.coin)}`;
   let slow = false;
   const sent = sendMove(o, d, what, () => slow);
@@ -901,6 +903,22 @@ export async function moveOrder(o: OpenOrder, px: number, sz = o.sz, book?: { bi
     toast.error(`${what} move not confirmed: ${failure(e)}: check Open orders`, sideOf(d.isBuy));
     return false;
   });
+}
+
+/** The position's only TP, set to cover all of it or more. */
+const wholeTp = (o: OpenOrder, sz: number): boolean => {
+  const szi = positionOf(o.coin)?.szi ?? 0;
+  return o.reduceOnly && o.orderType === 'Take Profit Market' && szi * (o.side === 'A' ? 1 : -1) > 0 && (!sz || sz >= Math.abs(szi)) && exitsOf(o.coin, szi > 0, true).length === 1;
+};
+/** A batchModify has no grouping, so it can leave a fixed size where the TP followed the position. The new TP goes first, so there is never none; undefined when HL refused it, which leaves the move. */
+async function replaceTp(o: OpenOrder, px: number): Promise<boolean | undefined> {
+  const szi = positionOf(o.coin)!.szi;
+  const [e] = await place('tpsl', o.coin, tpslDrafts(o.coin, szi > 0, Math.abs(szi), px, null, settings.tpsl.slippage), 'positionTpsl');
+  if (e.state === 'error') return undefined;
+  if (e.state !== 'resting' && e.state !== 'filled') return false;
+  const { error } = await cancelOrders([o], true);
+  if (error) toast.sticky(`${nameOf(o.coin)}: the new TP is set, but the old one at ${fmtPx(o.triggerPx, asset(o.coin).szDecimals)} may still be open (${error}). Check Open orders`);
+  return true;
 }
 
 /** Cancels of the order wait for its move, 5 s at most. */

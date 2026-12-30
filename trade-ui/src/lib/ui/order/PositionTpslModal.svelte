@@ -176,8 +176,10 @@
       if (order && !order.sz && size !== null) throw new Error(`${kind} covers the whole position: cancel it in Open orders to give it a size.`);
       const px = typed === null || untouched(i) ? order!.triggerPx : roundPx(typed, t, !long);
       if (!(Number.isFinite(px) && px > 0)) throw new Error(`Invalid ${kind} price after rounding.`);
-      const sz = size ?? order?.sz ?? 0;
-      if (order && px === order.triggerPx && sz === order.sz) return [];
+      const own = size ?? order?.sz ?? 0;
+      if (order && px === order.triggerPx && own === order.sz) return [];
+      // A TP for all of the position or more follows it.
+      const sz = kind === 'TP' && own >= quantity ? 0 : own;
       const above = kind === 'TP' ? long : !long;
       if ((above ? px <= mark : px >= mark) || Math.abs(px - mark) < tickSize(mark, t) / 2)
         throw new Error(`${kind} must be ${above ? 'above' : 'below'} current mark (${mark}), by at least one tick.`);

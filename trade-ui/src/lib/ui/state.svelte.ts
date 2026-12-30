@@ -4,7 +4,7 @@ import { toast } from './toast.svelte';
 import { isTouch, phone } from './touch';
 
 export type Modal = { kind: 'close'; coin: string; limit: boolean; pick?: boolean; pct?: number; px?: number; sent?: () => void } | { kind: 'reverse'; coin: string } | { kind: 'trailing'; coin: string } | { kind: 'positionTpsl'; coin: string; focus: 'TP' | 'SL'; tp?: number; sl?: number } | { kind: 'isoMargin'; coin: string } | { kind: 'leverage'; coin: string } | { kind: 'editOrder'; oid: number } | { kind: 'study'; id: string };
-export type Overlay = null | 'interval' | 'goto' | 'picker' | 'quick' | 'compare' | 'help' | 'settings' | 'migration' | 'leverage' | 'margin' | 'link' | 'linkImport' | 'linkScan' | 'sweep' | 'aiConnect' | 'indicators' | 'marketFunding' | 'summary' | Modal;
+export type Overlay = null | 'interval' | 'goto' | 'picker' | 'quick' | 'compare' | 'help' | 'settings' | 'migration' | 'leverage' | 'margin' | 'link' | 'linkImport' | 'linkScan' | 'sweep' | 'aiConnect' | 'copilot' | 'indicators' | 'marketFunding' | 'summary' | Modal;
 export type BottomTab = 'positions' | 'balances' | 'orders' | 'fills' | 'funding';
 export type SettingsTab = 'execution' | 'hotkeys' | 'display' | 'data';
 export const ui = $state({

@@ -6,6 +6,7 @@ import { cutPx, roundSz } from '$lib/signing/wire';
 import { chartCmd } from '$lib/ui/Chart.svelte';
 import { pinExits } from '$lib/ui/order/OrderPanel.svelte';
 import { ui } from '$lib/ui/state.svelte';
+import { phone } from '$lib/ui/touch';
 import { inZen } from '$lib/ui/zen';
 import { autoPx, ticket } from './ticket.svelte';
 
@@ -36,6 +37,8 @@ export async function fillTicket(s: Terms) {
   if (s.px !== null) autoPx.text = '';
   if (s.kind === 'limit') ticket.tif = 'Gtc';
   settings.display.minimized.trade = false;
+  if (phone.current) settings.display.phoneTab = 'trade';
+  if (ui.overlay === 'copilot') ui.overlay = null;
   if (inZen()) settings.display.zenOpen.order = true;
   if (ui.chartFull) chartCmd('fullscreen');
   persist();

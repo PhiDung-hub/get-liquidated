@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { agent, companion, mentoring, pair, retryNow, SESSION_NEEDS, setAutoCompact, setChartSharing, setAdviceNotifications, SETUP_COMMAND, CONNECTOR_SOURCE, CONNECTOR_VERSION, connectorUpdate, updateConnector, signOut, stopAnswers, terminalSessions } from '$lib/agent/agent.svelte';
+  import { agent, companion, mentoring, pair, retryNow, SESSION_NEEDS, setAutoCompact, setChartSharing, setAdviceNotifications, SETUP_COMMAND, CONNECTOR_SOURCE, CONNECTOR_VERSION, connectorUpdate, updateConnector, signOut, stopAnswers, terminalSessions, handheld, phoneAccess, phones } from '$lib/agent/agent.svelte';
   import { settings, persist } from '$lib/settings/settings.svelte';
   import { ui } from '$lib/ui/state.svelte';
   import { menus } from '$lib/ui/order/Menu.svelte';
@@ -29,6 +29,15 @@
   const paired = $derived(!!agent.address);
   const update = $derived(agent.status === 'live' ? connectorUpdate() : '');
   const status = $derived(agent.status === 'live' ? 'Workspace live' : 'Reconnecting…');
+  /** A code still good for a phone, until it is used or its 10 minutes are over. */
+  let phoneError = $state('');
+  const phone = (method: 'GET' | 'POST' | 'DELETE') => phoneAccess(method).then(() => (phoneError = ''), (err: Error) => (phoneError = err.message));
+  $effect(() => {
+    if (!gearOpen || !companion.phone || handheld.current) return;
+    void phone('GET');
+    const every = setInterval(() => (phones.expires < Date.now() && (phones.code = ''), void phone('GET')), 2000);
+    return () => clearInterval(every);
+  });
   const stop = () => stopAnswers().catch((err: Error) => (agent.error = `Could not turn off answers: ${err.message}`));
   /** The persistent conversation, only from a getliq that keeps one (0.8.0). */
   const conversation = $derived(companion.session ? agent.answerer?.session : undefined);
@@ -137,7 +146,7 @@
         {#if agent.answerer}
           <h5>Conversation</h5>
           <span class="k">Answers</span>
-          <p data-testid="ai-answerer" title="Claude Code answers what you type here and on the chart"><span class="ok">Claude Code</span>{agent.answerer.answering.length ? ' · answering…' : ''} · <button data-testid="ai-answerer-off" onclick={pick(stop)}>Turn off</button></p>
+          <p data-testid="ai-answerer" title="Claude Code answers what you type here and on the chart"><span class="ok">Claude Code</span>{agent.answerer.answering.length ? ' · answering…' : ''}{#if !handheld.current} · <button data-testid="ai-answerer-off" onclick={pick(stop)}>Turn off</button>{/if}</p>
           <span class="k">Size</span>
           <p data-testid="ai-session" title={conversation ? 'One conversation, kept on this computer. /clear starts a new one.' : SESSION_NEEDS}>{conversation ? `${conversation.turns} turn${conversation.turns === 1 ? '' : 's'} · ${thousands(conversation.tokens)}` : 'Each question is a separate run'}</p>
           <span class="k">Auto-compact</span>
@@ -153,15 +162,31 @@
         {/if}
         <h5>Connection</h5>
         <span class="k">getliq</span>
-        <p>{companion.version ? `${companion.version} · ` : ''}<button data-testid="ai-open-connection" title="Which AI clients are connected and what they did" onclick={pick(openConnect)}>Details</button></p>
+        <p>{companion.version ? `${companion.version} · ` : ''}{#if handheld.current}on your computer{:else}<button data-testid="ai-open-connection" title="Which AI clients are connected and what they did" onclick={pick(openConnect)}>Details</button>{/if}</p>
+        {#if !handheld.current}
+        <span class="k">Phone</span>
+        <p data-testid="ai-phone" title={companion.phone ? 'A phone with this code uses your AI here, over an encrypted link' : `Needs getliq ${CONNECTOR_VERSION}; update it first`}>
+          {#if phones.code}<b class="code" data-testid="ai-phone-code">{phones.code}</b><br /><span class="dim">On your phone: Market → AI. Valid 10 minutes.</span>
+          {:else}<button data-testid="ai-phone-connect" disabled={!companion.phone} onclick={() => void phone('POST')}>Get a code</button>{/if}
+          {#if phones.count} · {phones.count} connected · <button data-testid="ai-phone-remove" onclick={() => void phone('DELETE')}>Remove{phones.count > 1 ? ' all' : ''}</button>{/if}
+          {#if phoneError}<span class="err">{phoneError}</span>{/if}
+        </p>
         <span class="k">Terminal</span>
         <p>{#if terminalSessions().length}{terminalSessions().length} session{terminalSessions().length === 1 ? '' : 's'}{:else}<span data-testid="ai-terminal-unavailable" title="Needs getliq 0.6.0+. Start your AI in Agent OS and ask it to report client_session with its session ID and terminal: true">No session yet</span>{/if}</p>
-        <p class="foot dim"><button data-testid="ai-open-coach" title="Setups and live ideas beside price" onclick={pick(openCoach)}>Chart coach</button> · <button data-testid="ai-signout" onclick={pick(signOut)}>Sign out</button></p>
+        {/if}
+        <p class="foot dim">{#if !handheld.current}<button data-testid="ai-open-coach" title="Setups and live ideas beside price" onclick={pick(openCoach)}>Chart coach</button> · {/if}<button data-testid="ai-signout" onclick={pick(signOut)}>{handheld.current ? 'Disconnect this phone' : 'Sign out'}</button></p>
       </div>
     {/if}
     <AiThread />
     {#if companion.updateError && update === 'update'}<p class="err" data-testid="ai-update-error" title={companion.updateError}>Update failed. <button data-testid="ai-update-fallback" onclick={tap(copySetup)}>{copied === 'ok' ? 'Copied · run it in a terminal' : 'Copy the command instead'}</button></p>{/if}
     {@render failure()}
+  {:else if handheld.current && agent.status !== 'offline'}
+    <form class="pair" data-testid="ai-phone-pair" onsubmit={(e) => (e.preventDefault(), void pair(code).then(() => !agent.error && (code = '')))}>
+      <h4>Connect to your computer</h4>
+      <p class="dim">Your own AI, running on your computer. There, open Co-pilot → ⚙ → Phone → Get a code.</p>
+      <input data-testid="ai-pair-code" bind:value={code} aria-label="Code from your computer" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="one-time-code" enterkeyhint="go" />
+      <button class="signin" data-testid="ai-signin" disabled={agent.status === 'signing' || !code.trim()}>{agent.status === 'signing' ? 'Connecting…' : 'Connect'}</button>
+    </form>
   {:else if agent.status === 'offline'}
     <p class="dim" data-testid="ai-connecting" title="Keep your AI client running on this computer.">Reconnecting…</p>
   {:else}
@@ -193,7 +218,7 @@
     </form>
   {/if}
   {#if !paired}
-    <p class="coach-link dim"><button data-testid="ai-open-coach" title="Setups and live ideas beside price" onclick={tap(openCoach)}>Chart coach</button></p>
+    {#if !handheld.current}<p class="coach-link dim"><button data-testid="ai-open-coach" title="Setups and live ideas beside price" onclick={tap(openCoach)}>Chart coach</button></p>{/if}
     {@render notices()}
   {/if}
 </div>
@@ -240,6 +265,10 @@
   @keyframes pulse { 50% { opacity: 0.35; } }
   @media (prefers-reduced-motion: reduce) { .state { animation: none; } }
   .ok { color: var(--buy-text); }
+  .code { color: var(--bright); font-family: var(--mono); user-select: all; }
+  .pair h4 { margin: 0; color: var(--bright); font-weight: 600; }
+  [data-testid='ai-phone-pair'] input { font-family: var(--mono); text-transform: uppercase; }
+  [data-testid='ai-phone-pair'] input::placeholder { color: var(--faint); }
   .warn { color: var(--warn-text); }
   .cmd { display: block; margin: 0; padding: 6px 8px; border: 1px solid var(--surface); border-radius: var(--radius); background: var(--bg); color: var(--bright); font: max(8px, calc(var(--fs) * 0.917)) / 1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
   a { color: var(--accent); }

@@ -14,10 +14,11 @@
 </script>
 
 <script lang="ts">
-  import { agent, annotationChat, askBlocked, askNow, ATTACH_NEEDS, companion, connection, sendTerminal, SESSION_NEEDS, sessionCommand, terminalSessions, uploadAttachment, WAKE, type Advice, type Attachment, type Mark, type Suggestion } from '$lib/agent/agent.svelte';
+  import { agent, annotationChat, askBlocked, askNow, ATTACH_NEEDS, companion, connection, noAi, sendTerminal, SESSION_NEEDS, sessionCommand, terminalSessions, uploadAttachment, WAKE, type Advice, type Attachment, type Mark, type Suggestion } from '$lib/agent/agent.svelte';
   import { levels as kept, newestOf, noteLevels, offered } from '$lib/agent/choices.svelte';
   import { market } from '$lib/market/market.svelte';
   import { meta, nameOf } from '$lib/market/meta.svelte';
+  import { ui } from '$lib/ui/state.svelte';
   import { isTouch } from '$lib/ui/touch';
   import { fmtPx } from '$lib/util/format';
   import AiMessage, { detail, follower, levelsIn, refers } from './AiMessage.svelte';
@@ -36,6 +37,8 @@
     | { kind: 'mark'; key: string; at: number; mark: Mark }
     | { kind: 'system'; key: string; at: number; text: string; title?: string };
 
+  /** A phone has no chat on the chart: closing the sheet shows the mark there. */
+  const discuss = (id: string) => (noAi() ? void (ui.overlay = null) : void (annotationChat.markId = id));
   const OPEN = ['sending', 'sent', 'received'];
   const TONE = { support: 'var(--buy-text)', resistance: 'var(--warn-text)', invalidation: 'var(--sell-text)', neutral: null };
   const statuses = { sending: 'Sending to terminal', sent: 'Sent to terminal', received: 'Read by AI', replied: 'Replied', failed: 'Delivery unconfirmed' };
@@ -276,7 +279,7 @@
 {#snippet chatRow(row: ChatRow)}
   <li>
     <AiMessage at={row.at} ai={row.message.role !== 'user'} text={row.message.text} message={row.message} coin={row.mark.coin}>
-      {#snippet end()}{#if anchors.has(row.key)}<button class="link anchor" data-testid="ai-thread-anchor" title="Open this thread on the chart" onclick={() => (annotationChat.markId = row.mark.id)}>{anchor(row.mark)}</button>{/if}{/snippet}
+      {#snippet end()}{#if anchors.has(row.key)}<button class="link anchor" data-testid="ai-thread-anchor" title="Open this thread on the chart" onclick={() => discuss(row.mark.id)}>{anchor(row.mark)}</button>{/if}{/snippet}
       {@render files(row.message.attachments)}
     </AiMessage>
     {#if pending.has(row.key)}<Working mark={row.mark} at={row.at} />{/if}
@@ -304,7 +307,7 @@
       {@const levels = [row.mark.a, row.mark.b]}
       {@const exit = kept.list[row.mark.id]}
       <li style:--mark={TONE[row.mark.tone ?? 'neutral']}><AiMessage at={row.at} kind="mark">
-        <button class="link mark" class:hit={refers(levels)} data-testid="ai-discuss-mark" title="Open this mark's thread on the chart" onclick={() => (annotationChat.markId = row.mark.id)} {@attach detail(() => levels)}>{row.mark.label}{#if !row.mark.label.includes(span(row.mark))}{' '}<span class="dim">{span(row.mark)}</span>{/if}</button>
+        <button class="link mark" class:hit={refers(levels)} data-testid="ai-discuss-mark" title="Open this mark's thread on the chart" onclick={() => discuss(row.mark.id)} {@attach detail(() => levels)}>{row.mark.label}{#if !row.mark.label.includes(span(row.mark))}{' '}<span class="dim">{span(row.mark)}</span>{/if}</button>
         {#if exit}<Choices id={row.mark.id} coin={row.mark.coin} at={row.at} seen={exit} choices={[{ kind: 'exits', sl: exit.sl, tp: exit.tp }]} newest={exit.turn >= newestOf(row.mark.coin)} />{/if}
       </AiMessage></li>
     {:else}

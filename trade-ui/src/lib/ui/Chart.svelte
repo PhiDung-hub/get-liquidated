@@ -46,7 +46,7 @@
   import { RANGES, ZonedScale, formatsIn, rangeInterval, reachInterval, timeMs, timeOptions, today, utcDate, zoned } from './chart/ranges';
   import { compareLines, compareView, compared, leftWidth, toggleCompare } from './chart/compare.svelte';
   import { aiMarks, aiView } from './chart/aiMarks.svelte';
-  import { agent, annotationChat, askBlocked, noAi, type Selection } from '$lib/agent/agent.svelte';
+  import { agent, annotationChat, askBlocked, noAi, noCopilot, type Selection } from '$lib/agent/agent.svelte';
   import Dock, { dock } from '$lib/ui/ai/Dock.svelte';
   import AnnotationChat from './ai/AnnotationChat.svelte';
   import { coach, demoLevels } from './ai/setups.svelte';
@@ -137,6 +137,13 @@
   const timeAxis = new ZonedScale();
   let chartWidth = $state(0);
   let copilotButtonWidth = $state<number>();
+  /** On a phone it is a sheet of the page, which a full-screen chart would cover. */
+  function openCopilot() {
+    if (fullscreen) fullView.toggle();
+    if (narrow.current) ui.overlay = 'copilot';
+    else ui.panelTab = 'ai';
+  }
+  const discuss = (markId: string) => (noAi() ? openCopilot() : void (annotationChat.markId = markId));
   const unfolded = new MediaQuery('(min-width: 600px) and (min-height: 600px)');
   const canCompare = $derived(!narrow.current || unfolded.current);
   $effect(() => {
@@ -1411,7 +1418,8 @@
       <button data-testid="chart-indicators" aria-haspopup="dialog" aria-expanded={ui.overlay === 'indicators'} aria-label="Indicators" title="Indicators ({keys('indicators')})" onclick={(e) => (e.currentTarget.blur(), toggleIndicators())}><span style="font-family: system-ui, sans-serif">ƒ</span>x</button>
       {#if narrow.current}<button data-testid="chart-tools-toggle" class:on={!railShut} aria-label="Drawing tools" aria-pressed={!railShut} title={railShut ? 'Show drawing tools' : 'Hide drawing tools'} onclick={(e) => { e.currentTarget.blur(); settings.display.minimized.tools = !railShut; persist(); }}>{@render icon('M3 15l1-4 8-8 3 3-8 8zM10.5 4.5l3 3')}</button>{/if}
       {#if !narrow.current}<button data-testid="chart-funding-toggle" class:on={fundingOn} aria-label="Funding history" aria-pressed={fundingOn} disabled={spot} title={spot ? 'Perpetual markets only' : 'Funding history'} onclick={(e) => (e.currentTarget.blur(), toggleFunding())}>{compact ? 'FR' : 'Funding'}</button>{/if}
-      {#if !noAi()}<button class="copilot-launch" bind:offsetWidth={copilotButtonWidth} data-testid="chart-copilot" title="AI co-pilot: your own Claude Code or Codex coaches you here" aria-expanded={ui.panelTab === 'ai'} onclick={(e) => { if (e.detail) e.currentTarget.blur(); ui.panelTab = ui.panelTab === 'ai' ? 'trade' : 'ai'; }}>Co-pilot{#if agent.suggestions.length}<span>{agent.suggestions.length}</span>{/if}<span aria-hidden="true" style:visibility={ui.panelTab === 'ai' ? null : 'hidden'}>✕</span></button>{/if}
+      {#if narrow.current && !noCopilot()}<button class="copilot-launch" bind:offsetWidth={copilotButtonWidth} data-testid="chart-copilot" aria-label="AI co-pilot" aria-haspopup="dialog" aria-expanded={ui.overlay === 'copilot'} onclick={(e) => (e.currentTarget.blur(), openCopilot())}>AI{#if agent.suggestions.length}<span>{agent.suggestions.length}</span>{/if}</button>
+      {:else if !noCopilot()}<button class="copilot-launch" bind:offsetWidth={copilotButtonWidth} data-testid="chart-copilot" title="AI co-pilot: your own Claude Code or Codex coaches you here" aria-expanded={ui.panelTab === 'ai'} onclick={(e) => { if (e.detail) e.currentTarget.blur(); ui.panelTab = ui.panelTab === 'ai' ? 'trade' : 'ai'; }}>Co-pilot{#if agent.suggestions.length}<span>{agent.suggestions.length}</span>{/if}<span aria-hidden="true" style:visibility={ui.panelTab === 'ai' ? null : 'hidden'}>✕</span></button>{/if}
     </span>
     {#if showArm}<button class="arm" class:armed={armed.on} data-testid="chart-arm" title="Arm / disarm the execution keys" onclick={(e) => (e.currentTarget.blur(), setArmed(!armed.on))}>{armed.on ? 'ARMED' : 'disarmed'}</button>{/if}
     {#if showZen}<ZenToggle />{/if}
@@ -1475,7 +1483,7 @@
         {#each legendOpen ? priceRows : [] as r (r.s.id)}{@render studyRow(r)}{/each}
         {#if legendOpen && biases.length}
           <div class="ind" data-testid="legend-ai">
-            {#each biases as mark (mark.id)}<button class="bias" data-key={mark.id} data-tone={mark.tone ?? 'neutral'} data-testid="ai-bias" title="Discuss this annotation" aria-label="Discuss annotation: {mark.label}" onclick={() => annotationChat.markId = mark.id}>AI {mark.label}</button>{/each}
+            {#each biases as mark (mark.id)}<button class="bias" data-key={mark.id} data-tone={mark.tone ?? 'neutral'} data-testid="ai-bias" title="Discuss this annotation" aria-label="Discuss annotation: {mark.label}" onclick={() => discuss(mark.id)}>AI {mark.label}</button>{/each}
           </div>
         {/if}
         {#each legendOpen ? compareView.rows : [] as r (r.coin)}
@@ -1493,7 +1501,7 @@
       <div class="legends" style:top="{(paneTop[r.s.id] ?? 0) + 4}px" style:left="{axisL + 8}px" style:right="{axisW + (narrow.current ? 0 : 8)}px">{@render studyRow(r)}</div>
     {/each}
     {#each aiView.labels as l (l.key)}
-      <button class="tag ai" data-tone={l.tone} title="Discuss this annotation" aria-label="Discuss annotation: {l.text}" onclick={() => annotationChat.markId = l.key} hidden={l.y < 0} data-testid="ai-label" data-mine={l.mine} data-key={l.key} style:left="{l.left}px" style:transform="translate3d(0,{l.y}px,0) translateY(-50%)" style:height="{aiView.height}px" style:max-width={l.max === null ? null : `min(50%, ${l.max}px)`} style:visibility={l.placed ? null : 'hidden'} bind:offsetWidth={l.w}><span>{l.text}</span></button>
+      <button class="tag ai" data-tone={l.tone} title="Discuss this annotation" aria-label="Discuss annotation: {l.text}" onclick={() => discuss(l.key)} hidden={l.y < 0} data-testid="ai-label" data-mine={l.mine} data-key={l.key} style:left="{l.left}px" style:transform="translate3d(0,{l.y}px,0) translateY(-50%)" style:height="{aiView.height}px" style:max-width={l.max === null ? null : `min(50%, ${l.max}px)`} style:visibility={l.placed ? null : 'hidden'} bind:offsetWidth={l.w}><span>{l.text}</span></button>
     {/each}
     {#each lineLabels.groups as g (g.rows[0].key)}
       {@const open = lineLabels.open === g.key}
@@ -1541,8 +1549,8 @@
       <div class="sheet-rows" onscroll={measureRows} style:--cols={spot ? 4 : null}>{@render groupRows(g)}</div>
     </div>
   {/if}
+  {#if !narrow.current && ui.panelTab === 'ai'}<Dock top={Math.max(40, ohlcH + 8)} />{/if}
   {#if !noAi()}
-    {#if ui.panelTab === 'ai'}<Dock top={Math.max(40, ohlcH + 8)} />{/if}
     <AnnotationChat time={barTime} {collect} dock={(p) => ((candles?.priceToCoordinate(p) ?? 0) > priceH / 2 ? 'top' : 'bottom')} />
   {/if}
   {#if ui.overlay === 'indicators'}<Indicators />{/if}
@@ -1598,7 +1606,7 @@
           <hr />
           {@render item('extremes', 'MFE & MAE lines', extremesOn(), () => { settings.chart.indicators.extremes.on = !settings.chart.indicators.extremes.on; persist(); }, '', !settings.chart.indicators.positions.on)}
           {@render item('fills', 'Buy/sell markers', settings.chart.indicators.fills.on, () => { settings.chart.indicators.fills.on = !settings.chart.indicators.fills.on; persist(); })}
-          {#if !noAi()}{@render item('ai', 'AI annotations', settings.chart.indicators.ai.on, () => { settings.chart.indicators.ai.on = !settings.chart.indicators.ai.on; persist(); })}{/if}
+          {#if !noCopilot()}{@render item('ai', 'AI annotations', settings.chart.indicators.ai.on, () => { settings.chart.indicators.ai.on = !settings.chart.indicators.ai.on; persist(); })}{/if}
           <hr />
           {@render item('more', 'More settings…', false, () => openSettings('display'))}
         </div>

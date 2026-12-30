@@ -11,6 +11,8 @@ import { toast } from '$lib/ui/toast.svelte';
 import { ui } from '$lib/ui/state.svelte';
 import { phone } from '$lib/ui/touch';
 import { fresh, keep, load, note, save } from '$lib/util/storage';
+import { codeKey, readCode, tokenKey } from '../../../../agent/src/link.ts';
+import { base64, COMPUTER_OFFLINE, dial, type PhoneLink } from './phoneLink';
 import connector from './connector.json';
 import type { Action, AnnotationChat, Attachment, Choice, ClientSession, EFFORTS, LiveRun, Mark, MODELS, Run, Seen, SelectionContext, Step, Suggestion, TerminalCommand, TerminalInput, UserMarkInput } from '../../../../agent/src/wire.ts';
 
@@ -62,11 +64,16 @@ export const SETUP_COMMAND = `npx --yes --package "${CONNECTOR_PACKAGE}" getliq 
 const TOKEN = 'trade-ui:agent-token';
 const PAIR_LINK = '#getliq-pair=';
 const PAIR_CODE = /^[A-Za-z0-9_-]{43}$/;
-/** A phone or tablet: the companion runs on the computer with Claude Code or Codex, so the page never calls 127.0.0.1 here. */
+/** A phone or tablet: the companion runs on the computer with Claude Code or Codex, so the page never calls 127.0.0.1 here and reaches it through the site's relay (phoneLink.ts). */
 export const handheld = new MediaQuery('(hover: none) and (pointer: coarse)');
-/** AI and MCP are off on a phone and at phone width: no tab, chart tools, chat or marks. */
+/** The chart's own AI tools (ask about a point, annotation chat, coach) need a computer's screen. */
 export const noAi = () => handheld.current || phone.current;
-export const DESKTOP_ONLY = 'The AI runs on your computer. Open this site on the computer where Claude Code or Codex runs.';
+/** The co-pilot and its marks also run on a phone, but not in a narrow window on a computer. */
+export const noCopilot = () => phone.current && !handheld.current;
+export const DESKTOP_ONLY = 'The AI needs a wider window.';
+const ANSWERS_OFF = 'Answers are off on your computer. Turn them on there: getliq setup --answer';
+const PHONE_OFFLINE = 'Your computer is offline, or this phone was removed there.';
+const BAD_CODE = 'No computer is waiting for this code. Check it, or get a new one.';
 const PAIR_AGAIN = 'This browser is no longer paired with your local AI. Pair again.';
 const SITE = 'https://get.hyperliqui.date';
 const NOT_ALLOWED = `This address isn't allowed by your companion; use ${SITE}.`;
@@ -76,7 +83,7 @@ const DENIED = 'Your browser blocked this site from apps on your computer: Site 
  * waiting: the companion has not answered for 1.5 s, which is usually the browser's local network prompt. revision and installed come from its /health:
  * the revision it runs ('old' when it predates reporting one, null when unknown or run from source), the one setup installed last, attach: whether it takes attachments (getliq 0.7.0), and tune: whether it takes a model, an effort, a stop and a retry (0.9.5). why: all that can keep it from answering, behind the short error.
  */
-export const companion = $state({ waiting: false, retryPair: false, revision: null as string | null, installed: null as string | null, version: '', attach: false, session: false, tune: false, updating: false, updateError: '', why: '' });
+export const companion = $state({ waiting: false, retryPair: false, revision: null as string | null, installed: null as string | null, version: '', attach: false, session: false, tune: false, phone: false, updating: false, updateError: '', why: '' });
 export const ATTACH_NEEDS = `Attaching needs getliq ${CONNECTOR_VERSION}; update it first`;
 export const SESSION_NEEDS = `Needs getliq ${CONNECTOR_VERSION}; update it first`;
 const BAD_FRAME = 'the agent sent a frame that does not parse';
@@ -99,10 +106,28 @@ function forgetToken() {
 
 /** Set once /health proves it holds this browser's token, cleared when a check starts or the socket drops: the token goes to nothing else that holds the port. */
 let verified = false;
+/** A phone's way to the companion, in place of fetch and the live socket. */
+let line: PhoneLink | null = null;
 const OFFLINE = 'Your AI workspace is offline; reconnecting';
+
+async function overPhone(path: string, init: RequestInit | undefined, bearer: string, ms: number) {
+  if (!line) throw new AgentError(0, OFFLINE);
+  const type = new Headers(init?.headers).get('content-type') ?? undefined;
+  // Not through Response, which fails to read a file in Safari.
+  const sent = init?.body as string | Blob | undefined;
+  const body = sent ? base64(new Uint8Array(await new Blob([sent]).arrayBuffer())) : undefined;
+  return line.ask({ method: init?.method ?? 'GET', path, token: bearer || undefined, address: agent.address ?? undefined, type, body }, ms).catch((e: Error) => {
+    throw new AgentError(0, e.message);
+  });
+}
 
 async function call<T>(path: string, init?: RequestInit, bearer = token(), ms = CALL_TIMEOUT_MS): Promise<T> {
   if (bearer && !verified) throw new AgentError(0, OFFLINE);
+  if (handheld.current) {
+    const { status, body } = await overPhone(path, init, bearer, ms);
+    if (status !== 200) throw new AgentError(status, body?.error ?? `agent answered ${status}`);
+    return body as T;
+  }
   const headers = new Headers(init?.headers);
   if (agent.address) headers.set('x-agent-address', agent.address);
   if (bearer) headers.set('authorization', `Bearer ${bearer}`);
@@ -142,10 +167,17 @@ async function proof(secret: string, nonce: string) {
   return hex(await crypto.subtle.sign('HMAC', key, utf8(nonce)));
 }
 
+/** What the companion's /health says of itself. */
+function about(body: any) {
+  const rev = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : null);
+  Object.assign(companion, { revision: 'revision' in body ? rev(body.revision) : 'old', installed: rev(body.installed), version: typeof body.version === 'string' ? body.version.slice(0, 20) : '', attach: body.attachments === true, session: body.session === true, tune: body.tune === true, phone: body.phone === true });
+}
+
 /** Checks that the companion on the port holds this pairing code or token before it is sent; without proof it answers as the companion would refuse it (status). */
 async function reach(ms: number, secret: string, status: number) {
   verified = false;
   companion.why = '';
+  if (handheld.current) return reachPhone(secret, status);
   const slow = setTimeout(() => (companion.waiting = true), 1500);
   try {
     const nonce = crypto.randomUUID();
@@ -156,8 +188,7 @@ async function reach(ms: number, secret: string, status: number) {
     if (body?.app !== 'getliq') throw new AgentError(0, `Port ${PORT} is used by another program`);
     if (body.proto !== 1 || !Array.isArray(body.proofs)) throw new AgentError(0, 'Update getliq using the setup instructions in Co-pilot, then restart your AI client');
     if (!body.proofs.includes(await proof(secret, nonce))) throw new AgentError(status, `getliq on port ${PORT} does not know this pairing`);
-    const rev = (v: unknown) => (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v) ? v : null);
-    Object.assign(companion, { revision: 'revision' in body ? rev(body.revision) : 'old', installed: rev(body.installed), version: typeof body.version === 'string' ? body.version.slice(0, 20) : '', attach: body.attachments === true, session: body.session === true, tune: body.tune === true });
+    about(body);
     verified = true;
   } finally {
     clearTimeout(slow);
@@ -165,10 +196,23 @@ async function reach(ms: number, secret: string, status: number) {
   }
 }
 
+/** The relay finds the computer by a key only the two share, and the first answer that opens proves it. */
+async function reachPhone(secret: string, status: number) {
+  const pairing = status === 410;
+  const run = attempt;
+  const link = await dial(await (pairing ? codeKey : tokenKey)(secret)).catch((e: Error) => {
+    throw new AgentError(0, e.message !== COMPUTER_OFFLINE ? `No answer: ${e.message}` : pairing ? BAD_CODE : PHONE_OFFLINE);
+  });
+  if (run !== attempt) return link.close();
+  line = link;
+  if (!pairing) about((await line.ask({ method: 'GET', path: 'health' }, CALL_TIMEOUT_MS)).body);
+  verified = true;
+}
+
 /** update: one click installs the pinned revision; manual: the companion predates that, so the setup command does it; restart: installed, but this hub still runs the one before. */
 export function connectorUpdate(): '' | 'update' | 'manual' | 'restart' {
   const { revision, installed } = companion;
-  if (!revision || revision === connector.revision || companion.version.localeCompare(connector.version, undefined, { numeric: true }) > 0) return '';
+  if (handheld.current || !revision || revision === connector.revision || companion.version.localeCompare(connector.version, undefined, { numeric: true }) > 0) return '';
   if (revision === 'old') return 'manual';
   return installed === connector.revision ? 'restart' : 'update';
 }
@@ -244,10 +288,11 @@ const validCall = (c: ToolCall) => c && Number.isInteger(c.id) && Number.isFinit
 
 /** Why a question cannot be asked now, or '' when a local AI client is connected to a live workspace. */
 export function askBlocked(): string {
-  if (noAi()) return DESKTOP_ONLY;
-  if (!agent.address) return 'Pair your local AI in Co-pilot (desktop only)';
+  if (noCopilot()) return DESKTOP_ONLY;
+  if (!agent.address) return handheld.current ? 'Connect to your computer in Co-pilot' : 'Pair your local AI in Co-pilot';
   if (agent.status !== 'live') return OFFLINE;
   if (agent.answerer) return '';
+  if (handheld.current) return ANSWERS_OFF;
   if (connection.sessions.some(connected) || connection.calls.some((c) => connection.now - c.at < IDLE_MS)) return '';
   return 'No AI client connected. Start Claude Code or Codex, then ask.';
 }
@@ -264,6 +309,8 @@ function watchConnection(address: string) {
   let cancelled = false;
   let pending = false;
   Object.assign(connection, { sessions: [], calls: [], hubPid: null, error: '', now: Date.now() });
+  // What runs on the computer stays there: a phone neither reads its sessions nor prompts them.
+  if (handheld.current) return () => {};
   connectionRead = async () => {
     if (pending || cancelled) return;
     connection.now = Date.now();
@@ -345,7 +392,7 @@ function isState(value: unknown): value is State {
     && !!optional(s.chats, (l) => listOf(l, 50, isChat)) && !!optional(s.commands, (l) => listOf(l, 30, validCommand)) && !!optional(s.answerer, isAnswerer) && trim(s);
 }
 
-let ws: WebSocket | null = null;
+let ws: { close(): void } | null = null;
 let attempt = 0;
 let offline = '';
 let backoff = RETRY_MIN_MS;
@@ -382,6 +429,8 @@ function stopLive() {
   const s = ws;
   ws = agent.run = null;
   s?.close();
+  line?.close();
+  line = null;
 }
 
 function signedOut(error = '') {
@@ -408,7 +457,7 @@ function onMessage(data: unknown) {
   }
 }
 
-function dropped(s: WebSocket) {
+function dropped(s: { close(): void }) {
   if (ws !== s || !agent.address) return;
   ws = agent.run = null;
   verified = false;
@@ -426,6 +475,13 @@ function refused(e: unknown) {
   if (status === 401) return signedOut(PAIR_AGAIN), true;
   if (status === 409) return signedOut('Your AI workspace changed in another tab — reconnect'), true;
   return false;
+}
+
+function opened() {
+  agent.status = 'live';
+  void connectionRead();
+  void (unshared ? publishContext(null) : shareContext());
+  unshared = false;
 }
 
 /** Every (re)connect checks the companion, then reads the state: it catches what changed while the socket was down and a revoked pairing. */
@@ -455,23 +511,24 @@ async function live() {
   } catch (e) {
     if (run !== attempt || refused(e)) return;
   }
+  if (handheld.current) {
+    const s = line!;
+    ws = s;
+    s.onpush = (data) => ((backoff = RETRY_MIN_MS), onMessage(data));
+    s.onclose = () => dropped(s);
+    return opened();
+  }
   const s = new WebSocket(`ws://127.0.0.1:${PORT}/api/agent/live?address=${encodeURIComponent(agent.address!)}&token=${token()}`);
   ws = s;
-  s.onopen = () => {
-    if (ws !== s) return;
-    agent.status = 'live';
-    void connectionRead();
-    void (unshared ? publishContext(null) : shareContext());
-    unshared = false;
-  };
+  s.onopen = () => ws === s && opened();
   s.onmessage = (e) => ws === s && ((backoff = RETRY_MIN_MS), onMessage(e.data), nudgeConnection());
   s.onclose = () => dropped(s);
   s.onerror = () => s.close();
 }
 
-/** Calls the companion only once this browser holds a pairing token, and never on a phone or tablet. Other tabs follow through the storage event. */
+/** Calls the companion only once this browser holds a pairing token. Other tabs follow through the storage event. */
 function resume() {
-  if (!token() || handheld.current) return void (agent.status !== 'signed-out' && signedOut());
+  if (!token()) return void (agent.status !== 'signed-out' && signedOut());
   if (agent.status !== 'signed-out') return;
   agent.status = 'offline';
   void live();
@@ -528,7 +585,16 @@ export function startAgent(): () => void {
   if (document.hasFocus()) claim();
   addEventListener('focus', claim);
   addEventListener('pagehide', release);
-  const visible = () => (document.visibilityState === 'hidden' && release(), void shareContext(), void connectionRead());
+  const visible = () => {
+    if (document.visibilityState === 'hidden') release();
+    else if (handheld.current && token()) {
+      // Coming back to the app: a wait of up to 30 s is skipped, and a connection that died asleep is found out.
+      if (agent.status === 'offline') retryNow();
+      else if (agent.status === 'live') void call('health').catch(() => {});
+    }
+    void shareContext();
+    void connectionRead();
+  };
   document.addEventListener('visibilitychange', visible);
   return () => {
     removeEventListener('storage', follow);
@@ -592,10 +658,9 @@ export function setAdviceNotifications(enabled: boolean) {
 
 /** Redeems a code (or the whole link) from pair_browser for a token this browser keeps; the companion binds it to this page's origin. */
 export async function pair(input: string): Promise<void> {
-  const code = input.trim().split(PAIR_LINK).pop()!;
+  const code = handheld.current ? readCode(input) : input.trim().split(PAIR_LINK).pop()!;
   companion.why = '';
-  if (!PAIR_CODE.test(code)) return void (agent.error = 'Paste the pairing code or link from your AI (pair_browser).');
-  if (handheld.current) return void (agent.error = DESKTOP_ONLY);
+  if (handheld.current ? !code : !PAIR_CODE.test(code)) return void (agent.error = handheld.current ? 'The code has 12 letters and digits.' : 'Paste the pairing code or link from your AI (pair_browser).');
   stopLive();
   Object.assign(agent, { address: null, status: 'signing', error: '' });
   try {
@@ -619,13 +684,18 @@ export async function pair(input: string): Promise<void> {
 
 export function signOut() {
   const bearer = token();
+  if (handheld.current) {
+    // The computer forgets this phone over the link that signing out closes.
+    const forget = bearer && line ? call('logout', post({}), bearer).catch(() => {}) : Promise.resolve();
+    return void forget.then(() => signedOut());
+  }
   signedOut();
   contextWrite.then(() => bearer && call('logout', post({}), bearer)).catch((e: Error) => (agent.error = `Sign-out failed: ${e.message}`));
 }
 
 /** Stores one file with the companion for the next question; the id it answers with is what the question then names. */
 export async function uploadAttachment(file: Blob, name: string) {
-  const sent = await call<Attachment>(`attachments?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'content-type': file.type }, body: file }).catch((e: AgentError) => {
+  const sent = await call<Attachment>(`attachments?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'content-type': file.type }, body: file }, token(), handheld.current ? 60_000 : CALL_TIMEOUT_MS).catch((e: AgentError) => {
     throw e.status === 404 ? new Error(ATTACH_NEEDS) : e;
   });
   if (!isAttachment(sent)) throw new Error('Invalid attachment response');
@@ -697,6 +767,15 @@ export async function askNow(message: string, attachments?: string[]) {
     save(PANEL_THREADS, { ...threads, [coin]: id });
   }
   if (!agent.answerer) void wakeSession(id).catch(() => false);
+}
+
+/** The phones that may reach this computer, and a new code for one more; a phone itself is refused all three. */
+export const phones = $state({ count: 0, code: '', expires: 0 });
+export async function phoneAccess(method: 'GET' | 'POST' | 'DELETE') {
+  const got = await call<{ phones?: number; code?: string; expires?: number }>('phone', { method });
+  if (method === 'POST') Object.assign(phones, { code: got.code ?? '', expires: got.expires ?? 0 });
+  else phones.count = got.phones ?? 0;
+  if (method === 'DELETE') phones.code = '';
 }
 
 /** Turns off answers on screen; turning them on again takes getliq setup in the terminal. */

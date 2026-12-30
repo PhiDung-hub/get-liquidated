@@ -66,6 +66,7 @@
   import { lineLabels } from '$lib/ui/chart/positionLines.svelte';
   import { startExtremes } from '$lib/ui/chart/extremes.svelte';
   import { noAi, startAgent } from '$lib/agent/agent.svelte';
+  import CopilotSheet from '$lib/ui/ai/CopilotSheet.svelte';
 
   // Rarely opened, so they load on first use; warmed once the page settles, since a deploy removes the old chunks a long-open tab would ask for.
   function later(load: () => Promise<{ default: Component<any> }>) {
@@ -660,6 +661,7 @@
   {#if ui.overlay === 'link'}{#await lazy.link() then LinkModal}<LinkModal />{:catch}{/await}{/if}
   {#if ui.overlay === 'linkScan'}{#await lazy.linkScan() then LinkScan}<LinkScan onlink={showLink} />{:catch}{/await}{/if}
   {#if ui.overlay === 'sweep'}<Sweep />{/if}
+  {#if ui.overlay === 'copilot' && phone.current}<CopilotSheet />{/if}
   {#if ui.overlay === 'aiConnect'}{#await lazy.aiConnect() then AiConnectModal}<AiConnectModal />{:catch}{/await}{/if}
   {#if ui.overlay === 'linkImport'}{#await lazy.linkImport() then LinkImport}{#key linkBlob}<LinkImport blob={linkBlob} />{/key}{:catch}{/await}{/if}
 </div>

@@ -53,7 +53,7 @@ export default {
         'default-src': ['self'],
         'script-src': ['self'],
         'style-src': ['self', 'unsafe-inline'],
-        'connect-src': ['self', ...HL, `http://127.0.0.1:${GETLIQ}`, `ws://127.0.0.1:${GETLIQ}`],
+        'connect-src': ['self', 'wss://get.hyperliqui.date', ...HL, `http://127.0.0.1:${GETLIQ}`, `ws://127.0.0.1:${GETLIQ}`],
         'img-src': ['self', 'data:'],
         'object-src': ['none'],
         'base-uri': ['self'],

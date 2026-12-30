@@ -381,11 +381,14 @@
     // On a short screen the boxes open under the button.
     void tick().then(() => [...document.querySelectorAll('.leg')].at(-1)?.scrollIntoView({ block: 'nearest' }));
   }
-  const setPx = (price: (isBuy: boolean) => number) => (e: MouseEvent) => {
+  const toPrice = (v: string) => {
+    ticket.px = v;
+    autoPx.text = '';
+  };
+  const setPx = (price: (isBuy: boolean) => number, put = toPrice) => (e: MouseEvent) => {
     blur(e);
     try {
-      ticket.px = String(price(ticket.isBuy));
-      autoPx.text = '';
+      put(String(price(ticket.isBuy)));
     } catch (err) {
       placing.error = (err as Error).message;
     }
@@ -620,7 +623,7 @@
       <Field label="Candle Close ({quote})" short="Close" bind:value={ticket.trigger} cut={typePx} grouped near={ref} testid="panel-trigger" />
     {/if}
     {#if priced}
-      <Field label="Price ({quote})" short="Price" bind:value={() => ticket.px, (v) => { ticket.px = v; autoPx.text = ''; }} cut={typePx} grouped near={ref} testid="panel-px">
+      <Field label="Price ({quote})" short="Price" bind:value={() => ticket.px, toPrice} cut={typePx} grouped near={ref} testid="panel-px">
         {#snippet suffix()}<button class="mid" data-testid="panel-mid" onclick={setPx(midPx)}>Mid</button>{#if kind === 'limit' && ticket.tif === 'Alo'}<button class="mid" data-testid="panel-best" title="Best maker price: the {ticket.isBuy ? 'bid' : 'ask'}" onclick={setPx(best)}>Best</button>{/if}{/snippet}
       </Field>
     {/if}
@@ -636,7 +639,9 @@
     {#if maxRow}<p class="warn" style:visibility={overMax ? undefined : 'hidden'} data-testid="panel-max">Max {fmtSz(roundSz(maxSz, szDec), szDecimals)} {spot ? base : symOf(coin)}{spot ? '' : levX ? ` at ${levX}x` : ''}</p>{/if}
 
     {#if kind === 'scale'}
-      <Field label="Start ({quote})" short="Start" bind:value={scaleFrom} cut={typePx} grouped near={ref} placeholder={defRange.from > 0 ? fmtPx(defRange.from, szDec, spot) : undefined} testid="panel-scale-start" />
+      <Field label="Start ({quote})" short="Start" bind:value={scaleFrom} cut={typePx} grouped near={ref} placeholder={defRange.from > 0 ? fmtPx(defRange.from, szDec, spot) : undefined} testid="panel-scale-start">
+        {#snippet suffix()}<button class="mid" data-testid="panel-scale-mid" onclick={setPx(midPx, (v) => (scaleFrom = v))}>Mid</button>{/snippet}
+      </Field>
       <Field label="End ({quote})" short="End" bind:value={scaleTo} cut={typePx} grouped near={ref} placeholder={defRange.to > 0 ? fmtPx(defRange.to, szDec, spot) : undefined} testid="panel-scale-end" />
       <div class="form">
         <div class="two scale-options">

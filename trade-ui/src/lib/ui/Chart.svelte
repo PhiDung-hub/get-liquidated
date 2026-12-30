@@ -504,6 +504,8 @@
   const px = (v: number) => fmtNum(v, decimals);
   const moved = (v: number) => (/[1-9]/.test(px(v)) ? (v > 0 ? '+' : '') + px(v) : px(0));
 
+  /** A drag on the volume axis turns its auto-scale off; the next change of the time shown, or a press on its bars, turns it back on. */
+  const fitVolume = () => volume.priceScale().options().autoScale || volume.priceScale().setAutoScale(true);
   let paneHeights = '';
   function placeLegends(chart: IChartApi) {
     axisW = chart.priceScale('right').width();
@@ -841,6 +843,7 @@
     trackPriceRanges(c);
     c.timeScale().subscribeVisibleLogicalRangeChange(readRanges);
     c.timeScale().subscribeVisibleLogicalRangeChange((r) => r && older(r));
+    c.timeScale().subscribeVisibleLogicalRangeChange(fitVolume);
     // Over an indicator's row the legend keeps the bar it shows: the latest bar's values can wrap differently, move the row from under the pointer and back again, forever.
     c.subscribeCrosshairMove((p) => (p.point || finger || !el.querySelector('.study:hover')) && onCrosshair(p));
     c.subscribeCrosshairMove((p) => lines.cross(p.point && !p.paneIndex ? p.point.y : null));
@@ -879,6 +882,8 @@
       // A key's click has no detail.
       if (covered && (type !== 'click' || (e as MouseEvent).detail) && !(e.target as Element).closest('.tv-lightweight-charts')) e.stopPropagation();
     }, true);
+    // Before lightweight-charts starts a scroll there: auto-scale turned on during one leaves it unfinished, and the axis then takes no more drags.
+    el.addEventListener('pointerdown', (e) => void (!inStrip(e) && volume.getPane().getHTMLElement()?.contains(e.target as Node) && fitVolume()), true);
     // Before the tools' own listener, which can put the tool away.
     el.addEventListener('pointerdown', (e) => void ([toolPress, closePressed] = [!!drawings.tool, !!(e.target as Element).closest('.close') && (!revealed || e.timeStamp - revealed >= 400)]), true);
     const autoscale = () => (c.priceScale('right').setAutoScale(true), readRanges());
@@ -1134,6 +1139,7 @@
       empty = false;
       draw();
       c.priceScale('right').setAutoScale(true);
+      fitVolume();
       let live = true;
       let tries = 0;
       let loaded = false;

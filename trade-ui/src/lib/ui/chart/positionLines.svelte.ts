@@ -1,4 +1,4 @@
-import { LineStyle, type IPriceLine, type ISeriesApi, type ISeriesPrimitive, type Time } from 'lightweight-charts';
+import { LineStyle, type IPriceLine, type ISeriesApi, type ISeriesPrimitive, type LineWidth, type Time } from 'lightweight-charts';
 import { untrack } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { liqDist, positionOf, type Position } from '$lib/account/inventory.svelte';
@@ -52,6 +52,8 @@ const EDGE = 32;
 const LOW = 100;
 const STALE = 3000;
 const USED = 'trade-ui:finger-drag';
+// The library's type allows whole widths only, but it draws floor(width × pixel ratio) device pixels.
+const MOVING = 1.5 as number as LineWidth;
 const chased = (o?: OpenOrder) => !!o?.cloid && !!chaseOwning(o.coin, o.side === 'B', o.cloid);
 const quiet = (l: Line) => l.kind === 'mfe' || l.kind === 'mae';
 export const signed = (v: number) => ((r) => `${r >= 0 ? '+' : ''}${fmtUsdShort(r)}`)(Math.round(v * 100) / 100 || 0);
@@ -821,7 +823,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     let y0 = offset(e);
     let last = e;
     const lift = (by?: Finger) => {
-      const ghost = series.createPriceLine({ price: t.price, title: '', color: ghostColor(t), lineWidth: by ? 2 : 1, lineStyle: by ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: true });
+      const ghost = series.createPriceLine({ price: t.price, title: '', color: ghostColor(t), lineWidth: by ? MOVING : 1, lineStyle: by ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: true });
       held = { coin, key: t.key, from: t.price, px: t.price, ghost, sent: false, why: '', end, positionContext: context, finger: by };
       return true;
     };
@@ -942,7 +944,7 @@ export function positionLines(series: ISeriesApi<'Candlestick'>, el: HTMLElement
     if (px === null || !t || !trade() || series.getPane().getHeight() < LOW || (held && (!held.finger?.aim || held.sent))) return false;
     release();
     const coin = market.coin, context = positionContext(coin);
-    const ghost = series.createPriceLine({ price: px, title: '', color: ghostColor(t), lineWidth: 2, axisLabelVisible: true });
+    const ghost = series.createPriceLine({ price: px, title: '', color: ghostColor(t), lineWidth: MOVING, axisLabelVisible: true });
     held = { coin, key: t.key, from: t.price, px, ghost, sent: false, why: '', end: () => {}, positionContext: context, finger: { account: account(), aim: true, position: context, moved: true, wait: false, done: false } };
     held.why = refusal(held);
     ghost.applyOptions({ color: ghostColor(t, held.why) });
